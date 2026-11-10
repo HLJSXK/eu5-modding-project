@@ -1,4 +1,6 @@
-# SOL 替代组实现与验收记录
+﻿# SOL 替代组实现与验收记录
+
+> **历史实现记录（2026-11-11）**：本文的旧算法A分配说明不再代表当前替代算法；现行基础价格预算分配见[预算守恒契约](SOL_Substitution_Base_Price_Budget_20261111.md)。生命周期等其他内容需结合当前源码阅读。
 
 日期：2026-10-13。当前分支：`substitution`。近期 GUI 大改为 `09ab11b1`（Complete SOL economy dashboard and GUI renderer updates）；本轮先将已有替代组实现与初步界面接入提交为 `dfd3055f`（Implement country goods substitution and initial GUI integration），再完成以下 GUI 衔接。
 

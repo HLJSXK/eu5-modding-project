@@ -250,7 +250,7 @@ class SubstitutionTests(unittest.TestCase):
         rt.run('sol_refresh_country_substitution', country)
         q = {g: row for g, _, row in self.rows}
         active = {g for g in CORE if q[g]['nobles'] > 0}
-        expected = response(weights, active, pop='nobles')
+        expected = response(weights, active, pop='nobles', quantities={g: rt.quantities['sol_unit_consumption_nobles_' + g] for g in CORE}, prices=rt.prices)
         for good in CORE: self.assertAlmostEqual(country.variables['sol_sub_multiplier_' + good], expected[good])
 
     def test_generated_two_markets_and_no_self_accumulation(self):
@@ -260,7 +260,9 @@ class SubstitutionTests(unittest.TestCase):
         rt.run('sol_refresh_country_substitution', country)
         # Cloth overlaps basic_clothing and standard_clothing; the lone cloth
         # in the latter contributes 2 to both current and neutral sums.
-        expected = (90 * 8/9 + 30 * 10/9) / 120
+        q = {g: row['nobles'] for g, _, row in self.rows}
+        ds = [response(w, set(w), pop='nobles', quantities=q, prices=rt.prices, external={'cloth': .25, 'leather': 1})['cloth'] for w in ({'cloth': .5, 'leather': 1}, {'cloth': 2, 'leather': 1})]
+        expected = (90 * ds[0] + 30 * ds[1]) / 120
         self.assertAlmostEqual(country.variables['sol_sub_multiplier_cloth'], expected)
         size = .25 * (expected - 1)
         self.assertAlmostEqual(rt.auto_strength('cloth', country), size)
@@ -386,8 +388,13 @@ class SubstitutionTests(unittest.TestCase):
                 loc.pops = pops
                 rt.maps['sol_market_consumes_sugar', id(loc.market)] = 0
                 rt.run('sol_refresh_country_substitution', country)
-                self.assertAlmostEqual(country.variables['sol_sub_multiplier_olives'], 4 / 3)
-                self.assertAlmostEqual(country.variables['sol_sub_multiplier_salt'], 2 / 3)
+                q = {g: row for g, _, row in self.rows}
+                weights = {'olives': 2, 'salt': 1, 'sugar': 1}
+                ds = {pop: response(weights, {'olives', 'salt'}, pop=pop, quantities={g: q[g][pop] for g in weights}, prices=rt.prices) for pop in pops}
+                for good in ('olives', 'salt'):
+                    base = sum(n * q[good][pop] for pop, n in pops.items())
+                    expected = sum(n * q[good][pop] * ds[pop][good] for pop, n in pops.items()) / base
+                    self.assertAlmostEqual(country.variables['sol_sub_multiplier_' + good], expected)
                 self.assertAlmostEqual(country.variables['sol_sub_multiplier_sugar'], 1)
 
     def test_unsubscribed_groups_do_not_change_overlap_response(self):
@@ -396,13 +403,15 @@ class SubstitutionTests(unittest.TestCase):
         rt.run('sol_refresh_country_substitution', country)
         # Laborers' wine belongs only to intoxicants; supplied luxury drinks
         # must not dilute it. Mercury belongs only to medicine for laborers.
-        self.assertAlmostEqual(country.variables['sol_sub_multiplier_wine'], 1.6)
+        q = {g: row['laborers'] for g, _, row in self.rows}
+        expected = response(dict.fromkeys(CORE, 1) | {'wine': 2}, set(CORE), pop='laborers', quantities=q, prices=rt.prices)
+        self.assertAlmostEqual(country.variables['sol_sub_multiplier_wine'], expected['wine'])
         runtime = render_country_runtime(self.rows)
         laborers = runtime.split('if = { limit = { local_var:sol_sub_population_laborers > 0 }', 1)[1].split(
             'if = { limit = { local_var:sol_sub_population_peasants > 0 }', 1)[0]
         for good in ('tea', 'coffee', 'cocoa', 'fine_cloth', 'incense'):
             self.assertNotIn('sol_sub_neutral_' + good, laborers)
-        self.assertEqual(laborers.count('name = sol_sub_neutral_mercury add ='), 1)
+        self.assertEqual(laborers.count('name = sol_sub_neutral_mercury value = 1'), 1)
 
     def test_whole_group_invariants_for_generated_targets(self):
         target, _ = read_quantities(ROOT / 'data/target_demand.csv')
@@ -502,10 +511,11 @@ class SubstitutionTests(unittest.TestCase):
         rt.enabled = True
         self.assertEqual(rt.value('sol_substitute_status_display', country), 1)
 
-    def test_algorithm_a_90_10(self):
-        d = response({'a': .5, 'b': 1}, {'a', 'b'}, {'g': ['a', 'b']}, {'g': 2})
-        self.assertAlmostEqual(90*d['a'], 60)
-        self.assertAlmostEqual(10*d['b'], 40/3)
+    def test_budget_conservation_90_10(self):
+        d = response({'a': .5, 'b': 1}, {'a', 'b'}, {'g': ['a', 'b']}, quantities={'a': 90, 'b': 10})
+        self.assertAlmostEqual(d['a'], 10/11)
+        self.assertAlmostEqual(d['b'], 20/11)
+        self.assertAlmostEqual(90*d['a'] + 10*d['b'], 100)
 
     def test_interface_coverage_and_packaging(self):
         types = (ROOT / '.eu5-base/reference_game_files/game/main_menu/common/modifier_type_definitions/00_modifier_types.txt').read_text(encoding='utf-8-sig')

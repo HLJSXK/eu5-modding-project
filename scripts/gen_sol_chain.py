@@ -68,13 +68,14 @@ def main() -> None:
         action="store_true",
         help="Check generated outputs without writing files.",
     )
+    parser.add_argument("--skip-version", action="store_true", help="Regenerate without stamping a release version.")
     args = parser.parse_args()
 
     targets = _resolve_targets(args.target)
     mode_args = ["--check"] if args.check else []
 
     _run(["scripts/gen_whole_group_baskets.py", "--check"])
-    if not args.check:
+    if not args.check and not args.skip_version:
         _run(["scripts/update_mod_version.py", "--target", args.target])
 
     base_targets = [target for target in targets if target in BASE_TARGET_NAMES]

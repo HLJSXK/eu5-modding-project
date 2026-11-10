@@ -1,4 +1,6 @@
-# JTG substitution implementation audit — 2026-11-09
+﻿# JTG substitution implementation audit — 2026-11-09
+
+> **历史实现记录（2026-11-11）**：本文的旧算法A分配说明不再代表当前替代算法；现行基础价格预算分配见[预算守恒契约](SOL_Substitution_Base_Price_Budget_20261111.md)。生命周期等其他内容需结合当前源码阅读。
 
 The JTG-only profile adds exactly 30 unique direct-demand goods to the original 56, retaining the original 20 groups, subscriptions, historical group sizes and Algorithm A. Twelve demand-free goods remain excluded; tribesmen and slaves have zero demand. No deployment or publication was performed; engine runtime and existing-save behavior remain unverified.
 

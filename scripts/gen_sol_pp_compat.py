@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -46,7 +47,7 @@ import sol_substitution as _sol_substitution  # noqa: E402
 
 TARGET_ROOT = REPO_ROOT / "src" / "sol_pp_compatibility_submod"
 STABLE_ROOT = REPO_ROOT / "src" / "stable"
-PP_ROOT = REPO_ROOT.parent / "prosper-or-perish-upstream" / "mod" / "Prosper or Perish (Population Growth & Food Rework)"
+PP_ROOT = Path(os.environ.get("SOL_PP_ROOT", str(REPO_ROOT.parent / "prosper-or-perish-upstream" / "mod" / "Prosper or Perish (Population Growth & Food Rework)")))
 PP_METADATA = PP_ROOT / ".metadata" / "metadata.json"
 PP_EXPECTED_VERSION = "0.10.0"
 PP_EXPECTED_COMMIT = "967cadbe"
@@ -209,7 +210,7 @@ def _validate_pp_version() -> None:
     metadata = json.loads(PP_METADATA.read_text(encoding="utf-8"))
     if metadata.get("version") != PP_EXPECTED_VERSION:
         raise ValueError(f"Expected PP {PP_EXPECTED_VERSION}, found {metadata.get('version')}")
-    upstream_root = REPO_ROOT.parent / "prosper-or-perish-upstream"
+    upstream_root = PP_ROOT.parent.parent
     result = subprocess.run(
         ["git", "-C", str(upstream_root), "-c", f"safe.directory={upstream_root}", "rev-parse", "--short=8", "HEAD"],
         check=False,

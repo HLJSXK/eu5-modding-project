@@ -1,4 +1,6 @@
-# SOL 替代组：整组消费修改计划
+﻿# SOL 替代组：整组消费修改计划
+
+> **历史实现记录（2026-11-11）**：本文的旧算法A分配说明不再代表当前替代算法；现行基础价格预算分配见[预算守恒契约](SOL_Substitution_Base_Price_Budget_20261111.md)。生命周期等其他内容需结合当前源码阅读。
 
 日期：2026-10-22。状态：已按建议实施，实机验收待完成。下文估算与附录保留为迁移前计划，最终实现及验证见 `SOL_Substitution_Implementation_20261013.md`。数据口径：迁移前的 `data/demand_price_table.csv`、`data/goods_weights.csv`、`data/substitute_groups.json`。
 复算脚本：`docs/analysis/substitution_whole_group_20261022/estimate.py`（只读，不写文件）。
