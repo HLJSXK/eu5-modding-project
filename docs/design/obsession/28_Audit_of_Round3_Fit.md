@@ -1,5 +1,8 @@
 # 28 第三轮拟合审计：为什么仍不通过，以及该改什么
 
+> 原始数据保留状态：本页旧run/回放/raw结果已清理，结论与关键数值保留；旧数据链接仅作历史记录（小协议/测试fixture例外）。当前结果与复现入口见[47](47_Current_State_and_Experiment_History.md)。
+
+
 日期：2026-10-22。审计对象：[27 第三轮结果](27_Round3_Results.md)、`tmp/obsession_round3/fit_report.json`（123 MB，30×2 格 + 4 个 O 格 + 消融 50 次 + 回退 40 次）、`round3_fit_phase_a.json`（64 候选）、`selection_log.json`、`tmp/obsession_round3/runs/*.json`、运行时代码 `6c7196d9…`、交接规格 [26](26_Round3_Handoff.md)。
 
 状态：**审计完成，§7 的设计问题待用户决定；第四轮交接尚未编写。** 遗留问题汇总见 §11。

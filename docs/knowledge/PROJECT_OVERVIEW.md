@@ -1,7 +1,7 @@
 # EU5 Mod - Project Overview
 
 > This document is maintained by AI. Update it whenever mod features or directory structure change.
-> Last updated: 2026-11-10
+> Last updated: 2026-11-12
 
 ## Project Identity
 
@@ -295,3 +295,70 @@ The 1.3 SOL demand runtime no longer uses `gen_scarcity.py`, `gen_sol_ui.py`, `e
 - **Country substitution** - The scheduled C_SOL_substitution.txt solve subtracts the active cached auto delta from modifier:global_<good>_pop_demand, computes size=(1+e)(M-1), and publishes both sol_sub_size_<good> and sol_good_effective_<good>. Country population is aggregated by market/pop type before basket evaluation. Explicit subscriptions choose whole groups; current and neutral contributions use the same supplied, positive-external members, preserving overlapping memberships. The 56 country auto modifier definitions read only guarded nonzero size caches; zero caches are removed after spending and summary reads, and names/descriptions use bilingual AUTO_MODIFIER_NAME_/DESC_ keys; no market, population, price or aggregate-modifier reads occur in their scales. Seven market-keyed country-adjusted unit costs retain owner isolation for location spending.
 - **Substitution lifecycle** - Humans and normal-cadence AI recompute substitution and SOL monthly; reduced-frequency AI solves yearly on its own anniversary. Native on_game_started_after_lobby initializes a new game after country selection; explicit settings/manual callbacks refresh immediately, while save loads reuse stored caches until scheduled refreshes. Auto modifiers keep reading the cached result between solves, including when external modifiers change. Missing/disabled caches yield zero, and empty/master-off cleanup removes state once; substitution-off refresh retains external spending only. The enabled-refresh counter and sol_sub_perf_human flag remain for save diagnostics. Static grants, apply/dirty-check effects, per-location snapshots and live/request readbacks are removed with no old-implementation migration. Missing market detail initializes the shared cache; world/full refresh invalidates unit-cost owners. Native refresh timing and fixed-point rounding remain unverified. See docs/technical/SOL_Substitution_Auto_Modifiers_20261023.md.
 - **Retired 1.2 chain** - Per-stratum Engel curves, religious/cultural preferences, market-hub scarcity compensation, development cancellation and `sol_era_coeff` remain retired; the restored price-only substitute response does not revive their scales.
+
+- `python -m tools.obsession_sim.single_wave_visuals` renders source-hashed Chinese overview and all-24-target PNG diagnostics from the published fit-only single-wave JSON, without raw-run caches or holdout access.
+
+
+- `python -m tools.obsession_sim.single_wave_replay_build` records frozen single-wave S×R seed-0 annual fit-only frames; `python -m tools.obsession_sim.single_wave_playback` bundles three goods into an offline real-world map HTML with playback, seeking and good selection.
+
+
+- `python -m tools.obsession_sim.uniform_ebb_counterfactual` runs the seed-0 fit-only uniform-ebb-off counterfactual in an isolated namespace after validating the frozen parent. `single_wave_playback --counterfactual` builds an offline global playback with on/off comparison, retaining time, goods and map view.
+
+
+- `python -m tools.obsession_sim.single_wave_country_ebb` records an isolated seed-0 single-wave counterfactual with independent country ebb, no reopening/renewal and unchanged hundred-year window. `single_wave_playback --country-ebb` compares this mode with uniform ebb and the prior multiwave diagnostic. `allow_wave_reopen` defaults to `not uniform_ebb` for backward compatibility.
+
+
+- `python -m tools.obsession_sim.no_wave_expiry` records the isolated no-commodity-expiry observation with country clocks, one wave and no renewal unchanged; `single_wave_playback --no-expiry` adds it as the default global playback mode. Open-ended waves use null ends and report censored observed duration; local reinforcement is not implemented.
+
+
+- `python -m tools.obsession_sim.lazy_no_expiry_playback` derives a smaller offline no-expiry viewer, loading only the selected good while linking to preserved prior modes.
+
+
+- `local_excitable_experiment` runs an opt-in calendar-month local excitation/fatigue diagnostic with additional per-location f, explicit environmental competition and diagnostic cost overruns; old rho/country-clock loss is replaced only in this mode. `fast_local_excitable_playback` exports a small lazy HTTP viewer with fatigue hover and the no-expiry baseline. This exploratory model is not calibrated, budget-compliant, or production one-x compliant.
+
+
+- `local_excitable_input_experiment` isolates a fourfold input-dose experiment (origin0.5→2/month, shared contact/ownership7→28) while retaining the local-fatigue runtime, worlds and six fit parameters. `fast_local_input_playback` displays it beside the preserved small-dose and no-expiry baselines; this is not refitting or budget acceptance.
+
+
+- `local_p024_experiment` isolates the authorized p=0.024 global diagnostic from the fourfold-input local-fatigue model, with runtime/worlds/other parameters unchanged. `fast_p024_playback` compares it directly against the prior p without overwriting older experiments.
+
+
+- `local_beta2_experiment` isolates a state-dependent local time-rate beta2 from the p024 diagnostic: the same old-z rate scales local strength and fatigue together, with low-state loss and external coupling unchanged. Beta0 preserves the prior path; `fast_beta2_playback` compares against the direct p024 parent. This is a single uncalibrated diagnostic, not a global propagation-speed guarantee.
+
+
+- `docs/design/obsession/30_Local_Dynamics_Session_Handoff.md` is a historical continuation record for the uncommitted obsession worktree, including local-fatigue experiments, direct p024/beta2 comparisons, frozen-data/source dependencies, safety boundaries and reproducible playback commands.
+
+
+- `parameter_diagnostics` runs source-bound small-network parameter grids and adversarial/adjacency-isolation/finite-signal suites through the actual StructuralRun. `parameter_experiment` runs isolated beta-zero parameter-only global candidates against p024, preserving frozen worlds, targets and old outputs; these tools remain offline local-fatigue diagnostics, with the same storage and cost limitations. See `docs/design/obsession/31_Parameter_Only_Slow_Propagation.md`.
+
+
+- `parameter_replay` records masked annual real-map x/f through a read-only observer of the selected p008/T010 run and requires full result equality against its frames0 source. `parameter_replay_build` packages the lightweight canvas playback with lazy per-good gzip, an original p024 comparison, time controls, zoom/pan, fixed-custom hatching and explicit precision labels; the loopback viewer is offline simulation, not game footage.
+
+
+- `city_spillover_review` extracts only unmasked one/two-hop annual x/f trajectories around Lisbon and London from the selected real-map replay and renders Chinese local spillover PNGs; it does not run or modify the simulation.
+
+
+- `local_causal_trace` records read-only monthly reaction, actual FIFO supply and external-input accounting for the coffee origin and Lisbon/London neighborhoods; `local_causal_analysis` requires exact full local x/f replay before controlled conditional comparisons. These offline diagnostics freeze world boundaries and do not alter runtime dynamics or the playback. See `docs/design/obsession/34_Local_Spillover_Cause.md`.
+
+
+- `execution_mode=calendar_fifo` optionally completes one snapshotted FIFO frontier per calendar month with no U admission limits, preserving in-place update order and excluding fixed customs; legacy budgeted behavior remains default. The current offline preset also uses monthly full aggregates and event-country scans. `calendar_accuracy_experiment/report/replay_build` record and compare the same-parameter monthly model, U diagnostics and true-map playback at a new loopback URL; no history or performance acceptance is implied. See `docs/design/obsession/35_Calendar_Accuracy_Mode.md`.
+
+
+- `calendar_slow_screen/experiment/report/replay_build` support bounded p/T-only slowdown studies against the current unbudgeted monthly baseline, with same-mode finite-network checks, source/city trace screening, independent paired seed0 worlds and same-run annual frames. Performance is not an acceptance gate, and old replay URLs remain immutable. See `docs/design/obsession/36_Calendar_Slowdown_Tuning.md`.
+
+
+- Report36's historical offline slowdown preset is p=.004/T=.06 with the same unlimited monthly runtime, selected after complete seed0 world and source/Lisbon/London relay validation. `calendar_hazard_experiment` provides a separately authorized hazard-only alternative with completed-window read-only checkpoints; its trial was safely stopped as unscored partial evidence once the p/T goal was achieved. That historical run's evidence is routed from report36; the current working experiment is tracked by current_working_config.json and the obsession README.
+
+The obsession simulator includes `channel_dose_screen`, `channel_dose_experiment` and `channel_dose_report` for a single registered remote-input dose comparison: conditional monthly-trace screens, fit-only complete seed0 runs with archived source/world/config hashes, separate city diagnostics and source/city relay traces. These are offline experiments; no gameplay implementation is deployed.
+
+`owned_gate_experiment` and `owned_gate_report` extend the offline obsession tools with an opt-in current-owner transmission gate, complete paired seed0 runs, fit-only scores, separate city diagnostics and fit-masked annual effective-intensity/fatigue/ownership payloads. Default historical configuration and gameplay deployment remain separate.
+
+Offline obsession tools `fatigue_screen`, `fatigue_retain_experiment` and `fatigue_retain_report` compare optional recovering/retained fatigue updates using the existing fatigue array, controlled repeated-input screens, complete fit-only runs, monthly Yemen hot-footprint observations and paired playback data. Default fatigue recovery remains available; no gameplay deployment is implied.
+
+The offline `adjacency_screen`, `adjacency_experiment` and `adjacency_report` tools compare bounded p-only changes against the retained-fatigue owned-gate baseline, separating actual landing dates from local first-hop/monthly and outer-ring/annual expansion. The experiment recorder keeps the same fit-only, annual playback and Yemen recurrence artifacts.
+
+`coverage_diagnostics` reads existing fit-only annual effective-intensity payloads with actual Timeline populations to report spatial ever-observed reach, simultaneous coverage, temporal cohort contributions, threshold quantization sensitivity and masked-scope limitations. The current offline working configuration and provenance are recorded separately under `docs/design/obsession/experiments/current_working_config.json` and `current_working_baseline.json`; frozen historical benchmarks and production defaults remain separate.
+
+`epsilon_screen`, `epsilon_experiment` and `epsilon_report` compare bounded fatigue-accumulation rates while keeping p=.00375, retained fatigue and owned transmission fixed. They record exact monthly hot-population shares, packed hot membership and versioned current populations for the Balkan coffee and Guinea tobacco fit scopes, alongside the established annual playback and relay diagnostics; production defaults and frozen targets are unchanged.
+
+Only the current epsilon=.00175 obsession run and current-only8778 playback are retained. `epsilon_experiment --current` loads the preserved working config, local graph and saved R snapshot via an optional observer-independent Experiment path; legacy loading defaults remain supported but historical comparison CLIs require retired raw datasets. Report47 preserves experiment history and cleanup/reproduction boundaries.

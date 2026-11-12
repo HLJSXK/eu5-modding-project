@@ -84,6 +84,9 @@ def opening_values(good,graph,state,config):
 class RuleSimulation(Simulation):
     def __init__(self, graph, params, good, controller):
         self.good, self.controller = good, controller
+        self.calendar_fifo = controller.calendar_fifo
+        self.calendar_service_audit = []
+        self._calendar_served = set()
         self.zones = dict(params.initial_values) if "R1" not in controller.rollbacks else {}
         self.zone_mask = np.array([v in self.zones for v in range(graph.n)])
         if self.zones:
@@ -124,6 +127,7 @@ class RuleSimulation(Simulation):
         # Single-wave diagnosis: one wave per good, no per-country mid-wave ebb.
         # The whole country set ebbs together once the wave window closes.
         self.uniform_ebb = bool(controller.config["fixed"].get("uniform_ebb", False))
+        self.allow_wave_reopen = bool(controller.config["fixed"].get("allow_wave_reopen", not self.uniform_ebb))
         self.renew_cursor = self.ng
         self.wake_cursor = self.n
         self.cleanup_pending = False
@@ -186,7 +190,16 @@ class RuleSimulation(Simulation):
     def materialize_node(self, node):
         return node not in self.zones
 
+    def owned_transmission(self):
+        return self.controller.config["fixed"].get("require_owned_transmission", False)
+
+    def edge_allowed(self, source, target):
+        owner = self.controller.state.owner
+        return not self.owned_transmission() or (owner[source] >= 0 and owner[target] >= 0)
+
     def eff(self, v):
+        if self.owned_transmission() and self.controller.state.owner[v] < 0:
+            return 0.
         return self.zones[v] if v in self.zones else super().eff(v)
 
     def _push(self, v):
@@ -252,7 +265,7 @@ class RuleSimulation(Simulation):
                 ctl = self.controller
                 p, internal = self.task_terms[1:] if self.task_terms and self.task_terms[0] == v else (self.pp[v],0.)
                 adj = sum(p * w * self.eff(u) for u, w in zip(
-                    self.g.incoming[v], self.w[v] if self.w else [1.] * len(self.g.incoming[v])))
+                    self.g.incoming[v], self.w[v] if self.w else [1.] * len(self.g.incoming[v])) if self.edge_allowed(u,v))
                 parts = {"adjacency": adj, "origin": self.sources.get(v, 0.),
                          "market": internal}
                 kind = max(parts, key=parts.get)
@@ -288,7 +301,7 @@ class RuleSimulation(Simulation):
         retention=max(0.,1-(1-retention)*ban)
         member=(self.eff(v) if old is None else old)>=1
         internal = (cfg["internal_rate"] * float(self.shared_open_market[m])
-                    if member and m >= 0 and "market" not in ctl.disabled_rules else 0.)
+                    if member and m >= 0 and (not self.owned_transmission() or c >= 0) and "market" not in ctl.disabled_rules else 0.)
         # Shared market input also obeys incumbent competition.
         internal *= affinity * multiplier / (1. + barrier)
         if internal > 0 and c >= 0 and c not in self.internal_logged:
@@ -299,6 +312,11 @@ class RuleSimulation(Simulation):
         return p, retention, internal
 
     def _serve(self, t):
+        if self.calendar_fifo:
+            v = self.head
+            if v in self._calendar_served:
+                raise RuntimeError('calendar FIFO served a node twice in one month')
+            self._calendar_served.add(v)
         try:
             return super()._serve(t)
         finally:
@@ -319,6 +337,8 @@ class RuleSimulation(Simulation):
         return super().reservation(v) + 2*len(self.controller.effects.get((self.good,self.owner[v]),()))
 
     def inject(self, v, amount, kind, source=None):
+        if self.owned_transmission() and (v < 0 or self.controller.state.owner[v] < 0):
+            return False
         if v in self.zones:
             self.zone_rejected_inputs += 1
             return False
@@ -380,6 +400,9 @@ class RuleSimulation(Simulation):
             values = values*scales[np.asarray(self.owner[a:b],dtype=int)]
         if self.zones:
             values[self.zone_mask[a:b]] = np.asarray(self.x[a:b])[self.zone_mask[a:b]]
+        if self.owned_transmission():
+            values = values.copy()
+            values[self.controller.state.owner[a:b] < 0] = 0.
         return values
 
     def refresh_aggregates(self):
@@ -390,6 +413,8 @@ class RuleSimulation(Simulation):
         values = self.effective_values(a,b)
         for k, groups in enumerate((state.owner[a:b], state.market[a:b]) * 2):
             valid = groups >= 0
+            if self.owned_transmission():
+                valid &= state.owner[a:b] >= 0
             if k >= 2:
                 valid &= ~self.zone_mask[a:b]
             self._aggregate_sums[k] += np.bincount(groups[valid], weights=state.population[a:b][valid] * values[valid],
@@ -467,21 +492,45 @@ class RuleSimulation(Simulation):
         if not self.spreading:
             self._finish_month(self.month_start_U,0)
             return True
-        return super().serve_month()
+        if not self.calendar_fifo:
+            return super().serve_month()
+        # Snapshot exactly one FIFO frontier. Appended work belongs to next month.
+        frontier = set()
+        v = self.head
+        for _ in range(self.length):
+            if v in frontier:
+                raise RuntimeError('duplicate node in calendar frontier')
+            frontier.add(v)
+            v = self.q[v]
+        required = set(map(int,np.flatnonzero((np.asarray(self.x)>0) & ~self.zone_mask)))
+        for active in tuple(required):
+            required.update(self.g.outgoing[active])
+        required.difference_update(self.zones)
+        if not required <= frontier:
+            raise RuntimeError('active calendar node or direct neighbor missing from frontier')
+        self._calendar_served.clear()
+        self.round_remaining = 0
+        self.P.budget = None
+        t = self.t
+        result = super().serve_month()
+        if self.round_remaining or self._calendar_served != frontier:
+            raise RuntimeError('calendar FIFO did not complete its monthly frontier')
+        self.calendar_service_audit.append((t,len(frontier),len(self._calendar_served)))
+        return result
 
     def open_wave(self, reason="origin"):
-        if self.wave_end is not None and self.t < self.wave_end:
+        if self.spreading and self.wave_start is not None:
             return
         # Single-wave mode: a good has exactly one wave. Later contact or
         # ownership links may still inject, but they never reopen the window.
-        if self.uniform_ebb and self.wave_start is not None:
+        if not self.allow_wave_reopen and self.wave_start is not None:
             return
         self.wave_start = self.t
         if self.first_wave_start is None:
             self.first_wave_start=self.t
         fixed = self.controller.config["fixed"]
         months = fixed.get("wave_window_months", {}).get(self.good, fixed["wave_months"])
-        self.wave_end = self.t + months
+        self.wave_end = None if fixed.get("disable_wave_expiry", False) else self.t + months
         self.waves.append([self.t, self.wave_end])
         self.controller.wave_log[self.good].append(dict(start_month=self.t,end_month=self.wave_end,reason=reason))
         self.spreading = True
@@ -497,13 +546,13 @@ class RuleSimulation(Simulation):
         """
         start=self.U
         if self.cleanup_pending:
-            while self.length and self.U-start+3 <= budget:
+            while self.length and (budget is None or self.U-start+3 <= budget):
                 self._pop();self.U += 3
             self.cleanup_pending = self.length > 0
             return self.U-start
         if not self.spreading:
             return 0
-        while self.renew_cursor < self.ng and not self.uniform_ebb:
+        while self.renew_cursor < self.ng and self.allow_wave_reopen:
             c=self.renew_cursor
             if c not in self.controller.current_countries:
                 self.renew_cursor+=1
@@ -512,7 +561,7 @@ class RuleSimulation(Simulation):
                          self.decaying[c] or self.finished[c])
             nodes = [v for v in self.members_of[c] if v not in self.zones] if materialise else ()
             cost=7+4*len(nodes)
-            if self.U-start+cost > budget:
+            if budget is not None and self.U-start+cost > budget:
                 return self.U-start
             if materialise:
                 for v in nodes:
@@ -532,7 +581,7 @@ class RuleSimulation(Simulation):
                 self.wake_cursor += 1
                 continue
             reserve=1+(self.price['push_new']*(1+len(self.g.outgoing[v])) if self.x[v]>0 else 0)
-            if self.U-start+reserve > budget:
+            if budget is not None and self.U-start+reserve > budget:
                 break
             self.U += 1
             if self.x[v]>0:
@@ -551,6 +600,10 @@ class StructuralRun:
         config = deepcopy(config)
         config["params"] = model_params(config)
         validate_params(config["params"])
+        execution_mode = config['fixed'].get('execution_mode','budgeted_fifo')
+        if execution_mode not in ('budgeted_fifo','calendar_fifo'):
+            raise ValueError('unknown execution_mode: '+str(execution_mode))
+        self.calendar_fifo = execution_mode == 'calendar_fifo'
         self.timeline, self.config, self.spec, self.seed = timeline, config, spec, seed
         self.state, _ = timeline.at(timeline.start)
         self.events_mode, self.disabled_events = events, set(disabled_events)
@@ -599,7 +652,11 @@ class StructuralRun:
             params = Params(**effective,
                             initial_values=initial, max_months=self.end, stop_when_calm=False, series_every=12 if frames_every else 0,
                             frames_every=frames_every, coefficient_cost=config['fixed']['coefficient_cost'])
-            sim = RuleSimulation(g, params, good, self)
+            simulation_type = RuleSimulation
+            if config["fixed"].get("local_excitable", False):
+                from .local_excitable import LocalExcitableSimulation
+                simulation_type = LocalExcitableSimulation
+            sim = simulation_type(g, params, good, self)
             sim.t = timeline.start
             for col in sim.threshold_arrival.values():
                 for v, t in enumerate(col):
@@ -913,7 +970,7 @@ class StructuralRun:
             reached = [v for v in sim.arrivals_this_month if sim.arrival_kind[v] == "adjacency"]
             if reached:
                 entries = [(v, t) for v, t in sim.entries.items() if x[v] >= 1 and t <= sim.t-1]
-                signature = tuple(entries)
+                signature = (tuple(entries), (state.owner>=0).tobytes()) if sim.owned_transmission() else tuple(entries)
                 if signature != sim.distance_signature:
                     dist, root = [-1]*sim.n, [-1]*sim.n
                     queue = deque()
@@ -923,7 +980,7 @@ class StructuralRun:
                     while queue:
                         v = queue.popleft()
                         for u in sim.g.outgoing[v]:
-                            if dist[u] < 0:
+                            if dist[u] < 0 and sim.edge_allowed(v,u):
                                 dist[u], root[u] = dist[v]+1, root[v]
                                 queue.append(u)
                     sim.distance_signature, sim.distance_cache = signature, (dist, root)
@@ -934,7 +991,8 @@ class StructuralRun:
                         if dt >= 12:
                             sim.land_speeds.append(dist[v] * 12 / dt)
             country_x[good], _ = weighted_means(x, state.owner, state.population, ng)
-            market_x[good], market_population = weighted_means(x, state.market, state.population, len(state.markets))
+            market_weights = np.where(state.owner>=0,state.population,0.) if sim.owned_transmission() else state.population
+            market_x[good], market_population = weighted_means(x, state.market, market_weights, len(state.markets))
             cap_x = np.zeros(ng)
             for c, v in state.capitals.items():
                 cap_x[c] = x[v]
@@ -1029,7 +1087,7 @@ class StructuralRun:
         cap=state.capitals[c]
         reserve=(20+3+sim.price['push_new']*(1+len(sim.g.outgoing[cap]))+len(sim.g.outgoing[cap])+sim.price.get('join_write',0)
                  if event['effect']=='boost' else 20+5*(len(countries) if event.get('religion_scope') else 1))
-        if spent+cost+reserve>self.config['fixed']['budget']:
+        if not self.calendar_fifo and spent+cost+reserve>self.config['fixed']['budget']:
             self.events_abandoned_budget += 1
             return False
         sim.U+=cost
@@ -1243,15 +1301,17 @@ class StructuralRun:
                 prepared.append(sim)
             self.process_events(month)
             spent = sum(sim.U - before[g] for g, sim in all_sims.items())
+            reaction_U=sum(getattr(sim,"reaction_month_U",0) for sim in prepared)
+            spread_budget=self.config["fixed"]["budget"]+reaction_U if self.config["fixed"].get("diagnostic_reaction_overrun",False) else self.config["fixed"]["budget"]
             for k in range(len(prepared)):
                 sim=prepared[(month+k)%len(prepared)]
-                spent += sim.serve_shared_tasks(max(0,self.config['fixed']['budget']-spent))
+                spent += sim.serve_shared_tasks(None if self.calendar_fifo else max(0,spread_budget-spent))
             for k in range(len(prepared)):
                 sim = prepared[(month + k) % len(prepared)]
                 maintenance = sim.U - before[sim.good]
                 # State changes precede begin_month, but belong in the same ledger.
                 sim.month_start_U = before[sim.good]
-                sim.P.budget = maintenance + max(0, self.config["fixed"]["budget"] - spent)
+                sim.P.budget = None if self.calendar_fifo else maintenance + max(0, spread_budget - spent)
                 old = sim.U
                 sim.serve_month()
                 spent += sim.U - old

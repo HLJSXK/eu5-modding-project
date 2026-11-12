@@ -1,3 +1,5 @@
+> 旧原始模拟数据已清理；源码、小protocol与测试fixture保留。当前可用入口见[47](../47_Current_State_and_Experiment_History.md)和epsilon_slowdown/current_summary.json。
+
 # 痴迷离线实验索引
 
 2026-11-04 最新实验：[单波重拟合结果](../29_Single_Wave_Refit.md)。`single_wave_fit_protocol.json`、`single_wave_fit_phase_a.json`、`single_wave_fit_selection.json` 保存登记与选参；`single_wave_selected_config.json` 是含 `uniform_ebb=true` 的配套配置，`single_wave_selected_params.json` 保存六参数；`single_wave_fit_diagnostics.json` 保存完整诊断摘要。运行入口为 `python -m tools.obsession_sim.single_wave_fit`，报告入口为 `python -m tools.obsession_sim.single_wave_report`，原始运行保留在 `tmp/obsession_single_wave_20261104/`。

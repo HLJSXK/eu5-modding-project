@@ -759,3 +759,59 @@ def test_cache_binds_the_actual_graph_even_when_the_world_state_is_identical(tmp
     archive.write_text('{}')
     with pytest.raises(ValueError,match='source archive'):
         run()
+
+def test_single_wave_without_uniform_ebb_keeps_country_clocks_and_never_renews():
+    g,s,cfg=uniform_world(wave_months=200)
+    cfg['fixed'].update(uniform_ebb=False,allow_wave_reopen=False)
+    r=StructuralRun(g,Timeline(g,[s]),cfg,SPEC,end_month=1)
+    sim=r.sims['coffee'];sim.t=0;sim.open_wave();sim.inject(0,7,'event',{})
+    sim.shared_open_country[0]=100
+    sim._clocks(1)
+    deadline=sim.deadline[0]
+    assert deadline==1+sim.P.hold_T
+    sim.t=200;r.prepare_good(sim)
+    assert not sim.spreading and not sim.decaying[0]
+    sim.t=201;sim.open_wave('contact_success')
+    assert len(sim.waves)==1 and not sim.spreading
+    sim.t=deadline;sim._clocks(deadline)
+    assert sim.decaying[0]
+    old=(sim.deadline[0],sim.S[0],sim.habit[0])
+    sim.renew_cursor=0;sim.serve_shared_tasks(100000)
+    assert old==(sim.deadline[0],sim.S[0],sim.habit[0])
+
+
+def test_reopen_defaults_preserve_uniform_and_legacy_modes():
+    for uniform in (False,True):
+        g,s,cfg=uniform_world();cfg['fixed']['uniform_ebb']=uniform
+        sim=StructuralRun(g,Timeline(g,[s]),cfg,SPEC,end_month=1).sims['coffee']
+        assert sim.allow_wave_reopen is (not uniform)
+
+def test_no_reopen_policy_does_not_renew_country_even_while_spreading():
+    g,s,cfg=uniform_world(wave_months=200)
+    cfg['fixed'].update(uniform_ebb=False,allow_wave_reopen=False)
+    sim=StructuralRun(g,Timeline(g,[s]),cfg,SPEC,end_month=1).sims['coffee']
+    sim.clock_first_touch(0,0);sim.decaying[0]=True;sim.S[0]=.4
+    before=(sim.deadline[0],sim.S[0],sim.habit[0],sim.decaying[0])
+    sim.t=10;sim.open_wave();assert sim.spreading
+    sim.serve_shared_tasks(100000)
+    assert before==(sim.deadline[0],sim.S[0],sim.habit[0],sim.decaying[0])
+
+def test_disable_wave_expiry_keeps_spreading_but_country_clock_still_ebbs():
+    g,s,cfg=uniform_world(wave_months=10)
+    cfg['fixed'].update(uniform_ebb=False,allow_wave_reopen=False,disable_wave_expiry=True)
+    r=StructuralRun(g,Timeline(g,[s]),cfg,SPEC,end_month=1);sim=r.sims['coffee']
+    sim.t=0;sim.open_wave();sim.inject(0,7,'event',{})
+    sim.shared_open_country[0]=100;sim._clocks(1)
+    deadline=sim.deadline[0]
+    sim.t=100;r.prepare_good(sim);sim.open_wave('contact_success')
+    assert sim.wave_end is None and sim.spreading and len(sim.waves)==1
+    sim.t=deadline;sim._clocks(deadline)
+    assert sim.decaying[0] and sim.spreading
+
+def test_open_ended_wave_report_marks_observed_duration_as_censored():
+    g,s=tiny_world();run=StructuralRun(g,Timeline(g,[s]),CONFIG,SPEC,end_month=1).run()
+    run.sims['coffee'].waves=[[0,None]]
+    report=run.metrics.report(run)
+    assert report['wave_duration_censored'] is True
+    assert report['wave_years']==run.end/12
+    assert report['waves']['coffee']==run.wave_log['coffee']

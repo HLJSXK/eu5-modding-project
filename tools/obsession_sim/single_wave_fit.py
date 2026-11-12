@@ -41,11 +41,11 @@ def binding(base_hash, config, workflow):
 
 
 class SingleWaveExperiment(Experiment):
-    def __init__(self, out, mechanics_only=False):
-        super().__init__(ROOT / "tmp/obsession_real/eu5_1337.json",
-                         sorted((ROOT / "tmp/obsession_worlds_round2").glob("*/timeline.json")),
+    def __init__(self, out, mechanics_only=False, *, graph_path=None, base_snapshot_path=None):
+        super().__init__(graph_path or ROOT / "tmp/obsession_real/eu5_1337.json",
+                         [] if base_snapshot_path is not None else sorted((ROOT / "tmp/obsession_worlds_round2").glob("*/timeline.json")),
                          ROOT / ".eu5-base/reference_game_files/game", out,
-                         mechanics_only=mechanics_only)
+                         mechanics_only=mechanics_only,base_snapshot_path=base_snapshot_path)
         if not self.frozen_valid:
             raise ValueError("the inherited frozen inputs changed")
         self.base_frozen_hash = self.frozen_hash

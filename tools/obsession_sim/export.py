@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import base64
 from pathlib import Path
 
 
@@ -66,6 +67,10 @@ def mask_holdout_playback(payload, hidden_nodes):
                             for i, v in enumerate(payload[key])]
     for key, values in payload.get("threshold_arrival", {}).items():
         payload["threshold_arrival"][key] = [-1 if i in hidden else v for i, v in enumerate(values)]
+    for frame in payload.get("fatigue_frames", ()):
+        values=bytearray(base64.b64decode(frame["values_b64"]))
+        for node in hidden:values[node]=0
+        frame["values_b64"]=base64.b64encode(values).decode("ascii")
     for frame in payload.get("frames", ()):
         frame["stages"] = "".join("a" if i in hidden else v for i, v in enumerate(frame["stages"]))
     def counts(frame):

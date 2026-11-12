@@ -195,6 +195,10 @@ class Simulation:
             return self.x[v] * (h + (1 - h) * self.S[c])
         return self.x[v]
 
+    def edge_allowed(self, source, target):
+        """Default graph topology; structural experiments may gate current state."""
+        return True
+
     def _note(self, v, y, t):
         for i, check in enumerate(self.P.constraints):
             if t < check["before_month"] and v in self.constraint_nodes[i] and (
@@ -208,7 +212,7 @@ class Simulation:
                 if threshold == 1:
                     weights = self.g.in_weight[v] if self.g.in_weight else [1] * len(self.g.incoming[v])
                     parents = [u for u, w in zip(self.g.incoming[v], weights)
-                               if w > 0 and self.arrival[u] >= 0 and self.eff(u) > 0]
+                               if w > 0 and self.edge_allowed(u,v) and self.arrival[u] >= 0 and self.eff(u) > 0]
                     if parents:
                         self.arrival_parent[v] = parents[0]
         if y > self.peak_x[v]:
@@ -407,15 +411,15 @@ class Simulation:
         if self.w is None:
             if self.clock:
                 for u in inc:
-                    y += p * self.eff(u)
+                    if self.edge_allowed(u,v): y += p * self.eff(u)
             else:
                 xx = self.x
                 for u in inc:
-                    y += p * xx[u]
+                    if self.edge_allowed(u,v): y += p * xx[u]
         else:
             ws = self.w[v]
             for k, u in enumerate(inc):
-                y += p * ws[k] * self.eff(u)
+                if self.edge_allowed(u,v): y += p * ws[k] * self.eff(u)
         if y > 100:
             y = 100.0
         if y < self.P.eps:
