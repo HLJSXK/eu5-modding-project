@@ -47,7 +47,43 @@ import sol_substitution as _sol_substitution  # noqa: E402
 
 TARGET_ROOT = REPO_ROOT / "src" / "sol_pp_compatibility_submod"
 STABLE_ROOT = REPO_ROOT / "src" / "stable"
-PP_ROOT = Path(os.environ.get("SOL_PP_ROOT", str(REPO_ROOT.parent / "prosper-or-perish-upstream" / "mod" / "Prosper or Perish (Population Growth & Food Rework)")))
+PP_RELATIVE_ROOT = Path("prosper-or-perish-upstream") / "mod" / "Prosper or Perish (Population Growth & Food Rework)"
+
+
+def _resolve_pp_root(repo_root: Path = REPO_ROOT) -> Path:
+    """Honor an override, then look beside this checkout and its main checkout.
+
+    Read Git's gitdir/commondir links instead of assuming a worktree lives next
+    to the upstream clone. No Git executable or global safe.directory edit is
+    needed. Explicit overrides are validated later and never silently ignored.
+    """
+    override = os.environ.get("SOL_PP_ROOT")
+    if override:
+        return Path(override).expanduser().resolve()
+    repo_root = repo_root.resolve()
+    candidates = [repo_root.parent / PP_RELATIVE_ROOT]
+    git_link = repo_root / ".git"
+    if git_link.is_file():
+        try:
+            marker, separator, target = git_link.read_text(encoding="utf-8-sig").strip().partition(":")
+            if separator and marker == "gitdir":
+                git_dir = (repo_root / target.strip()).resolve()
+                common_link = git_dir / "commondir"
+                if common_link.is_file():
+                    common_dir = (git_dir / common_link.read_text(encoding="utf-8-sig").strip()).resolve()
+                    if common_dir.name == ".git":
+                        candidates.append(common_dir.parent.parent / PP_RELATIVE_ROOT)
+        except (OSError, ValueError):
+            # Ordinary exported checkouts still support the sibling layout.
+            # The version validator below supplies the actionable error.
+            pass
+    for candidate in candidates:
+        if (candidate / ".metadata" / "metadata.json").is_file():
+            return candidate
+    return candidates[-1]
+
+
+PP_ROOT = _resolve_pp_root()
 PP_METADATA = PP_ROOT / ".metadata" / "metadata.json"
 PP_EXPECTED_VERSION = "0.10.0"
 PP_EXPECTED_COMMIT = "967cadbe"
@@ -206,7 +242,7 @@ def _read(path: Path) -> str:
 
 def _validate_pp_version() -> None:
     if not PP_METADATA.is_file():
-        raise ValueError(f"PP 0.10 metadata missing: {PP_METADATA}")
+        raise ValueError(f"PP 0.10 metadata missing: {PP_METADATA}. Set SOL_PP_ROOT to the upstream mod directory containing .metadata/metadata.json.")
     metadata = json.loads(PP_METADATA.read_text(encoding="utf-8"))
     if metadata.get("version") != PP_EXPECTED_VERSION:
         raise ValueError(f"Expected PP {PP_EXPECTED_VERSION}, found {metadata.get('version')}")
@@ -713,7 +749,8 @@ def _render_gui(source: Path, section_marker: str, variable_map: str, scope: str
     if rendered.count('tooltip = "@silk!') != 1:
         raise ValueError(f"Rebuilt GUI does not contain exactly one silk cell in {source}")
     for good in ("weaponry", "lumber"):
-        expected = sum(good in members for members in GROUP_MEMBERS.values())
+        # Lumber is intentionally excluded from the PP goods list above.
+        expected = 0 if good == "lumber" else sum(good in members for members in GROUP_MEMBERS.values())
         if rendered.count(f'tooltip = "@{good}!') != expected:
             raise ValueError(f"Rebuilt GUI does not contain all {expected} {good} memberships in {source}")
     return GENERATED_HEADER + rendered

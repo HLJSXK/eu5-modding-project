@@ -1,7 +1,7 @@
 ﻿# EU5 Mod - Project Overview
 
 > This document is maintained by AI. Update it whenever mod features or directory structure change.
-> Last updated: 2026-11-12
+> Last updated: 2026-11-14
 
 ## Project Identity
 
@@ -28,6 +28,8 @@ negative-pressure capacity allocation instead. See
 performance boundary.
 
 ## Core Features
+
+**Market-price group budget allocation** — Group targets include every subscribed member, independent of shortages. Available members share the full target through current-market-price normalization; entirely unallocatable groups retain separate unmet budgets. Generated quantity numerators and lazy per-country/population caches reuse group targets across markets, with five-target coverage and native refresh/clear lifecycle. The existing country solver is unchanged; group conservation does not imply final per-location or fulfilled-consumption conservation.
 
 **SOL situation visibility** - The situation is hidden from every country in both stable and standalone (`visible = { always = no }`). Its definition, panel assets, start/end conditions and monthly calculations remain intact; market caches, country display refreshes and annual rankings continue through the original situation lifecycle.
 

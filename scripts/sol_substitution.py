@@ -1,10 +1,11 @@
 """Price-only substitute response and generated EU5 country demand runtime.
 
-Base-price budget normalization conserves each subscribed group budget. No Engel/development/era/scarcity scale is restored.
+Full subscribed group budgets are independent of supply. Country-refresh budget caches and generated quantity numerators feed market-price normalization.
 """
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -20,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CONFIG = json.loads((ROOT / "data/substitute_groups.json").read_text(encoding="utf-8"))
 assert len(CORE) == 56 and len(GROUPS) == 20
 assert set(GROUPS) == set(CONFIG["historical_sizes"])
-assert CONFIG["algorithm"] == "base_price_budget" and CONFIG["preference"] == 1 and CONFIG["epsilon"] == 0
+assert CONFIG["algorithm"] == "market_price_budget" and CONFIG["preference"] == 1 and CONFIG["epsilon"] == 0
 validate_baskets(read_quantities(ROOT / "data/target_demand.csv")[0], label="target_demand.csv")
 HUD_GOODS = tuple(PRIMARY_GROUP)
 HUD_GOODS_LIMIT = 6
@@ -60,7 +61,7 @@ def price_weight(ratio: float) -> float:
 def response(weights: dict[str, float], eligible: set[str],
              groups: dict[str, list[str]] | None = None,
              sizes: dict[str, int] | None = None, *,
-             pop: str | None = None, removed_goods=(), profile=None, quantities=None, prices=None, external=None) -> dict[str, float]:
+             pop: str | None = None, removed_goods=(), profile=None, quantities=None, prices=None, external=None, market_prices=None) -> dict[str, float]:
     if pop is not None:
         if groups is not None:
             raise ValueError("Pass either explicit groups or a pop subscription")
@@ -69,15 +70,18 @@ def response(weights: dict[str, float], eligible: set[str],
     sizes = (CONFIG["historical_sizes"] if profile is None else profile.historical_sizes) if sizes is None else sizes
     quantities = {good: 1. for good in weights} if quantities is None else quantities
     prices = {good: 1. for good in weights} if prices is None else prices
+    market_prices = prices if market_prices is None else market_prices
     external = {good: 1. for good in weights} if external is None else external
-    memberships = {good: sum(good in members for members in groups.values()) for good in weights}
+    memberships = {good: sum(good in members for members in groups.values()) for good in {g for members in groups.values() for g in members}}
     current = {good: 0. for good in weights}
     supported = set()
     for members in groups.values():
-        active = [good for good in members if good in eligible and weights[good] > 0 and external.get(good, 0.) > 0 and quantities.get(good, 0.) > 0]
-        budgets = {good: quantities.get(good, 0.) * prices[good] * external.get(good, 0.) / memberships[good] for good in active}
+        active = [good for good in members if good in eligible and weights[good] > 0 and external.get(good, 1.) > 0 and quantities.get(good, 0.) > 0]
+        budgets = {good: quantities.get(good, 0.) * prices[good] * external.get(good, 1.) / memberships[good]
+                   for good in members if quantities.get(good,0.)>0 and external.get(good,1.)>0}
         total = sum(budgets.values())
-        weighted = sum(budgets[good] * weights[good] for good in active)
+        weighted = sum(budgets[good] * weights[good] * max(0., market_prices[good]) / prices[good]
+                       for good in active if prices[good] > 0)
         if weighted <= 0:
             continue
         for good in active:
@@ -185,6 +189,9 @@ def render_values(extra_goods=(), *, profile=None) -> str:
     for name in ("year", "goods_count", "max_size"):
         lines += [f"sol_substitute_{name}_display = {{", "\tvalue = 0",
                   f"\tif = {{ limit = {{ has_variable = sol_substitute_{name} }} add = var:sol_substitute_{name} }}", "}"]
+    for group in (*(GROUPS if profile is None else profile.groups), "total"):
+        name=f"sol_sub_unmet_budget_{group}"
+        lines += [f'{name}_display = {{ value = 0 if = {{ limit = {{ sol_substitution_is_on = yes has_variable = {name} }} value = var:{name} }} }}']
     for good in ((*CORE, *extra_goods) if profile is None else profile.goods):
         # Shared with the pulse's external-offset read: never read an aggregate
         # modifier from an auto modifier, which could recursively reevaluate it.
@@ -193,6 +200,19 @@ def render_values(extra_goods=(), *, profile=None) -> str:
         lines += [f"sol_substitute_{good}_display = {{", "\tvalue = 1",
                   f"\tif = {{ limit = {{ has_variable = sol_sub_multiplier_{good} }} value = var:sol_sub_multiplier_{good} }}", "}"]
     return "\n".join(lines) + "\n"
+
+
+def _indent_effects(text: str) -> str:
+    """Keep nested calls indented for compatibility wrappers and symbol indexes."""
+    out=[]; depth=0
+    for raw in text.splitlines():
+        line=raw.strip()
+        syntax=re.sub(r'"(?:\\.|[^"\\])*"|#[^\n]*', '', line)
+        out.append("\t" * max(0,depth-int(syntax.startswith("}"))) + line if line else "")
+        depth += syntax.count("{")-syntax.count("}")
+        if depth < 0: raise ValueError("Unbalanced substitution output")
+    if depth: raise ValueError("Unbalanced substitution output")
+    return "\n".join(out)+"\n"
 
 
 def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_overrides=None, group_sizes=None, profile=None) -> str:
@@ -217,12 +237,33 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
         actual = {good for good in goods if active_quantities[good][pop] > 0}
         if expected != actual:
             raise ValueError(f"runtime {pop} basket mismatch: missing={sorted(expected - actual)}, extra={sorted(actual - expected)}")
-    lines = ["# Generated by gen_sol_substitution.py; base-price budget normalization, V=1.",
+    fixed_setup=[]; fixed_cleanup=[]; fixed_by_pop={}
+    for pop in POPS:
+        setup=[]; cleanup=[]
+        fixed_setup.append(f"remove_local_variable = sol_fixed_ready_{pop}")
+        pop_groups={name:[g for g in groups[name] if g not in removed] for name in subscriptions[pop]}
+        used=sorted({g for members in pop_groups.values() for g in members})
+        memberships={g:sum(g in members for members in pop_groups.values()) for g in used}
+        for good in used:
+            scaled=int(round(round(quantities[good][pop],5)*100000))
+            name=f'sol_fixed_slice_{pop}_{good}'
+            setup += [f'set_local_variable = {{ name = {name} value = {{ value = {scaled} multiply = "default_price(goods:{good})" multiply = scope:sol_sub_country.var:sol_sub_external_{good} divide = {memberships[good]} }} }}']
+            cleanup += [f'remove_local_variable = {name}']
+        for group,members in pop_groups.items():
+            name=f'sol_fixed_budget_{pop}_{group}'
+            terms=' '.join(f'add = local_var:sol_fixed_slice_{pop}_{g}' for g in members)
+            setup += [f'set_local_variable = {{ name = {name} value = {{ value = 0 {terms} }} }}']
+            cleanup += [f'remove_local_variable = {name}']
+        fixed_by_pop[pop]=setup+[f'set_local_variable = {{ name = sol_fixed_ready_{pop} value = 1 }}']
+        fixed_cleanup += [f'if = {{ limit = {{ has_local_variable = sol_fixed_ready_{pop} }}', *cleanup, f'remove_local_variable = sol_fixed_ready_{pop}', '}']
+    lines = ["# Generated by gen_sol_substitution.py; base-price target budget, market-price cost normalization.",
              render_hud_goods_cache(profile=profile),
              "sol_clear_country_substitution = {",
              "\t# Empty/inactive countries without SOL state need no repeated cleanup.",
              "\tif = { limit = { OR = { has_variable = sol_substitute_initialized has_variable = sol_good_effective_amber has_variable = sol_sub_hud_good_1 } }",
              "\tsol_clear_substitution_hud_goods = yes"]
+    for name in (*groups, "total"):
+        lines.append(f"\tremove_variable = sol_sub_unmet_budget_{name}")
     for good in active_core:
         for field in ("multiplier", "size", "external", "base", "target"):
             lines.append(f"\tremove_variable = sol_sub_{field}_{good}")
@@ -248,6 +289,8 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
               "\t\tif = { limit = { NOT = { has_variable = sol_sub_perf_refresh_count } } set_variable = { name = sol_sub_perf_refresh_count value = 0 } }",
               "\t\tchange_variable = { name = sol_sub_perf_refresh_count add = 1 }",
               "\t}"]
+    for name in (*groups, "total"):
+        lines.append(f"\tset_variable = {{ name = sol_sub_unmet_budget_{name} value = 0 }}")
     for good in active_core:
         lines += [f"\tset_local_variable = {{ name = sol_sub_external_read value = {{ value = 1 add = modifier:global_{good}_pop_demand }} }}",
                   f"\tchange_local_variable = {{ name = sol_sub_external_read subtract = sol_substitute_{good}_scale }}",
@@ -257,7 +300,8 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
                   f"\tset_variable = {{ name = sol_sub_target_{good} value = 0 }}"]
     lines += ["\tremove_local_variable = sol_sub_external_read",
               "\tif = { limit = { sol_substitution_is_on = yes num_locations > 0 }",
-              "\t\t# Basket response is identical for all owned locations in one market.",
+              *fixed_setup,
+              "\t\t# Price response is shared per market; full group budgets are cached per country.",
               "\t\tevery_market_present_in_country = {",
               "\t\t\tsave_scope_as = sol_sub_population_market"]
     for pop in POPS:
@@ -274,6 +318,9 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
               "\t\t\tsave_scope_as = sol_sub_market"]
     for pop in POPS:
         lines.append(f'\t\t\tset_local_variable = {{ name = sol_sub_population_{pop} value = "global_variable_map(sol_sub_market_population_{pop}|scope:sol_sub_market)" }}')
+    # Reuse one guarded market/base ratio per good across all populations/groups.
+    for good in active_core:
+        lines += [f'\t\t\tset_local_variable = {{ name = sol_price_ratio_{good} value = {{ value = 0 if = {{ limit = {{ "default_price(goods:{good})" > 0 }} value = "market_price(goods:{good})" min = 0 divide = "default_price(goods:{good})" }} }} }}']
     for good in active_core:
         name = f"sol_market_substitute_weight_{good}"
         supply = f"sol_market_consumes_{good}"
@@ -287,6 +334,7 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
         if not used:
             continue
         lines.append(f"\t\t\tif = {{ limit = {{ local_var:sol_sub_population_{pop} > 0 }}")
+        lines += [f'if = {{ limit = {{ NOT = {{ has_local_variable = sol_fixed_ready_{pop} }} }}', *fixed_by_pop[pop], '}']
         for good in used:
             lines += [f"\t\t\t\tset_local_variable = {{ name = sol_sub_current_{good} value = 0 }}",
                       f"\t\t\t\tset_local_variable = {{ name = sol_sub_neutral_{good} value = 0 }}"]
@@ -294,20 +342,18 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
         for group, active in pop_groups.items():
             if not active:
                 continue
-            lines += ["\t\t\t\tset_local_variable = { name = sol_sub_group_budget value = 0 }",
-                      "\t\t\t\tset_local_variable = { name = sol_sub_group_weight value = 0 }"]
-            for good in active:
-                count = memberships[good]
-                lines += [f"\t\t\t\tif = {{ limit = {{ local_var:sol_sub_weight_{good} > 0 }}",
-                          f'\t\t\t\t\tset_local_variable = {{ name = sol_sub_budget value = {{ value = 100000 multiply = sol_unit_consumption_{pop}_{good} multiply = "default_price(goods:{good})" multiply = scope:sol_sub_country.var:sol_sub_external_{good} divide = {count} }} }}',
-                          "\t\t\t\t\tchange_local_variable = { name = sol_sub_group_budget add = local_var:sol_sub_budget }",
-                          f"\t\t\t\t\tchange_local_variable = {{ name = sol_sub_group_weight add = {{ value = local_var:sol_sub_budget multiply = local_var:sol_sub_weight_{good} }} }}", "\t\t\t\t}"]
+            terms=' '.join(f'add = {{ value = local_var:sol_fixed_slice_{pop}_{g} multiply = local_var:sol_sub_weight_{g} multiply = local_var:sol_price_ratio_{g} }}' for g in active)
+            lines += [f'set_local_variable = {{ name = sol_sub_group_budget value = local_var:sol_fixed_budget_{pop}_{group} }}',
+                      f'set_local_variable = {{ name = sol_sub_group_weight value = {{ value = 0 {terms} }} }}']
             lines.append("\t\t\t\tif = { limit = { local_var:sol_sub_group_weight > 0 local_var:sol_sub_group_budget > 0 }")
             for good in active:
                 lines += [f"\t\t\t\t\tif = {{ limit = {{ local_var:sol_sub_weight_{good} > 0 }}",
                           f"\t\t\t\t\t\tchange_local_variable = {{ name = sol_sub_current_{good} add = {{ value = local_var:sol_sub_weight_{good} multiply = local_var:sol_sub_group_budget divide = local_var:sol_sub_group_weight divide = {memberships[good]} }} }}",
                           f"\t\t\t\t\t\tset_local_variable = {{ name = sol_sub_neutral_{good} value = 1 }}", "\t\t\t\t\t}"]
             lines.append("\t\t\t\t}")
+            lines += [f'else_if = {{ limit = {{ local_var:sol_sub_group_budget > 0 }}',
+                      f'save_scope_value_as = {{ name = sol_sub_unmet_amount value = {{ value = local_var:sol_sub_group_budget multiply = local_var:sol_sub_population_{pop} divide = 100000 }} }}',
+                      f'scope:sol_sub_country = {{ change_variable = {{ name = sol_sub_unmet_budget_{group} add = scope:sol_sub_unmet_amount }} change_variable = {{ name = sol_sub_unmet_budget_total add = scope:sol_sub_unmet_amount }} }}', '}']
         for good in used:
             lines += [f"\t\t\t\tif = {{ limit = {{ local_var:sol_sub_neutral_{good} > 0 }}",
                       f'\t\t\t\t\tset_local_variable = {{ name = sol_sub_amount value = {{ value = local_var:sol_sub_population_{pop} multiply = sol_unit_consumption_{pop}_{good} multiply = "default_price(goods:{good})" }} }}',
@@ -321,12 +367,13 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
         lines.append("\t\t\t}")
     for good in active_core:
         lines.append(f"\t\t\tremove_local_variable = sol_sub_weight_{good}")
+        lines.append(f"\t\t\tremove_local_variable = sol_price_ratio_{good}")
     for name in ("group_budget", "group_weight", "budget", "amount", "response"):
         lines.append(f"\t\t\tremove_local_variable = sol_sub_{name}")
     for pop in POPS:
         lines.append(f"\t\t\tremove_local_variable = sol_sub_population_{pop}")
         lines.append(f"\t\t\tremove_from_global_variable_map = {{ name = sol_sub_market_population_{pop} key = scope:sol_sub_market }}")
-    lines += ["\t\t}", "\t\tremove_local_variable = sol_sub_population_amount", "\t}"]
+    lines += ["\t\t}", "\t\tremove_local_variable = sol_sub_population_amount", *fixed_cleanup, "\t}"]
     for good in active_core:
         lines += [f"\tif = {{ limit = {{ var:sol_sub_base_{good} > 0 }}",
                   f"\t\tset_variable = {{ name = sol_sub_multiplier_{good} value = {{ value = var:sol_sub_target_{good} divide = var:sol_sub_base_{good} min = 0 }} }}",
@@ -357,4 +404,4 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
         # An old save may have valid base markers but no target-specific weights.
         anchor = "\tif = { limit = { NOT = { has_global_variable = sol_market_substitution_initialized } } sol_refresh_market_pop_demand_maps = yes }"
         lines[lines.index(anchor)] = f"\tif = {{ limit = {{ OR = {{ NOT = {{ has_global_variable = sol_market_substitution_initialized }} NOT = {{ has_global_variable = {profile.cache_schema} }} }} }} sol_refresh_market_pop_demand_maps = yes }}"
-    return "\n".join(lines) + "\n"
+    return _indent_effects("\n".join(lines))

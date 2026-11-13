@@ -12,6 +12,7 @@ from sol_substitution import render_country_runtime, render_location_spending, r
 from sol_substitution_profile import load_jtg_profile
 from test_sol_substitution import Runtime, Scope, parse
 from test_sol_jtg_profile import APPROVED
+from test_sol_substitution_budget import oracle
 
 
 class JtgRuntime(Runtime):
@@ -94,15 +95,11 @@ class JtgExecution(unittest.TestCase):
         rt.run("sol_refresh_country_substitution", country)
         p = load_jtg_profile()
         q = {g: qs["nobles"] for g, _, qs in rt.rows}
+        groups={name:[g for g in p.groups[name] if q[g]>0] for name in p.subscriptions['nobles']}
+        expected=oracle(groups,{g:v for g,v in q.items() if v>0},rt.prices,
+                        {g:1+country.external.get(g,0) for g in rt.prices},weights,set(rt.prices)-{'whaleoil'})
         for good in jtg.EXPECTED_DEMAND_GOODS:
-            current, neutral = 0., 0.
-            for group in p.subscriptions["nobles"]:
-                members = [g for g in p.groups[group] if q[g] > 0 and g != "whaleoil"]
-                if good in members:
-                    current += p.historical_sizes[group] * weights[good] / sum(weights[g] for g in members)
-                    neutral += p.historical_sizes[group] / len(members)
-            expected = current / neutral if neutral else 1
-            self.assertAlmostEqual(country.variables["sol_sub_multiplier_" + good], expected, msg=good)
+            self.assertAlmostEqual(country.variables['sol_sub_multiplier_'+good],expected.get(good,1),msg=good)
         economic = lambda c: {k: v for k, v in c.variables.items() if not k.startswith("sol_sub_perf_")}
         saved = economic(country)
         rt.run("sol_refresh_country_substitution", country)
@@ -141,13 +138,10 @@ class JtgExecution(unittest.TestCase):
         country.locations.append(second)
         rt.run("sol_refresh_country_substitution", country)
         p = load_jtg_profile()
-        numerator, denominator = 0., 0.
-        for group in p.subscriptions["nobles"]:
-            members = [g for g in p.groups[group] if rt.quantities["sol_unit_consumption_nobles_" + g] > 0]
-            if "candles" in members:
-                numerator += p.historical_sizes[group] * 2 / sum(second_weights[g] for g in members)
-                denominator += p.historical_sizes[group] / len(members)
-        expected = (100 + 300 * numerator / denominator) / 400
+        q={g:rt.quantities['sol_unit_consumption_nobles_'+g] for g in rt.prices if rt.quantities['sol_unit_consumption_nobles_'+g]>0}
+        groups={name:[g for g in p.groups[name] if g in q] for name in p.subscriptions['nobles']}
+        response=oracle(groups,q,rt.prices,dict.fromkeys(rt.prices,1),second_weights,set(rt.prices))
+        expected=(100+300*response['candles'])/400
         self.assertAlmostEqual(country.variables["sol_sub_multiplier_candles"], expected)
 
     def test_missing_effective_cache_uses_external_demand_once(self):

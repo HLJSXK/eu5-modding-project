@@ -147,7 +147,7 @@ EXPECTED_DEMAND_GOODS = frozenset({
 })
 EXPECTED_EXCLUDED_GOODS = frozenset({
     "antimony", "bisons", "brass", "potash", "printing_type", "zinc",
-    "gunpowder", "sulfur", "shot", "limestone", "lime", "flint",
+    "gunpowder", "sulfur", "shot", "limestone", "lime", "gunflint",
 })
 EXPECTED_ALL_NEW_GOODS = EXPECTED_DEMAND_GOODS | EXPECTED_EXCLUDED_GOODS
 EXPECTED_GUI_GOODS_COUNT = EXPECTED_BASE_GOODS_COUNT + len(EXPECTED_DEMAND_GOODS)

@@ -89,6 +89,7 @@ class Runtime:
         if node.startswith('global_variable_map('):
             name, key = node[len('global_variable_map('):-1].split('|')
             return self.maps[(name, id(self.value(key, scope)))]
+        if node.startswith('market_price(goods:'): return getattr(scope, 'prices', self.prices)[node[len('market_price(goods:'):-1]]
         if node.startswith('default_price(goods:'): return self.prices[node[len('default_price(goods:'):-1]]
         if node == 'num_locations': return len(scope.locations)
         if node == 'current_year': return 1337
@@ -372,7 +373,12 @@ class SubstitutionTests(unittest.TestCase):
         rt, country, loc = self.fixture({'cloth': .5, 'leather': 1})
         rt.maps[('sol_market_consumes_leather', id(loc.market))] = 0
         rt.run('sol_refresh_country_substitution', country)
-        self.assertEqual(country.variables['sol_sub_multiplier_cloth'], 1)
+        from test_sol_substitution_budget import oracle
+        from gen_whole_group_baskets import groups_for_pop
+        quantities={g:rt.quantities['sol_unit_consumption_nobles_'+g] for g in CORE}
+        expected=oracle(groups_for_pop('nobles'),quantities,rt.prices,dict.fromkeys(CORE,1),dict.fromkeys(CORE,1),{'cloth'})
+        self.assertAlmostEqual(country.variables['sol_sub_multiplier_cloth'],expected['cloth'])
+        self.assertGreater(country.variables['sol_sub_multiplier_cloth'],1)
         from gen_sol_pp_compat import _compat_good_rows
         pp = Runtime(_compat_good_rows(), removed_goods={'lumber'})
         pp.maps[('sol_market_good_spending_nobles_silk', id(loc.market))] = 3
