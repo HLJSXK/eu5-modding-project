@@ -210,11 +210,15 @@ class Simulation:
             if y >= threshold and arrivals[v] < 0:
                 arrivals[v] = t
                 if threshold == 1:
-                    weights = self.g.in_weight[v] if self.g.in_weight else [1] * len(self.g.incoming[v])
-                    parents = [u for u, w in zip(self.g.incoming[v], weights)
-                               if w > 0 and self.edge_allowed(u,v) and self.arrival[u] >= 0 and self.eff(u) > 0]
-                    if parents:
-                        self.arrival_parent[v] = parents[0]
+                    if getattr(self,'coffee_any_hot_adjacency',False):
+                        sample=getattr(self,'adjacency_sample',None)
+                        if sample and sample[0]==v and sample[1]>0 and sample[2] is not None:self.arrival_parent[v]=sample[2]
+                    else:
+                        weights = self.g.in_weight[v] if self.g.in_weight else [1] * len(self.g.incoming[v])
+                        parents = [u for u, w in zip(self.g.incoming[v], weights)
+                                   if w > 0 and self.edge_allowed(u,v) and self.arrival[u] >= 0 and self.eff(u) > 0]
+                        if parents:
+                            self.arrival_parent[v] = parents[0]
         if y > self.peak_x[v]:
             self.peak_x[v] = y
             self.peak_t[v] = t
@@ -408,7 +412,9 @@ class Simulation:
         if self.sources:
             y += self.sources.get(v, 0.0)
             self.U += 2
-        if self.w is None:
+        if getattr(self,'coffee_any_hot_adjacency',False):
+            y += self.any_hot_adjacency_input(v,p)
+        elif self.w is None:
             if self.clock:
                 for u in inc:
                     if self.edge_allowed(u,v): y += p * self.eff(u)
@@ -427,7 +433,8 @@ class Simulation:
         self.U += pr["serve_fixed"] + pr["per_in_edge"] * d
         if self.P.coefficient_cost:
             self.U += self.P.coefficient_cost + d
-        if abs(y - old) > self.P.delta or (y == 0.0 and old != 0.0):
+        if (abs(y - old) > self.P.delta or (y == 0.0 and old != 0.0)
+                or self.shared_input_requires_write(v, old, y, shared_input)):
             self.x[v] = y
             outs = g.outgoing[v]
             self.U += pr["changed_fixed"] + pr["per_out_edge"] * len(outs) + self._push(v)
@@ -446,6 +453,10 @@ class Simulation:
                           if node == v and value >= 1 and wave_start <= max(0, month) <= t]
             self.clock_first_touch(c, min([t] + configured))
             self.U += pr["join_write"]
+
+    def shared_input_requires_write(self, v, old, new, shared_input):
+        """Explicit input modes may preserve sub-delta changes without residual state."""
+        return False
 
     def local_terms(self, v, p, retention, old=None):
         """Optional structural rules; default preserves the reference experiments."""

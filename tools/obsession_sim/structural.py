@@ -85,6 +85,29 @@ class RuleSimulation(Simulation):
     def __init__(self, graph, params, good, controller):
         self.good, self.controller = good, controller
         self.calendar_fifo = controller.calendar_fifo
+        self.coffee_any_hot_adjacency=good=='coffee' and controller.config['fixed'].get('coffee_any_hot_adjacency',False)
+        if not isinstance(self.coffee_any_hot_adjacency,bool):raise ValueError('any-hot switch must be boolean')
+        if self.coffee_any_hot_adjacency and (params.p<=0 or not self.calendar_fifo or not controller.config['fixed'].get('local_excitable',False)):raise ValueError('any-hot prototype requires positive p and local calendar mode')
+        self.any_hot_J=float(controller.config['fixed'].get('coffee_any_hot_J',.18))
+        if self.coffee_any_hot_adjacency and (not math.isfinite(self.any_hot_J) or self.any_hot_J<=0):raise ValueError('any-hot J must be positive and finite')
+        self.sender_snapshot=None;self.sender_snapshot_month=None;self.adjacency_sample=None
+        self.any_hot_audit=dict(services=0,neighbor_checks=0,positive_services=0,offered_total=0.)
+        fixed = controller.config['fixed']
+        self.market_internal_mode = fixed.get('market_internal_mode', 'legacy')
+        if self.market_internal_mode not in ('legacy', 'count'):
+            raise ValueError('market_internal_mode must be legacy or count')
+        self.market_count_threshold = float(fixed.get('market_count_threshold', 20.))
+        self.market_count_per_location = float(fixed.get('market_count_per_location', .001))
+        if self.market_internal_mode == 'count':
+            if not (self.calendar_fifo and fixed.get('local_excitable', False)):
+                raise ValueError('count market input requires local calendar mode')
+            if not math.isfinite(self.market_count_threshold) or not 0 < self.market_count_threshold <= 100:
+                raise ValueError('market count threshold must be in (0,100]')
+            if not math.isfinite(self.market_count_per_location) or self.market_count_per_location < 0:
+                raise ValueError('market count increment must be finite and nonnegative')
+        self.market_hot_count = np.zeros(len(controller.timeline.market_names), dtype=np.int64)
+        self.market_strength = np.zeros(len(self.market_hot_count))
+        self.market_strength_month = None
         self.calendar_service_audit = []
         self._calendar_served = set()
         self.zones = dict(params.initial_values) if "R1" not in controller.rollbacks else {}
@@ -264,11 +287,14 @@ class RuleSimulation(Simulation):
             if kind is None:
                 ctl = self.controller
                 p, internal = self.task_terms[1:] if self.task_terms and self.task_terms[0] == v else (self.pp[v],0.)
-                adj = sum(p * w * self.eff(u) for u, w in zip(
-                    self.g.incoming[v], self.w[v] if self.w else [1.] * len(self.g.incoming[v])) if self.edge_allowed(u,v))
+                if self.coffee_any_hot_adjacency:
+                    sample=self.adjacency_sample;adj=sample[1] if sample and sample[0]==v else 0.
+                else:
+                    adj = sum(p * w * self.eff(u) for u, w in zip(
+                        self.g.incoming[v], self.w[v] if self.w else [1.] * len(self.g.incoming[v])) if self.edge_allowed(u,v))
                 parts = {"adjacency": adj, "origin": self.sources.get(v, 0.),
                          "market": internal}
-                kind = max(parts, key=parts.get)
+                kind = 'local_unattributed' if self.coffee_any_hot_adjacency and not any(value>0 for value in parts.values()) else max(parts,key=parts.get)
             self.arrival_kind[v] = kind
             if kind == "adjacency" and self.arrival_parent[v] in self.zones:
                 self.zone_adjacency_arrivals += 1
@@ -282,7 +308,7 @@ class RuleSimulation(Simulation):
             self.market_evidence[int(state.market[v])].update(evidence)
             self.country_evidence[int(state.owner[v])].update(evidence)
             self.arrivals_this_month.append(v)
-            if kind != "adjacency" and hasattr(self, "entries"):
+            if kind not in ('adjacency','local_unattributed') and hasattr(self, "entries"):
                 self.entries.setdefault(v, t)
 
     def local_terms(self, v, p, retention, old=None):
@@ -300,12 +326,23 @@ class RuleSimulation(Simulation):
         ban=max((e.get('decay_scale',1.) for e in ctl.effects.get((self.good,c),()) if e.get('policy')=='P3'),default=1.)
         retention=max(0.,1-(1-retention)*ban)
         member=(self.eff(v) if old is None else old)>=1
-        internal = (cfg["internal_rate"] * float(self.shared_open_market[m])
-                    if member and m >= 0 and (not self.owned_transmission() or c >= 0) and "market" not in ctl.disabled_rules else 0.)
+        if self.market_internal_mode == 'count':
+            if self.market_strength_month != self.t:
+                raise RuntimeError('Missing monthly market strength snapshot')
+            # Cold nodes already on the normal frontier may receive; no market broadcast.
+            internal = (float(self.market_strength[m]) if m >= 0 and c >= 0
+                        and not self.zone_mask[v] and "market" not in ctl.disabled_rules else 0.)
+            self.U += 5
+        else:
+            internal = (cfg["internal_rate"] * float(self.shared_open_market[m])
+                        if member and m >= 0 and (not self.owned_transmission() or c >= 0) and "market" not in ctl.disabled_rules else 0.)
         # Shared market input also obeys incumbent competition.
         internal *= affinity * multiplier / (1. + barrier)
         if internal > 0 and c >= 0 and c not in self.internal_logged:
             row={"good": self.good, "country": int(c), "month": self.t,"type": "market", "node": v}
+            if self.market_internal_mode == 'count':
+                row.update(market_mode='count', market=m, hot_count=int(self.market_hot_count[m]),
+                           market_strength=float(self.market_strength[m]))
             ctl.inputs_this_month.append(row)
             self.internal_logged.add(int(c))
         self.task_terms = (v,p,internal)
@@ -322,6 +359,52 @@ class RuleSimulation(Simulation):
         finally:
             # Calculation scratch is never carried to the next node/month.
             self.task_terms = None
+            self.adjacency_sample = None
+
+    def shared_input_requires_write(self, v, old, new, shared_input):
+        # Count input replaces legacy internal; preserve real doses below delta.
+        # Core still applies its existing saturation/eps and normal node/edge notify.
+        return self.market_internal_mode == 'count' and shared_input > 0 and new != old
+
+    def snapshot_market_strength(self):
+        if self.market_internal_mode != 'count':
+            return
+        if self.market_strength_month == self.t:
+            return
+        state = self.controller.state
+        values = self.effective_values(0, self.n)
+        eligible = ((values >= self.market_count_threshold) & (state.market >= 0)
+                    & (state.owner >= 0) & ~self.zone_mask)
+        self.market_hot_count = np.bincount(state.market[eligible], minlength=len(self.market_hot_count))
+        self.market_strength = self.market_count_per_location * self.market_hot_count
+        self.market_strength_month = self.t
+        # Extra snapshot traversal is explicit, not a free incremental cache.
+        self.U += 7 * self.n + 2 * len(self.market_hot_count)
+
+    def snapshot_any_hot_senders(self):
+        if not self.coffee_any_hot_adjacency:return
+        owner=self.controller.state.owner
+        self.sender_snapshot=(self.effective_values(0,self.n)>=20)&(owner>=0)&~self.zone_mask
+        self.sender_snapshot_month=self.t
+        self.U+=6*self.n  # Full temporary eligibility bitmap; not event-cache savings.
+
+    def any_hot_adjacency_input(self,v,p):
+        if self.sender_snapshot_month!=self.t:raise RuntimeError('Missing monthly sender snapshot')
+        witness=None;checks=0
+        for k,u in enumerate(self.g.incoming[v]):
+            checks+=1
+            if self.sender_snapshot[u] and self.edge_allowed(u,v) and (self.w is None or self.w[v][k]>0):witness=int(u);break
+        amount=self.any_hot_J*(p/self.P.p) if witness is not None else 0.
+        if witness is not None:
+            # Exposure is not attenuated a second time by competition; B still
+            # acts in local reaction and shared-market input. B0 stays exact.
+            barrier=self.controller.preemption_load(self.good,v)
+            if barrier>0:amount*=1+barrier;self.U+=1
+            self.U+=2
+        self.adjacency_sample=(v,float(amount),witness)
+        self.any_hot_audit['services']+=1;self.any_hot_audit['neighbor_checks']+=checks
+        self.any_hot_audit['positive_services']+=witness is not None;self.any_hot_audit['offered_total']+=amount
+        return amount
 
     def clock_decay_multiplier(self, country):
         multiplier = 1.
@@ -441,6 +524,8 @@ class RuleSimulation(Simulation):
             self._source_work[improved] = first[improved]
         country_dirty = np.r_[np.asarray(self.country_wake_until)>=self.t,False]
         market_dirty = np.r_[np.asarray(self.market_wake_until)>=self.t,False]
+        if self.market_internal_mode == 'count':
+            market_dirty[:] = False
         dirty = country_dirty[owners] | ((values>=1) & market_dirty[markets])
         for v in vertices[dirty].tolist():self.U += self._push(v)
         self.U += self.controller.config['fixed']['aggregate_node_cost'] * (b-a)
@@ -448,8 +533,9 @@ class RuleSimulation(Simulation):
         if b == self.n:
             country,market,open_country,open_market = [np.where(w>0,np.clip(np.divide(s,w,out=np.zeros_like(s),where=w>0),lo,hi),0.)
                               for s,w,lo,hi in zip(self._aggregate_sums,self._aggregate_weights,self._aggregate_lower,self._aggregate_upper)]
-            for m in np.flatnonzero(np.abs(market-self.shared_market)>1e-9):
-                self.market_wake_until[int(m)] = self.t+parts
+            if self.market_internal_mode == 'legacy':
+                for m in np.flatnonzero(np.abs(market-self.shared_market)>1e-9):
+                    self.market_wake_until[int(m)] = self.t+parts
             if self.good in ("coffee","tea"):
                 other=self.controller.sims.get("tea" if self.good == "coffee" else "coffee")
                 if other:
@@ -482,6 +568,7 @@ class RuleSimulation(Simulation):
         self.month_start_U = self.U
         self.internal_logged.clear()
         self.arrivals_this_month.clear()
+        self.snapshot_market_strength()
         self.controller.prepare_good(self)
         self.refresh_aggregates()
         if self.clock:

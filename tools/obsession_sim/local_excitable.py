@@ -20,6 +20,12 @@ class LocalExcitableSimulation(RuleSimulation):
         self.fatigue_rule=self.controller.config["fixed"].get("fatigue_rule", "recovering")
         if self.fatigue_rule not in ("recovering", "retain", "accumulate"):
             raise ValueError("unknown fatigue_rule")
+        self.fatigue_affinity_normalization=self.controller.config['fixed'].get('coffee_fatigue_affinity_normalization',False)
+        if not isinstance(self.fatigue_affinity_normalization,bool):raise ValueError('fatigue normalization must be boolean')
+        if self.good=='coffee' and self.fatigue_affinity_normalization and self.fatigue_rule!='retain':raise ValueError('coffee fatigue normalization requires retained fatigue')
+        self.coffee_hot_fatigue_multiplier=float(self.controller.config['fixed'].get('coffee_hot_fatigue_multiplier',1.)) if self.good=='coffee' else 1.
+        if not np.isfinite(self.coffee_hot_fatigue_multiplier) or not 0<self.coffee_hot_fatigue_multiplier<=1:raise ValueError('hot fatigue multiplier must be in(0,1]')
+        if self.coffee_hot_fatigue_multiplier!=1 and not (self.fatigue_affinity_normalization and self.coffee_any_hot_adjacency):raise ValueError('hot fatigue phase requires normalized coffee and monthly sender snapshot')
         self.clock=False
         self.x=np.asarray(self.x,dtype=float)
         self.fatigue=np.zeros(self.n)
@@ -61,6 +67,18 @@ class LocalExcitableSimulation(RuleSimulation):
             T=cfg['fixed']['local_excitable_T'];eps=cfg['fixed']['local_excitable_eps']
             A=affinity*multip/(1+barrier)
             heps=h*eps;self.U+=1
+            normalize=self.good=='coffee' and getattr(self,'fatigue_affinity_normalization',False)
+            if normalize:
+                # Static religion prior only: excludes culture, policy and competition.
+                fatigue_scale=np.fromiter((profile.get('religion_group',{}).get(state.religion_group[v],1.)/2. for v in ids),float)
+                if np.any(~np.isfinite(fatigue_scale)) or np.any(fatigue_scale<=0):raise ValueError('invalid coffee fatigue scale')
+                self.U+=3*len(ids)
+            hot_multiplier=getattr(self,'coffee_hot_fatigue_multiplier',1.) if self.good=='coffee' else 1.
+            hot_slow=None
+            if hot_multiplier!=1:
+                if self.sender_snapshot_month!=self.t:raise RuntimeError('Missing own hot-phase snapshot')
+                hot_slow=self.sender_snapshot[ids] & (fatigue_scale<1.)
+                self.U+=3*len(ids)
             for _ in range(steps):
                 g=z*(1-z)*(z-T)
                 dz=A*np.maximum(g,0)+ban*(np.minimum(g,0)-f*z-barrier*z/100.)
@@ -72,6 +90,15 @@ class LocalExcitableSimulation(RuleSimulation):
                     self.U+=8*len(ids)+1  # plus scalar 1-T per substep
                 else:
                     nf=f+heps*(z-f)
+                if normalize:
+                    increment=heps*(z-f)*(rate if self.local_rate_beta else 1.)
+                    nf=f+np.where(increment>0,increment*fatigue_scale,increment)
+                    # Recomputed increment, positive test, scaling, selection and add.
+                    self.U+=7*len(ids)
+                if hot_slow is not None:
+                    selected=hot_slow & (increment>0)
+                    nf[selected]=f[selected]+(increment[selected]*fatigue_scale[selected])*hot_multiplier
+                    self.U+=2*len(ids)+4*int(np.count_nonzero(selected))
                 if self.fatigue_rule == "retain":
                     nf=np.maximum(f,nf)
                 elif self.fatigue_rule == "accumulate":
@@ -101,6 +128,8 @@ class LocalExcitableSimulation(RuleSimulation):
         if self.done or self.t>=self.P.max_months:return False
         self.month_start_U=self.U
         self.internal_logged.clear();self.arrivals_this_month.clear()
+        self.snapshot_any_hot_senders()
+        self.snapshot_market_strength()
         self.controller.prepare_good(self);self.refresh_aggregates()
         self.local_reaction()
         return True

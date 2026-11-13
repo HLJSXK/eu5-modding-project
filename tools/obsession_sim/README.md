@@ -1,14 +1,33 @@
 # obsession_sim：痴迷扩散离线模拟核心
 
-更新：2026-11-04。这是「痴迷」系统的 Python 离线参考实现。第三轮三层实验以设计 26 为准，未覆盖项沿用 23，读取 24 的世界状态格式；单波重拟合使用下述独立入口。旧静态情景与城市代理实验保留以复现既有研究。离线验收不代表玩法代码或实机性能已通过。
+[用户选定检查点59](../../docs/design/obsession/59_User_Selected_Checkpoint_20261114.md)记录本次选定版本、Git恢复范围与必须保留的本地输入依赖。
 
-## 单波重拟合（2026-11-04）
+## 当前完整试验
+
+当前为[市场计数完整试验58](../../docs/design/obsession/58_Market_Count_Full_Trial.md)，[机制定义57](../../docs/design/obsession/57_Market_Hot_Count_Input.md)；[56](../../docs/design/obsession/56_Session_Handoff_20261113.md)保留之前清理/输入交接背景。正确工作树`codex/obsession`，保留全部未提交成果，历史任务不自动提交Git（本次用户明确授权checkpoint提交，见59）。
+
+- [本轮动画](http://127.0.0.1:8778/?v=4738d6f2f4b5fdf8-market-count&autoplay=1)＋[完整35＋8＋7表](../../docs/design/obsession/experiments/market_hot_count/benchmarks.md)；[当前发布指针](../../docs/design/obsession/experiments/current_published_run.json)。
+- [直接H=.7旧均值输入对照](http://127.0.0.1:8778/hot_h07/)及其完整表、原始结果完整保留；更早[H1修复v2](http://127.0.0.1:8778/any_hot_v2/)也保留。
+- 当前run：`tmp/obsession_market_count_full_20261114_retry1`；R/S/seed0、6000月、fit-only，三商品各501帧全显示。
+- 21/24到达，严格tol3→6，累计2tol14→14；互斥6严格/8仅2tol/7超2tol/3未达。仍缺Italy coffee7、北欧tea11、Guinea tobacco9，两negative和K1/K2/K5仍失败，不是历史/多种子/实机验收通过。
+
+三商品每市场月初当前effective≥20的有主非习俗地点绝对数×.001，替代旧均值internal；只在原正常服务节点接收，含排队冷点；保留亲和/政策/B。count停旧market_wake并保留正subdelta剂量，其他country/节点/邻接调度保留。咖啡H=.7/J=.18、茶烟草p=.003不改。当前结果属于上述组合变化，没有单独计数公式因果归因。
+
+首轮导出int64失败已保留其result/身份；修复observer后独立重试完整导出，科学字段与首轮精确相同。实际run与验证证据以58/full_validation为准。默认代码配置仍legacy；current_working是冻结旧p375参考，不能当最新试验。
+
+独立短复现：`epsilon_experiment --reproduce-run tmp/obsession_market_count_full_20261114_retry1 --months 2 --out <全新目录>`，只证明输入/初始化，不等于完整长期验收。`market_count_probe`仍只允许1–24个月；正规full入口为`epsilon_experiment --current --unmasked-playback --candidate-protocol docs/design/obsession/experiments/market_hot_count/full_protocol_retry1.json --months 6000 --out <全新目录>`，仅在明确需要新full时执行。每轮full交可见动画＋完整50表。
+
+## 历史实现与接口参考
+
+以下26/29流程、core预设与工作台说明保留作源码和研究历史参考，不是当前工作基线的复现步骤。小协议、参数和回归fixture保留不代表其旧raw/result/playback仍存在；历史比较CLI依赖的原始结果已清理时不可直接运行，不应重建或覆盖冻结输入来迁就旧命令。当前操作以本页上节和00/47为准。
+
+## 历史：单波重拟合（2026-11-04）
 
 `python -m tools.obsession_sim.single_wave_fit {mechanics,protocol,fit,diagnostics}` 按顺序执行；直接使用 eu5 环境解释器并启用 UTF-8，`fit/diagnostics --workers 8` 可并行。它在第三轮冻结输入之上显式启用 `uniform_ebb=true`，保留 1200 月窗口，复用已登记的 64 组候选，前六名补足五种子选参。配置、流程源码、基础冻结哈希共同绑定独立缓存，旧结果不复用；留出不评分，W-C 不启用。
 
-结果位于 `tmp/obsession_single_wave_20261104/`；选参先以内容哈希锁定，再做 S×R 30 种子、H×R 5 种子、旧参数同机制与双倍预算各 5 种子诊断。`python -m tools.obsession_sim.single_wave_report` 发布设计 29 与 `docs/design/obsession/experiments/single_wave_*.json`。使用新参数必须同时使用导出的单波配置；旧 `selected_params.json`、默认配置和历史协议不改。独立流程不自动提交 Git，不等同于设计 26 的提交审计或全集验收。
+当时结果位于 `tmp/obsession_single_wave_20261104/`（原始结果现已清理）；选参先以内容哈希锁定，再做 S×R 30 种子、H×R 5 种子、旧参数同机制与双倍预算各 5 种子诊断。`python -m tools.obsession_sim.single_wave_report` 发布设计 29 与 `docs/design/obsession/experiments/single_wave_*.json`。使用新参数必须同时使用导出的单波配置；旧 `selected_params.json`、默认配置和历史协议不改。独立流程不自动提交 Git，不等同于设计 26 的提交审计或全集验收。
 
-## 当前流程：26 第三轮交接规格
+## 历史：26 第三轮交接流程
 
 只拟合六个共同参数：`p、rho、lambda_contact、lambda_ownership、preemption、internal_rate`。领地回流按首都市场之外的流行人口占比计算；商人常驻排除该市场的有领土国家，保留实际份额而不重新归一化。道路与海峡均为单位权重，亲和表全开，酒仅在意大利/法国/伊比利亚的当月基督教地点提供30背景（无酒模拟器）；δ、来源门槛、入口剂量与退潮值按固定设计执行。
 
@@ -37,13 +56,13 @@ $env:EU5_PYTHON='C:/Users/Hades/anaconda3/envs/eu5/python.exe'
 
 `clock_counts` 保留原始的“曾达到全国流行 / 未流行已退潮”观察计数。无事件模式的保持期起算统计由报告器和界面从 `clocks.history` 按 `min(全国流行月, 首次接触月+L)` 派生，包含上限已起算而尚未退潮的情况；同月相等归全国流行，跨波次国家可重叠。`mechanics_clock_origins.json` 绑定原始体检哈希，原始缓存与协议保持不变。事件模式显示观察计数，避免把禁令提前退潮混作自然上限。
 
-工作台位于 `/docs/design/obsession/experiments/structural_workbench.html`：只显示六个可调参数，固定值另列，支持两局结果切换、习俗区拒收与恒定性、国家截止时钟及全国流行/退潮日志、p_order可达上限、K2对手从未出现，以及队列延迟、放弃事件与逐商品 E_gap。R 地图回放在导出前屏蔽留出地点及其到达列，相关统计也去掉留出地点。实现者接口不运行或加载留出结果；正式全集矩阵留给审计方用显式 `--auditor-holdout` 运行。
+工作台位于 `/docs/design/obsession/experiments/structural_workbench.html`：只显示六个可调参数，固定值另列，支持两局结果切换、习俗区拒收与恒定性、国家截止时钟及全国流行/退潮日志、p_order可达上限、K2对手从未出现，以及队列延迟、放弃事件与逐商品 E_gap。当时R地图回放在导出前屏蔽留出地点及其到达列，相关统计也去掉留出地点，实现者接口不运行或加载留出结果；正式全集矩阵留给审计方用显式 `--auditor-holdout` 运行。此处是历史流程，当前8778已按用户要求显示全部地点，评分仍fit-only。
 
 观察者汇总选择器可切换 SOL/原版局的矩阵指标，运行详情另可逐种子检查 K 案例。通道消融和双倍预算在独立对照表中显示；阶段性报告标明实际完成次数。O 世界仅作条件规律检查，不展示历史年份对比。
 
 `round2 {config,world,prior,audit,audit-batch,observers}` 是输入准备与一致性检查工具；输入准备只在选参前进行。`config` 不覆盖已经选出的六参数文件。世界输入修订后需重新检查、冻结并发布协议。
 
-旧轮次的接口和验收汇总已从本页移除，避免实现者误读全集结果。当前操作以本页顶部和设计 26 为准。
+本节记录26当时的操作与验收边界；其中旧原始数据路径和重建/拟合命令不作为当前操作入口。当前复现以本页顶部和00/47为准。
 
 ## 1. 它模拟什么
 
@@ -87,7 +106,7 @@ print(milestones(sim, specs, start_year=1450))
 
 | 名称 | 用途 |
 |---|---|
-| `baseline` | 现行基准：δ = 0.1，国家时钟 T = 240 月，衰退因子 0.98/月，ρ = 0.99，p = 0.02（测试系数） |
+| `baseline` | core历史回归基准：δ = 0.1，国家时钟 T = 240 月，衰退因子 0.98/月，ρ = 0.99，p = 0.02（测试系数） |
 | `baseline_T120` | 对比保持期长短 |
 | `baseline_habit30` | 基准加习俗保留率 κ = 0.3，习惯型商品的建议形态（待校准） |
 | `growth_only` | 只看增长与前沿速度，校准 p 时最常用 |
@@ -213,9 +232,9 @@ $env:PYTHONUTF8 = '1'
 
 除合成网格逐值回归外，小地图测试覆盖完整像素邻接、横向环绕、海峡/海洋隔离、颜色映射、区域/所有权、CSV覆盖、显示几何及历史阈值；真实地图结果需再次用实际存档、贸易通道和史料校准。
 
-## 10. 页面直接调参、重算
+## 10. 通用工作台参考：页面直接调参、重算
 
-真实地图来自游戏资产；HTML回放中的结果是导出时预计算的。要在页面上改参数并重算，启动本地服务：
+此节是通用core工作台接口参考，不是当前8778静态回放。真实地图来自游戏资产；HTML回放中的结果是导出时预计算的。要单独使用通用工作台调参重算，可启动本地服务：
 
 ```powershell
 $env:PYTHONUTF8 = '1'
