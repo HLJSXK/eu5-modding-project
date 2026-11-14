@@ -16,6 +16,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from sol_lshud_income_source import render_yoy_effects
+from sol_trade_income_source import render_effects as render_trade_income_effects
 from sol_living_standard_source import render_effects as render_living_standard_effects
 
 
@@ -1012,6 +1013,7 @@ def emit_section_20_location_pop_demand(writer: ScriptWriter) -> None:
     writer.extend([
         "sol_compute_location_pop_demand = {",
         "\t# root = location. Raw display coefficient = liquid funds / market-filtered base spending.",
+        "\tsol_compute_location_trade_income = yes",
         "\tsol_compute_substitute_unit_spending = yes",
         "\tset_variable = { name = sol_location_nobles_income value = { add = local_sol_nobles_income_display } }",
         "\tset_variable = { name = sol_location_clergy_income value = { add = local_sol_clergy_income_display } }",
@@ -1568,6 +1570,7 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "",
         "sol_solve_country_pop_demand = {",
         "\tsol_ls_reset_country_living_standard = yes",
+        "\tsol_prepare_country_trade_income = yes",
         "\tsol_refresh_country_substitution = yes",
         "\tgls_compute_savings_pressure = yes",
         "\t# Size prefilter, checked before anything else because num_locations is",
@@ -2693,6 +2696,7 @@ def emit_section_50_panel_stats_stable(writer: ScriptWriter) -> None:
 def emit_section_50_panel_stats_standalone(writer: ScriptWriter) -> None:
     writer.extend([
         "gls_accumulate_panel_stats = {",
+        "\tsol_prepare_country_trade_income = yes",
         "\t# root = country. Reads the final location demand cache for country GUI diagnostics.",
         "\tset_variable = { name = gls_location_count value = 0 }",
         "\tset_variable = { name = gls_location_scale_sum value = 0 }",
@@ -3486,7 +3490,7 @@ def render_static_sections(
     if target not in {"stable", "sol_standalone"}:
         raise ValueError(f"Unknown target: {target}")
 
-    sections: list[str] = []
+    sections: list[str] = [render_trade_income_effects()]
     for name, emitter in STATIC_EMITTERS:
         if name == "01_stable_gold_transfer_scaling" and target != "stable":
             continue

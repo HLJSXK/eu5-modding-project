@@ -696,3 +696,13 @@
   correction: Use location_potential_tax_base minus location_tax_base times the estate tax rate. Keep tax-base displays and taxed components on actual tax base, then retain existing estate shares and maintenance deductions. Preserve legacy display aliases without control division.
   source: src/stable/in_game/common/script_values/SOL_pop_values.txt; scripts/test_sol_wealth.py; docs/technical/SOL_Direct_Wealth_20261109.md
   notes: All five deploy targets inherit the base income values. Offline regressions cover zero/low control, zero tax base with positive wealth, zero wealth, distinct tax rates and maintenance. See shared location_wealth_inferred_from_tax_base_control for the engine interface evidence.
+
+- id: sol_trade_income_double_tax_or_crown_only_inverse
+  pattern: null
+  detectability: advisory
+  category: script
+  scope: location
+  bad: Recovering SOL trade profits by dividing monthly_trade_income by crown power alone, adding residual trade profits into the taxable local wealth pool, or predividing a small trade pool by a large national capacity sum.
+  correction: Use the total modifier:trade_income coefficient, subtract actual crown income once, allocate by local capacity times one plus local capacity modifier, then normalize five non-crown local estate powers. Multiply pool by local weight before division; add cached shares after local taxes and before maintenance/savings. Guard cache ownership and clear zero paths on refresh.
+  source: User-confirmed accounting contract 2026-11-14; scripts/sol_trade_income_source.py; scripts/test_sol_trade_income.py; .eu5-base/reference_official_defines/docs/triggers.log monthly_trade_income and local_relative_estate_power; vanilla common/parliament_agendas/03_buildings.txt:1051
+  notes: SOL allocation policy, not a claim about native geographic profit routing. Five-decimal intermediate truncation remains; zero capacity or zero eligible power leaves that share undistributed. No GUI script execution or additional monthly AI solve is introduced.

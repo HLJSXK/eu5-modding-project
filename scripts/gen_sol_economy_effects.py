@@ -29,6 +29,7 @@ from sol_country_demand_solver_source import (  # noqa: E402
     render_country_demand_aggregation,
     render_country_demand_solver,
 )
+from sol_trade_income_source import render_values as render_trade_income_values
 from sol_economy_effects_source import render_static_sections  # noqa: E402
 from sol_oos_trace_source import instrument, render_effects as render_oos_effects  # noqa: E402
 from sol_living_standard_source import (  # noqa: E402
@@ -95,6 +96,7 @@ def _auxiliary_outputs(target: str) -> dict[Path, str]:
     outputs = {
         root / "in_game/common/scripted_effects/SOL_oos_trace_effects.txt": render_oos_effects(),
         _values_output_path(target): render_living_standard_values(),
+        root / "in_game/common/script_values/SOL_trade_income_values.txt": render_trade_income_values(),
         root / "main_menu/common/static_modifiers/SOL_living_standard_modifiers.txt": render_feedback_modifiers(),
         root / "main_menu/common/modifier_type_definitions/SOL_living_standard_modifier_types.txt": render_modifier_types(),
         root / "main_menu/common/modifier_icons/SOL_living_standard_modifier_icons.txt": render_modifier_icons(),
