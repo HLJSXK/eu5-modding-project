@@ -94,6 +94,7 @@ CHINESE_CMM_LOC_OUTPUT = (
 ENGLISH_SUB_LOC_OUTPUT = TARGET_ROOT / "main_menu" / "localization" / "english" / "SOL_PP_substitution_l_english.yml"
 CHINESE_SUB_LOC_OUTPUT = TARGET_ROOT / "main_menu" / "localization" / "simp_chinese" / "SOL_PP_substitution_l_simp_chinese.yml"
 STATIC_CLEANUP_OUTPUT = TARGET_ROOT / "main_menu" / "common" / "static_modifiers" / "zz_SOL_PP_compact_static_cleanup.txt"
+FOOD_DEFINES_OUTPUT = TARGET_ROOT / "loading_screen" / "common" / "defines" / "SOL_food_defines.txt"
 WAR_OVERLAP_CLEANUP_OUTPUT = TARGET_ROOT / "main_menu" / "common" / "static_modifiers" / "zz_SOL_PP_compact_war_overlap_cleanup.txt"
 WEATHER_OUTPUT = TARGET_ROOT / "in_game" / "common" / "static_modifiers" / "zz_SOL_PP_weather_modifiers.txt"
 LIA_OUTPUT = TARGET_ROOT / "main_menu" / "common" / "static_modifiers" / "zz_SOL_PP_lia_modifiers.txt"
@@ -1110,6 +1111,8 @@ def _render_outputs_active() -> Dict[Path, str]:
         ENGLISH_SUB_LOC_OUTPUT: _render_substitution_localization("english"),
         CHINESE_SUB_LOC_OUTPUT: _render_substitution_localization("simp_chinese"),
         STATIC_CLEANUP_OUTPUT: _render_static_cleanup(),
+        FOOD_DEFINES_OUTPUT: GENERATED_HEADER
+        + "# Shadow stable's same-path food defines; PP retains its native subsistence coefficient.\n",
         WAR_OVERLAP_CLEANUP_OUTPUT: _render_inverse_injections(
             STABLE_WAR_STATIC_MODIFIERS,
             PP_OWNED_WAR_LOCATION_KEYS,
