@@ -103,6 +103,7 @@ CHINESE_CMM_LOC_OUTPUT = (
     / "SOL_MnT_cmm_l_simp_chinese.yml"
 )
 PRICES_OUTPUT = TARGET_ROOT / "in_game" / "common" / "prices" / "zz_SOL_MnT_price_authority.txt"
+FOOD_DEFINES_OUTPUT = TARGET_ROOT / "loading_screen" / "common" / "defines" / "SOL_food_defines.txt"
 STATIC_OUTPUT = (
     TARGET_ROOT
     / "main_menu"
@@ -1281,6 +1282,8 @@ def _render_outputs() -> Dict[Path, str]:
 
     return {
         GOODS_OUTPUT: _render_goods(sol_targets, quantities, goods_blocks),
+        FOOD_DEFINES_OUTPUT: GENERATED_HEADER
+        + "# Shadow stable's same-path food defines; M&T retains its native subsistence coefficient.\n",
         VALUES_OUTPUT: values,
         EFFECTS_OUTPUT: _render_effects(refresh),
         CMM_OUTPUT: _render_cmm(),
