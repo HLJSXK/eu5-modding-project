@@ -1,0 +1,243 @@
+--- before/sol_engel_ui.py
++++ after/sol_engel_ui.py
+@@ -43,6 +43,26 @@
+     """Generation-time metadata; keep the same tier palette as the static goods rows."""
+     ids = {"bar_green.dds": 1, "bar_steel.dds": 2, "bar_gold.dds": 3}
+     return {good: ids[good_bar_texture(good, profile)] for good in goods}
++
++
++def tier_bar_assets():
++    """Generate Engel-only fills from the same palette as labels and pie slices."""
++    from io import BytesIO
++    from PIL import Image
++    from pathlib import Path
++    source = Path(__file__).resolve().parent.parent / "src/stable/in_game/gfx/interface/sol_proto/bar_green.dds"
++    source_image = Image.open(source).convert("RGBA")
++    pixels = list(source_image.getdata())
++    peak = max(max(pixel[:3]) for pixel in pixels)
++    result = {}
++    for category, _, _, color, _, _ in TIERS:
++        rgba = tuple(round(float(v) * 255) for v in color.split())
++        buffer = BytesIO()
++        image = source_image.copy()
++        image.putdata([tuple(round(channel * max(pixel[:3]) / peak) for channel in rgba[:3]) + (pixel[3],) for pixel in pixels])
++        image.save(buffer, format="DDS")
++        result[f"bar_engel_{category}.dds"] = buffer.getvalue()
++    return result
+ 
+ 
+ def render_textformatting():
+@@ -161,11 +181,11 @@
+             def cell(field, width, size=14, align="right", condition=None, suffix="2", ending="", fmt=None):
+                 guard = condition or ready
+                 fmt_prop = f' default_format = "#{fmt}"' if fmt else ""
+-                common = f"size = {{ {width} 28 }} autoresize = no fontsize = {size} align = {align}|nobaseline{fmt_prop}"
++                common = f'size = {{ {width} 28 }} autoresize = no fontsize = {size} align = {align}|nobaseline{fmt_prop}'
+                 return (
+                     f"widget = {{ size = {{ {width} 28 }} "
+-                    f'text_single = {{ {common} visible = "[{guard}]" raw_text = "[{sv(field)}|{suffix}]{ending}" }} '
+-                    f'text_single = {{ {common} visible = "[Not({guard})]" raw_text = "—" }} }}'
++                    f'text_single = {{ name = "sol_engel_budget_{field}" {common} visible = "[{guard}]" raw_text = "[{sv(field)}|{suffix}]{ending}" }} '
++                    f'text_single = {{ name = "sol_engel_budget_{field}_missing" {common} visible = "[Not({guard})]" raw_text = "—" }} }}'
+                 )
+ 
+             lines += [
+@@ -176,7 +196,7 @@
+                 "vbox = { layoutpolicy_horizontal = expanding spacing = 8 ignoreinvisible = yes",
+                 f'text_single = {{ autoresize = yes fontsize = 14 visible = "[Not({ready})]" default_format = "#weak" text = "SOL_ENGEL_PENDING" }}',
+                 f'vbox = {{ layoutpolicy_horizontal = expanding spacing = 8 visible = "[{ready}]" ignoreinvisible = yes',
+-                "hbox = { layoutpolicy_horizontal = expanding spacing = 16",
++                f'hbox = {{ layoutpolicy_horizontal = expanding spacing = 16 margin_right = {20 if context == "country" else 0}', 
+                 "widget = { size = { 96 96 }",
+                 f'piechart = {{ size = {{ 96 96 }} visible = "[{has_sum}]" using = piechart_angles using = bg_circle_piechart alwaystransparent = yes',
+             ]
+@@ -192,21 +212,21 @@
+             ]
+             for category, label, icon_tex, _, _, fmt_name in TIERS:
+                 lines += [
+-                    "hbox = { layoutpolicy_horizontal = expanding spacing = 6",
++                    "hbox = { layoutpolicy_horizontal = expanding spacing = 4",
+                     f'widget = {{ size = {{ 20 28 }} icon = {{ size = {{ 20 20 }} position = {{ 0 4 }} texture = "gfx/interface/sol_proto/{icon_tex}" }} }}',
+                     f'text_single = {{ size = {{ 96 28 }} autoresize = no fontsize = 14 align = left|nobaseline default_format = "#{fmt_name}" text = "SOL_SUBTIER_{label}" }}',
+                     "expand = {}",
+                     cell(category + "_share", 66, condition=has_sum, suffix="1%", fmt=fmt_name),
+-                    cell(category, 108, condition=has_basket, suffix="2", ending=" @gold!", fmt=fmt_name),
++                    cell(category, 128, condition=has_basket, suffix="2", ending=" @gold!", fmt=fmt_name),
+                     "}",
+                 ]
+             lines += [
+                 "}",
+                 "}",
+-                "hbox = { layoutpolicy_horizontal = expanding",
++                f'hbox = {{ layoutpolicy_horizontal = expanding margin_right = {20 if context == "country" else 0}',
+                 'text_single = { autoresize = yes fontsize = 14 text = "SOL_ENGEL_SUM" }',
+                 "expand = {}",
+-                cell("sum", 140, condition=has_basket, suffix="2", ending=" @gold!"),
++                cell("sum", 128, condition=has_basket, suffix="2", ending=" @gold!"),
+                 "}",
+                 f'text_single = {{ autoresize = yes fontsize = 13 visible = "[Not({has_basket})]" default_format = "#weak" text = "SOL_ENGEL_ZERO_BASKET" }}',
+                 "}",
+@@ -217,7 +237,7 @@
+                 has_goods = f"And({goods_ready}, GreaterThan_CFixedPoint({sv('allocated_sum')}, '(CFixedPoint)0'))"
+                 lines += [
+                     f'widget = {{ layoutpolicy_horizontal = expanding size = {{ 420 1 }} visible = "[{show_goods}]" background = {{ using = color_gold_texture alpha = 0.45 }} }}',
+-                    f'vbox = {{ minimumsize = {{ 526 0 }} layoutpolicy_horizontal = expanding spacing = 6 visible = "[{show_goods}]" ignoreinvisible = yes',
++                    f'vbox = {{ minimumsize = {{ 564 0 }} layoutpolicy_horizontal = expanding spacing = 6 visible = "[{show_goods}]" ignoreinvisible = yes',
+                     f'text_single = {{ autoresize = yes fontsize = 13 visible = "[Not({goods_ready})]" default_format = "#weak" text = "SOL_ENGEL_PENDING" }}',
+                     f'text_single = {{ autoresize = yes fontsize = 13 visible = "[And({goods_ready}, Not({has_goods}))]" default_format = "#weak" text = "SOL_ENGEL_GOODS_EMPTY" }}',
+                     f'TooltipListScrollArea = {{ visible = "[{has_goods}]"',
+@@ -234,16 +254,17 @@
+                     'text_single = { size = { 142 24 } autoresize = no fontsize = 13 align = left|nobaseline raw_text = "[Goods.GetIcon] [Goods.GetNameWithNoTooltip]" }',
+                     'widget = { size = { 180 24 }',
+                 ]
+-                for tier_id, bar_tex in enumerate(TIER_BAR_TEXTURES.values(), 1):
++                for tier_id, (category, *_) in enumerate(TIERS, 1):
++                    bar_tex = f"bar_engel_{category}.dds"
+                     lines += [
+                         f'progressbar = {{ size = {{ 180 10 }} position = {{ 0 7 }} visible = "[EqualTo_CFixedPoint({tier}, \'(CFixedPoint){tier_id}\')]" min = 0 max = 1 value = "[FixedPointToFloat(Divide_CFixedPoint({amount}, {sv("max_good")}))]" progresstexture = "gfx/interface/sol_proto/{bar_tex}" noprogresstexture = "gfx/interface/sol_proto/bar_track.dds" texture_density = 2 spriteType = Corneredstretched spriteborder = {{ 12 0 }} }}',
+                     ]
+                 lines += [
+                     '}',
+                     'expand = {}',
+-                    'hbox = { name = "sol_engel_goods_values" size = { 160 24 } layoutpolicy_horizontal = fixed spacing = 4',
+-                    f'text_single = {{ name = "sol_engel_goods_share" size = {{ 56 24 }} autoresize = no fontsize = 13 align = right|nobaseline raw_text = "[Divide_CFixedPoint({amount}, {sv("allocated_sum")})|1%]" }}',
+-                    f'text_single = {{ name = "sol_engel_goods_amount" size = {{ 100 24 }} autoresize = no fontsize = 13 align = right|nobaseline raw_text = "[{amount}|2] @gold!" }}',
++                    'hbox = { name = "sol_engel_goods_values" size = { 198 24 } layoutpolicy_horizontal = fixed spacing = 4',
++                    f'text_single = {{ name = "sol_engel_goods_share" size = {{ 66 24 }} autoresize = no fontsize = 13 align = right|nobaseline raw_text = "[Divide_CFixedPoint({amount}, {sv("allocated_sum")})|1%]" }}',
++                    f'text_single = {{ name = "sol_engel_goods_amount" size = {{ 128 24 }} autoresize = no fontsize = 13 align = right|nobaseline raw_text = "[{amount}|2] @gold!" }}',
+                     '}',
+                     '}',
+                     '}',
+--- before/gen_sol_ls_gui.py
++++ after/gen_sol_ls_gui.py
+@@ -18,6 +18,7 @@
+ sys.path.insert(0, str(Path(__file__).resolve().parent))
+ from sol_engel_ui import (
+     STRINGS as ENGEL_STRINGS,
++    tier_bar_assets,
+     render_textformatting as render_engel_textformatting,
+     render_tooltips as render_engel_tooltips,
+ )
+@@ -526,6 +527,16 @@
+         path.parent.mkdir(parents=True, exist_ok=True)
+         path.write_bytes(payload)
+         print(f"[OK] Written: {relative}")
++    for root in roots:
++        for name, payload in tier_bar_assets().items():
++            path = root / "in_game/gfx/interface/sol_proto" / name
++            if args.check:
++                if not path.exists() or path.read_bytes() != payload:
++                    print(f"[FAIL] Out of date: {path.relative_to(REPO_ROOT)}")
++                    ok = False
++            else:
++                path.parent.mkdir(parents=True, exist_ok=True)
++                path.write_bytes(payload)
+     if args.check and not ok:
+         raise SystemExit(1)
+ 
+--- before/test_sol_engel_ui.py
++++ after/test_sol_engel_ui.py
+@@ -10,7 +10,7 @@
+ if hasattr(sys.stdout, "reconfigure"):
+     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+ 
+-from sol_engel_ui import POOLS, STRINGS, demo_snapshot, render_tooltips
++from sol_engel_ui import POOLS, STRINGS, TIERS, tier_bar_assets, demo_snapshot, render_tooltips
+ from gen_sol_ls_gui import _outputs
+ 
+ ROOT = Path(__file__).resolve().parent.parent
+@@ -77,6 +77,22 @@
+ 
+ 
+ class EngelUI(unittest.TestCase):
++    def test_tier_fill_palette(self):
++        from io import BytesIO
++        from PIL import Image
++        assets = tier_bar_assets()
++        for category, _, _, color, _, _ in TIERS:
++            name = f'bar_engel_{category}.dds'
++            expected = tuple(round(float(v) * 255) for v in color.split())
++            texture = Image.open(BytesIO(assets[name])).convert('RGBA')
++            pixels = list(texture.getdata())
++            self.assertIn(expected, pixels)
++            source = Image.open(ROOT / 'src/stable/in_game/gfx/interface/sol_proto/bar_green.dds').convert('RGBA')
++            self.assertEqual([p[3] for p in pixels], [p[3] for p in source.getdata()])
++            self.assertGreater(len(set(pixels)), 1)
++            for target in ('stable', 'sol_standalone'):
++                self.assertEqual((ROOT / 'src' / target / 'in_game/gfx/interface/sol_proto' / name).read_bytes(), assets[name])
++
+     def test_totals_are_amount_weighted(self):
+         for context in ("local", "country"):
+             total = demo_snapshot(context, "total")
+@@ -217,6 +233,7 @@
+                 for m in re.finditer(r'name\s*=\s*"?([A-Za-z0-9_]+)"?\s*format\s*=\s*"([^"]*)"', tf_text):
+                     formats.raw[m.group(1)] = m.group(2)
+                 mocks = [
++                    (r"UIAction\.HasAnyClickModifierAvailable", False),
+                     (r"Player\.MakeScope\.ScriptValue\('((?:sol_pp_|sol_engel_)\w+)'\)", lambda m: values[m[1]]),
+                     (r"Localize\('([^']+)'\)", lambda m, _loc=loc: _loc.get(m[1]) or m[1]),
+                 ]
+@@ -243,6 +260,8 @@
+                 amounts = [next(v for item, v in amount_map.items() if item.identity == g) for g in ordered_keys]
+                 self.assertEqual(amounts, sorted(amounts, reverse=True))
+                 self.assertTrue(all(value > 0 for value in amounts))
++                budget_cells = {e.props.get('name'): e for e in visible_elements(eng, tip)
++                                if str(e.props.get('name', '')).startswith('sol_engel_budget_')}
+                 for row, amount in zip(rendered_rows, amounts):
+                     values_box = next(c for c in row.children if c.props.get('name') == 'sol_engel_goods_values')
+                     share_cell = next(c for c in values_box.children if c.props.get('name') == 'sol_engel_goods_share')
+@@ -252,6 +271,14 @@
+                         self.assertIn(f'{amount:.2f}', eng.text_of(amount_cell))
+                     finally:
+                         eng.pop(pushed)
++                    for category in ('need', 'daily', 'luxury'):
++                        upper_share = budget_cells[f'sol_engel_budget_{category}_share']
++                        upper_amount = budget_cells[f'sol_engel_budget_{category}']
++                        self.assertAlmostEqual(upper_share.x + upper_share.w, share_cell.x + share_cell.w, delta=.1)
++                        self.assertAlmostEqual(upper_amount.x + upper_amount.w, amount_cell.x + amount_cell.w, delta=.1)
++                    total_cell = budget_cells['sol_engel_budget_sum']
++                    self.assertAlmostEqual(total_cell.x + total_cell.w, amount_cell.x + amount_cell.w, delta=.1)
++                    self.assertIn('%', eng.text_of(share_cell))
+                     self.assertLessEqual(share_cell.x + share_cell.w, amount_cell.x)
+                     self.assertLessEqual(amount_cell.x + amount_cell.w, row.x + row.w + .1)
+                     self.assertLessEqual(amount_cell.x + amount_cell.w, tip.x + tip.w + .1)
+@@ -262,7 +289,39 @@
+                 self.assertFalse(textures.TEXTURES.missing, textures.TEXTURES.missing)
+                 image = Image.new("RGBA", (int(w + 24), int(h + 24)), (32, 40, 38, 255))
+                 eng.render(tip, image)
++                for category in ('need', 'daily', 'luxury'):
++                    share = budget_cells[f'sol_engel_budget_{category}_share']
++                    self.assertIn('%', eng.text_of(share))
++                    crop = image.crop((round(share.x), round(share.y), round(share.x + share.w), round(share.y + share.h)))
++                    self.assertGreater(sum(max(pixel[:3]) > 150 for pixel in crop.getdata()), 15)
+                 image.save(out_dir / f"engel_nobles_{language}.png")
++                commoner_node = parse('sol_engel_country_commoners_tooltip = { blockoverride "title_icon" {} blockoverride "title_text" { text = "SOL_ENGEL_TITLE_COMMONERS" } blockoverride "concept_link_obj" {} }')[0]
++                commoner = ex.build(commoner_node.key, commoner_node.value, {}, '<commoner-preview>', 1)
++                cw, ch = eng.measure(commoner, None)['hint']
++                eng.place(commoner, 12, 12, cw, ch)
++                commoner_image = Image.new('RGBA', (int(cw + 24), int(ch + 24)), (32, 40, 38, 255))
++                eng.render(commoner, commoner_image)
++                commoner_image.save(out_dir / f'engel_commoners_{language}.png')
++                # Large amounts retain the same column boundaries and fit the frame.
++                original_amounts = dict(amount_map)
++                original_values = dict(values)
++                for good in amount_map:
++                    amount_map[good] *= 100000
++                for name in list(values):
++                    if name.startswith('sol_engel_nobles_') and name.endswith('_display') and '_share_' not in name:
++                        if name.rsplit('_', 2)[-2] in ('need', 'daily', 'luxury', 'sum', 'basket') or 'max_good' in name or 'allocated_sum' in name:
++                            values[name] *= 100000
++                large = ex.build(node.key, node.value, {}, '<large-preview>', 1)
++                lw, lh = eng.measure(large, None)['hint']
++                eng.place(large, 12, 12, lw, lh)
++                for element in visible_elements(eng, large):
++                    if element.props.get('name') in ('sol_engel_goods_amount', 'sol_engel_goods_share'):
++                        self.assertLessEqual(element.x + element.w, large.x + large.w + .1)
++                large_image = Image.new('RGBA', (int(lw + 24), int(lh + 24)), (32, 40, 38, 255))
++                eng.render(large, large_image)
++                large_image.save(out_dir / f'engel_nobles_large_{language}.png')
++                amount_map.clear(); amount_map.update(original_amounts)
++                values.clear(); values.update(original_values)
+                 # Exercise readiness independently of positive amounts and of the other schema.
+                 baseline = dict(values)
+                 for state, budget_ready, goods_ready in (

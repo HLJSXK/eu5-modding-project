@@ -54,13 +54,15 @@ class ProfileAudit(unittest.TestCase):
                     self.assertLessEqual(abs(goods[good][pop]-net), Decimal("0.000000000001"))
                     key = f"sol_unit_consumption_{pop}_{good}"
                     self.assertEqual(values.get(key, Decimal(0)), Decimal(jtg._format_float(q)))
-                    if old > 0:
-                        ratio = net / old
-                        # Tiny positive members may hit the minimum lattice;
-                        # meaningful budgets must track the requested direction.
-                        if old >= Decimal("0.001"):
-                            self.assertLess(abs(ratio-jtg.JTG_BASKET_MULTIPLIERS[pop]), Decimal("0.06"))
         jtg.validate_baskets({g: qs for g, _, qs in jtg._combined_good_rows(jtg._load_rows())}, profile=jtg.load_jtg_profile())
+
+    def test_fixed_reference_baskets_match_1340_ui_calibration(self):
+        from sol_engel_runtime import fmt
+        rows = jtg._combined_good_rows(jtg._load_rows())
+        expected = ("7.30334", "0.94070", "1.00885", "0.01039", "0.01009", "0.01470", "0.00000")
+        actual = tuple(fmt(sum(round(q[pop], 5) * price for _, price, q in rows))
+                       for pop in jtg.POP_TYPES)
+        self.assertEqual(actual, expected)
 
     def test_ui_cells_and_group_memberships_cover_every_profile_good(self):
         from sol_goods_ui import _good_cell

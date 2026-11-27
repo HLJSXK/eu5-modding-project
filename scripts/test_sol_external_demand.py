@@ -1,4 +1,4 @@
-"""Execute neutral JTG external-demand accounting and cache lifecycle."""
+"""Verify old engine demand inputs are absent and neutral cache lifecycle remains."""
 import sys
 import unittest
 from pathlib import Path
@@ -17,7 +17,8 @@ class ExternalDemandTests(unittest.TestCase):
         declarations = "\n".join(p.read_text(encoding="utf-8-sig") for p in (root / ".eu5-base/reference_mods/3785316314/main_menu/common/modifier_type_definitions").glob("*.txt"))
         self.assertEqual(len(jtg.EXPECTED_DEMAND_GOODS), 30)
         for good in jtg.EXPECTED_DEMAND_GOODS:
-            self.assertIn(f"modifier:global_{good}_pop_demand", runtime)
+            self.assertNotIn(f"modifier:global_{good}_pop_demand", runtime)
+            self.assertIn(f"modifier:sol_{good}_weight", runtime)
             self.assertIn(f"global_{good}_pop_demand", declarations)
             self.assertIn(f"has_variable = sol_good_effective_{good}", text)
 
@@ -33,11 +34,11 @@ class ExternalDemandTests(unittest.TestCase):
         rt.maps[("sol_market_good_spending_nobles_soap", id(market))] = 10
         country.variables["sol_good_effective_soap"] = 99
         rt.run("sol_compute_substitute_unit_spending", loc)
-        self.assertEqual(loc.variables["sol_unit_spending_nobles"], 12.5)
+        self.assertEqual(loc.variables["sol_unit_spending_nobles"], 10)
         country.external["soap"] = -.25
         rt.run("sol_compute_substitute_unit_spending", loc)
-        self.assertEqual(loc.variables["sol_unit_spending_nobles"], 12.5)
-        for enabled, offset, expected in ((True, -.25, 7.5), (False, .5, 15), (False, -2, 0)):
+        self.assertEqual(loc.variables["sol_unit_spending_nobles"], 10)
+        for enabled, offset, expected in ((True, -.25, 10), (False, .5, 10), (False, -2, 10)):
             rt.enabled = enabled
             country.external["soap"] = offset
             rt.run("sol_refresh_country_substitution", country)

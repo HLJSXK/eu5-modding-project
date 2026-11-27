@@ -104,17 +104,16 @@ def render_map_modes(*, standalone: bool = False) -> str:
     living_standard = _mode(MAP_MODES[0], sol_color, "\n".join(sol_tooltip), legends=(
         ("GLS_MAP_LEGEND_HIGH", HIGH), ("GLS_MAP_LEGEND_MID", MID), ("GLS_MAP_LEGEND_LOW", LOW)), enabled=not standalone)
 
-    power_ready = (f"{owned} has_variable = sol_location_liquid_funds "
-                   "has_variable = sol_location_base_total_spending")
+    power_ready = f"{owned} sol_pp_ui_ready_display > 0 has_variable = sol_pp_total_basket"
     power_color = f"""\t\t# Alpha - 1, with the same -100% / 0% / +200% anchors as the HUD.
-\t\tif = {{ limit = {{ {power_ready} var:sol_location_base_total_spending > 0 }}
+\t\tif = {{ limit = {{ {power_ready} var:sol_pp_total_basket > 0 }}
 \t\t\tif = {{ limit = {{ sol_map_purchasing_power_value < 0 }}
 \t\t\t\t{_lerp(LOW, MID, 'value = sol_map_purchasing_power_value add = 1 min = 0 max = 1')}
 \t\t\t}}
 \t\t\telse = {{ {_lerp(MID, HIGH, 'value = sol_map_purchasing_power_value divide = 2 min = 0 max = 1')} }}
 \t\t}}
 \t\telse = {{ value = define:NMapColors|DEFAULT_COLOR }}"""
-    power = _mode(MAP_MODES[1], power_color, f"""\t\tif = {{ limit = {{ {power_ready} var:sol_location_base_total_spending > 0 }} value = SOL_MAP_POWER_TT }}
+    power = _mode(MAP_MODES[1], power_color, f"""\t\tif = {{ limit = {{ {power_ready} var:sol_pp_total_basket > 0 }} value = SOL_MAP_POWER_TT }}
 \t\telse_if = {{ limit = {{ {power_ready} }} value = SOL_MAP_POWER_NO_CONSUMPTION }}
 \t\telse = {{ value = SOL_MAP_PENDING }}""", legends=(
         ("SOL_MAP_POWER_HIGH", HIGH), ("SOL_MAP_POWER_MID", MID), ("SOL_MAP_POWER_LOW", LOW)), enabled=not standalone)
@@ -161,14 +160,12 @@ sol_map_living_standard_relative_value = { value = sol_map_living_standard_value
 sol_map_living_standard_below_factor = { value = sol_map_living_standard_relative_value min = 0 max = 1 }
 sol_map_living_standard_above_factor = { value = sol_map_living_standard_relative_value subtract = 1 divide = 2 min = 0 max = 1 }
 
-# Location scope. Raw purchasing power - 1. Do not read sol_location_final_demand_scale or modifier size.
+# Location scope. Engel nominal funds / fixed reference basket - 1.
 sol_map_purchasing_power_value = {
 \tvalue = 0
 \tif = {
-\t\tlimit = { has_variable = sol_location_liquid_funds has_variable = sol_location_base_total_spending var:sol_location_base_total_spending > 0 }
-\t\tvalue = var:sol_location_liquid_funds
-\t\tdivide = var:sol_location_base_total_spending
-\t\tsubtract = 1
+\t\tlimit = { sol_pp_ui_ready_display > 0 has_variable = sol_pp_total_basket var:sol_pp_total_basket > 0 }
+\t\tvalue = sol_pp_total_balance_display
 \t}
 }
 
@@ -192,6 +189,7 @@ def render_map_tooltips(source, localization_keys: set[str]) -> str:
     for idx, mode, builder in ((3, MAP_MODES[2], source.tooltip_goods), (4, MAP_MODES[3], source.tooltip_rank)):
         template = builder().replace(f"SOL_LSHUD4_tooltip_{idx}", f"SOL_MAP_tooltip_{idx}")
         template = template.replace("Player", "Scope.GetCountry")
+        template = template.replace('SOL_SUB_COMPONENT_VALUES_PLAYER_', 'SOL_SUB_COMPONENT_VALUES_MAP_')
         # Localized strings are bindings too: their player references need the same adapter.
         template = re.sub(r"\b(?:" + "|".join(sorted(localization_keys, key=len, reverse=True)) + r")\b",
                           lambda m: m[0] + "_MAP", template)
@@ -224,13 +222,13 @@ container = {
 
 LOC = {
     "mapmode_sol_purchasing_power_name": "SOL购买力",
-    "MAPMODE_SOL_PURCHASING_POWER": "#T $mapmode_sol_purchasing_power_name$#! 按当地可支配资金 ÷ 基准消费 − 1 着色；使用原始购买力。",
+    "MAPMODE_SOL_PURCHASING_POWER": "#T $mapmode_sol_purchasing_power_name$#! 按恩格尔输入 y−1 着色；y＝当地可支配资金 ÷ 固定参考篮子成本。",
     "mapmode_sol_substitution_name": "SOL商品替代",
     "MAPMODE_SOL_SUBSTITUTION": "#T $mapmode_sol_substitution_name$#! 使用国家原色，悬停查看该国的主要支出与商品替代组。",
     "mapmode_sol_ranking_name": "SOL排行榜",
     "MAPMODE_SOL_RANKING": "#T $mapmode_sol_ranking_name$#! 按总排名着色，排名越靠前越绿；悬停查看该国与各阶层排名。",
     "SOL_MAP_POWER_TT": "[ROOT.GetLocation.GetName]的购买力为[ROOT.GetLocation.MakeScope.ScriptValue('sol_map_purchasing_power_value')|+=1%]",
-    "SOL_MAP_POWER_NO_CONSUMPTION": "[ROOT.GetLocation.GetName]没有基准消费。",
+    "SOL_MAP_POWER_NO_CONSUMPTION": "[ROOT.GetLocation.GetName]没有固定参考消费篮子。",
     "SOL_MAP_PENDING": "暂无SOL数据，或不是有主陆地。",
     "SOL_MAP_POWER_HIGH": "购买力 +200%以上",
     "SOL_MAP_POWER_MID": "购买力 0%（刚好负担基准消费）",
@@ -246,13 +244,13 @@ LOC = {
 }
 LOC_ENGLISH = {
     "mapmode_sol_purchasing_power_name": "SOL Purchasing Power",
-    "MAPMODE_SOL_PURCHASING_POWER": "#T $mapmode_sol_purchasing_power_name$#! Colors locations by local available funds / baseline consumption - 1, using raw purchasing power.",
+    "MAPMODE_SOL_PURCHASING_POWER": "#T $mapmode_sol_purchasing_power_name$#! Colors locations by Engel y - 1, where y = local available funds / fixed reference basket cost.",
     "mapmode_sol_substitution_name": "SOL Goods Substitution",
     "MAPMODE_SOL_SUBSTITUTION": "#T $mapmode_sol_substitution_name$#! Uses each country's own color. Hover to see its main spending and substitute groups.",
     "mapmode_sol_ranking_name": "SOL Rankings",
     "MAPMODE_SOL_RANKING": "#T $mapmode_sol_ranking_name$#! Better overall ranks are greener. Hover to see national and estate rankings.",
     "SOL_MAP_POWER_TT": "Purchasing power in [ROOT.GetLocation.GetName] [ROOT.GetLocation.MakeScope.ScriptValue('sol_map_purchasing_power_value')|+=1%]",
-    "SOL_MAP_POWER_NO_CONSUMPTION": "[ROOT.GetLocation.GetName] has no baseline consumption.",
+    "SOL_MAP_POWER_NO_CONSUMPTION": "[ROOT.GetLocation.GetName] has no fixed reference basket.",
     "SOL_MAP_PENDING": "SOL data unavailable, or not owned land.",
     "SOL_MAP_POWER_HIGH": "Purchasing power +200% or more",
     "SOL_MAP_POWER_MID": "Purchasing power 0% (baseline affordable)",

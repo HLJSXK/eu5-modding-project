@@ -2,6 +2,28 @@
 
 Read the [shared EU5 GUI guide](../../.eu5-base/docs/guides/EU5_GUI_Modding_Guide.md) first. This file records SOL-specific screen behavior, experiments, runtime evidence, and design decisions.
 
+
+
+The country goods rows additionally show their cached allocated target amount after the percentage, using independent fixed-width numeric cells so percentage alignment does not move with amount length. No new economic calculation is performed; the screenshot-directed subtitle/subtotal/note removals remain in force.
+
+## Native visibility restored after redeployment (2026-11-16)
+
+**[User-confirmed current stable visibility; root cause unconfirmed.]** The outer purchasing-power tooltip worked while the user reported missing estate-row Engel sub-tooltips at both HUD and location entries. Inspected current stable deployment files matched the `engel-curves` worktree and the session was freshly started; no Engel-specific construction/API errors were found. A child-widget transparency/hit-chain hypothesis was investigated but no such source change or generation occurred. The user then redeployed and confirmed the tooltips were visible again. Do not attribute the recovery to an unimplemented transparency fix, or assert a deployment-mismatch cause that the evidence did not establish.
+
+Keep the accepted sorted goods/target-amount columns and the screenshot-directed removals unchanged. This report confirms visibility in the user's current stable session only; broader native numerical, migration, other-target and multiplayer behavior remains unverified. The earlier offline caller-driven previews continue to document layout and data-binding tests separately.
+
+## Country-goods budget sorting (2026-11-16)
+
+**[Source and offline runtime caller-driven previews; native behavior beyond user-confirmed stable visibility remains pending.]** Country Engel goods rows now consume the economic refresh's descending persistent goods list, using `Scope.GetGoods` and a country amount map keyed by `Goods.MakeScope`. The GUI does not sort. Inline `Goods.GetIcon` preserves engine-registered goods icons and the existing tier palette is read from target-schema global metadata. Shares and bar lengths retain allocated-sum and max-good denominators.
+
+A target/goods/tier-specific v3 schema protects cached typed goods across compatibility changes. The datamodel selects the actual or reserved-empty list name before calling `GetList`, so even early evaluation cannot fetch a stale target's goods. Regression tests exercise the actual binding with an invalid stale list, rather than merely hiding the row. Native persistent-list write/read provenance and exact API references are recorded in `docs/knowledge/risk_cards/sol_engel_frontend.md`.
+
+## Engel funds budgets and country allocation targets (2026-11-16)
+
+**[Source and offline caller-driven rendering; native behavior beyond user-confirmed stable visibility remains pending.]** The existing Engel tooltip types now show funds-budget tiers at locations and countries. Only countries show goods rows with independent target schema readiness. The user subsequently removed the visible allocated-budget subtotal and grey explanation, plus the shared subtitle above the pie; do not restore these elsewhere. The funds-budget total remains visible and allocated_sum stays internal for percentages. Goods retain the existing allocated T contributions; shares divide by allocated T, not by the funds-budget total. Zero funds with a positive basket remain numeric zero; absent baskets show dashes and an explicit explanation.
+
+The country goods container is visible when either schema is ready, so a standalone substitution refresh can expose valid target data while the funds budget remains pending. Layout retains the existing pie, tier colors, scroll area and goods bars. `test_sol_engel_ui.py` checks the interface separation and generated consumers; actual HUD row lazy-tooltip expansion is exercised by `test_unified_power_and_engel_actual_hud_attachments` in `test_sol_lshud_ui.py`. The UI performs no script execution or economic cache writes. See the current contract in `docs/knowledge/risk_cards/sol_engel_frontend.md` for schema and sum semantics.
+
 ## Goods tier icon startup availability (2026-11-03)
 
 **[Runtime log + shipped assets; native reload acceptance pending.]** The Required,
@@ -361,3 +383,25 @@ every boundary and the actual selected-column pixels. In-game confirmation remai
 Review images are in `../../ai_gui_assessment/images/sheet_c_goods/`. Generate them with
 `SOL_UI_PREVIEW_OUT` and `scripts/test_sol_substitution_ui.py`; the renderer CLI also
 accepts `run.py goods_tooltip wine 1.42` for a market preview.
+
+### Engel consumption frontend demo (2026-11-13)
+
+User-approved presentation-only demo: each location/country purchasing-power row opens an Engel tooltip; the total aggregates all estate amounts before computing shares. The actual purchasing-power bar, estate-label tooltip and funds/base explanation remain intact. Twelve generated tooltip types use illustrative monthly amounts, explicitly marked DEMO DATA in both languages; zero-basket tribesmen have no pie. Country and total rows show no segment. Ownership and user constraints are in `../knowledge/risk_cards/sol_engel_frontend.md`; preview artifacts are in `../design/engel_ui/implemented/` (relative from docs). Offline render checks do not establish live hover/lock behavior; that still requires in-game acceptance.
+
+### Engel tooltip attachment repair (2026-11-13)
+
+User runtime errors at SOL_lshud.gui:250/292/316/340 exposed an invalid item description. Instantiate each sol_engel_*_tooltip type as the single child of tooltipwidget. The shared row generator and all 11 consumers are repaired; native Estate_tooltip templates are preserved. Shared renderer now enforces the item-description boundary. Offline rendering from the actual HUD attachment succeeds; native confirmation after rebuild/relaunch remains pending.
+
+### Target-specific display getters must survive compatibility packaging (2026-11-17)
+
+**[User-reported native regression; source and final-package offline reproduction; user-confirmed native display repair on 2026-11-17.]** Caching PP/Engel formulas added target-specific ready helpers. JTG's final values filter omitted the two new helpers, inheriting base schema 517559921 while its runtime wrote 393609861. A normal solve could therefore not restore location/country purchasing-power or budget display. Preserve all three target-ready helpers as explicit REPLACE definitions, and test the final base+compatibility composition, both scope levels and the real HUD caller; validating the shared renderer or goods-ready getter alone misses this failure.
+
+The user's earlier improvement report was followed by the missing-display report, and then by explicit confirmation that the repair succeeded. Purchasing-power restoration is user-confirmed. Preserve this sequence as qualitative feedback, without claiming a new timed post-repair A/B test. Unopened tooltips and the offline renderer's lazy behavior must not be used to exclude binding evaluation; a ScriptValue ending in display is not automatically cached. This case identifies a packaging regression, not the unique cause of stutter or a measured native evaluation frequency. See the Engel frontend risk card and the 2026-11-17 schema-fix evidence.
+
+### Cache-first GUI rule adopted after repair confirmation (2026-11-17)
+
+**[User qualitative feedback and final native repair confirmation; official per-evaluation formula contract.]** The user confirmed “的确是修复了” and asked to reuse the rule that UI should preferentially display cached final results. Retain their every-expandable-tooltip-per-frame engine experience as a design constraint, including hidden/unopened bindings; the unresolved causal test concerns this scene's location Engel module. Do not use an offline renderer's lazy behavior to dismiss that path. The shared rule is `gui_display_formulas_need_precomputed_cache`, documented in `.eu5-base/docs/knowledge/risk_cards/gui.md` and the shared GUI guide. Necessary cheap cache reads, guards, formatting and type conversions remain allowed; cache production stays out of GUI Execute and includes full invalidation/compatibility lifecycle. The final JTG display repair is confirmed, but no FPS/ms, uniquely guilty getter/bar, independent per-widget cadence or universal mod/save/multiplayer result was measured. See `../analysis/engel_pp_schema_fix_20261117/root_cause.json` for the chronological evidence.
+
+### Performance conclusion withdrawn; local-tooltip isolation (2026-11-17)
+
+Latest user feedback supersedes the earlier improvement impression: the scene still stutters, while their non-Engel local beta baseline does not. Purchasing-power restoration remains confirmed; display caching remains implemented and recommended generally, but is not a demonstrated fix for this stutter. Retain the user's expandable/unopened-tooltip engine experience as the potentially per-frame design constraint. Whether the location Engel module causes this scene's stutter is the hypothesis under test; no independent native cadence was measured. This temporary worktree diagnostic disconnects **only local Engel** attachments and definitions, retains outer location PP/funds and country Engel/HUD plus all economics/caches, and must be restored after the test. See the risk-card warning and `../analysis/engel_local_tooltip_isolation_20261117/` for hash-protected restoration; do not release the diagnostic as a product deletion.

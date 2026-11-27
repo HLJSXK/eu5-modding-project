@@ -1,0 +1,417 @@
+--- before/gen_sol_weight_modifiers.py
++++ scripts/gen_sol_weight_modifiers.py
+@@ -79,7 +79,7 @@
+     from sol_diet_profiles import load_target_profiles
+     diet=load_target_profiles(target)
+     files={'in_game/common/'+k:v for k,v in diet.render_native_overrides().items()}; audit=[]
+-    files['in_game/common/script_values/SOL_diet_profile_values.txt']=diet.render_profile_value(cached=True)
++    files['in_game/common/script_values/SOL_diet_profile_values.txt']=diet.render_location_profile_value()
+     goods.update(g for values in diet.profiles.values() for g in values)
+     if target=='sol_jtg_compatibility_submod':
+         from sol_substitution_profile import load_jtg_profile
+--- before/sol_diet_profiles.py
++++ scripts/sol_diet_profiles.py
+@@ -289,6 +289,23 @@
+         lines += ["}", ""]
+         return "\n".join(lines)
+ 
++    def render_location_profile_value(self) -> str:
++        """Location approximation: explicit dominant links, no fabricated pop scope.
++
++        Caller supplies the ordinary/clergy mode once for each effective vector.
++        Missing dominant links retain neutral IDs through guarded branches.
++        """
++        text = self.render_profile_value(cached=True)
++        text = text.replace('pop scope.', 'location scope; user-approved dominant identity approximation.')
++        text = text.replace('NOT = { pop_type = pop_type:clergy }', 'local_var:sol_diet_is_clergy = 0')
++        text = text.replace('pop_type = pop_type:clergy', 'local_var:sol_diet_is_clergy = 1')
++        text = text.replace('culture = {', 'dominant_culture = {').replace('culture = culture:', 'dominant_culture = culture:')
++        text = text.replace('religion = religion:', 'dominant_religion = religion:')
++        # Optional scope guards are required for empty/unassigned identities.
++        text = text.replace('limit = { local_var:sol_diet_is_clergy', 'limit = { exists = dominant_culture local_var:sol_diet_is_clergy')
++        text = text.replace('AND = { local_var:sol_diet_is_clergy', 'AND = { exists = dominant_religion local_var:sol_diet_is_clergy')
++        return text
++
+     def render_native_overrides(self) -> dict[str, str]:
+         outputs: dict[str, list[str]] = {}
+         for kind, definitions in self.definitions.items():
+--- before/sol_substitution.py
++++ scripts/sol_substitution.py
+@@ -172,7 +172,12 @@
+     for pop in POPS:
+         lines.append(f'\t\tset_variable = {{ name = sol_unit_spending_{pop} value = "global_variable_map(sol_country_market_spending_{pop}|scope:sol_location_market)" }}')
+     lines += ['save_scope_as = sol_diet_spending_location',
+-              'if = { limit = { OR = { NOT = { has_variable = sol_diet_location_cached } '+ ' '.join(f'AND = {{ num_pop_type:{p} > 0 NOT = {{ has_variable_map = sol_diet_loc_{p} }} }}' for p in POPS)+' } } sol_diet_cache_location = yes }']
++              'set_local_variable = { name = sol_diet_cache_valid value = 0 }',
++              'if = { limit = { has_variable = sol_diet_location_schema }',
++              f'if = {{ limit = {{ var:sol_diet_location_schema = {diet_location_schema(diet)} }} set_local_variable = {{ name = sol_diet_cache_valid value = 1 }} }}',
++              '}',
++              'if = { limit = { OR = { local_var:sol_diet_cache_valid = 0 '+ ' '.join(f'AND = {{ num_pop_type:{p} > 0 NOT = {{ has_variable_map = sol_diet_loc_{p} }} }}' for p in POPS)+' } } sol_diet_cache_location = yes }',
++              'remove_local_variable = sol_diet_cache_valid']
+     zero_goods={g for values in diet.profiles.values() for g,v in values.items() if v==0}
+     for pop in POPS:
+         lines += [f'set_local_variable = {{ name = sol_diet_spending_total value = 0 }}',
+@@ -248,24 +253,36 @@
+     return "\n".join(out)+"\n"
+ 
+ 
++def diet_location_schema(diet):
++    """Semantic v2 plus resolved target vectors; never accepts old per-pop maps."""
++    import hashlib
++    payload = json.dumps({'semantics': 'location-dominant-v2', 'profiles': diet.profiles,
++                          'culture': diet.culture_vectors, 'religion': diet.religion_vectors}, sort_keys=True)
++    return int(hashlib.sha256(payload.encode()).hexdigest()[:7], 16) + 1
++
++
+ def render_diet_location_cache(diet):
+-    out=['sol_diet_clear_location = {','remove_variable = sol_diet_location_cached']
++    out=['sol_diet_clear_location = {','remove_variable = sol_diet_location_cached',
++         'remove_variable = sol_diet_location_schema']
+     out += [f'clear_variable_map = sol_diet_loc_{p}' for p in POPS]
+-    out += ['}', 'sol_diet_cache_location = {','sol_diet_clear_location = yes','save_scope_as = sol_diet_cache_owner','every_pop = {',
+-            'set_local_variable = { name = sol_diet_culture_id value = sol_diet_culture_id }',
+-            'set_local_variable = { name = sol_diet_religion_id value = sol_diet_religion_id }',
+-            'set_local_variable = { name = sol_diet_profile_id value = sol_diet_profile_id }',
+-            'save_scope_value_as = { name = sol_diet_size value = pop_size }']
+-    for i in diet.profiles: out.append(f'if = {{ limit = {{ local_var:sol_diet_profile_id = {i} }} set_local_variable = {{ name = sol_diet_map_key value = flag:sol_diet_{i} }} }}')
++    out += ['}', 'sol_diet_cache_location = {','sol_diet_clear_location = yes',
++            'if = { limit = { OR = { '+ ' '.join(f'num_pop_type:{p} > 0' for p in POPS)+' } }']
++    # Resolve only the two effective identity vectors, independent of pop fragments.
++    for mode, label in ((0, 'ordinary'), (1, 'clergy')):
++        out += [f'set_local_variable = {{ name = sol_diet_is_clergy value = {mode} }}',
++                'set_local_variable = { name = sol_diet_culture_id value = sol_diet_culture_id }',
++                'set_local_variable = { name = sol_diet_religion_id value = sol_diet_religion_id }',
++                f'set_local_variable = {{ name = sol_diet_{label}_profile value = sol_diet_profile_id }}']
+     for p in POPS:
+-        out += [f'if = {{ limit = {{ pop_type = pop_type:{p} }} scope:sol_diet_cache_owner = {{',
+-                'set_local_variable = { name = sol_diet_count value = 0 }',
+-                f'if = {{ limit = {{ is_key_in_variable_map = {{ name = sol_diet_loc_{p} target = local_var:sol_diet_map_key }} }} set_local_variable = {{ name = sol_diet_count value = "variable_map(sol_diet_loc_{p}|local_var:sol_diet_map_key)" }} }}',
+-                'change_local_variable = { name = sol_diet_count add = scope:sol_diet_size }',
+-                f'remove_from_variable_map = {{ name = sol_diet_loc_{p} key = local_var:sol_diet_map_key }}',
+-                f'add_to_variable_map = {{ name = sol_diet_loc_{p} key = local_var:sol_diet_map_key value = local_var:sol_diet_count }}','} }']
+-    out += ['}', 'set_variable = { name = sol_diet_location_cached value = 1 }']
+-    out += [f'remove_local_variable = sol_diet_{n}' for n in ('culture_id','religion_id','profile_id','map_key','count')]
++        label = 'clergy' if p == 'clergy' else 'ordinary'
++        out += [f'if = {{ limit = {{ num_pop_type:{p} > 0 }}']
++        for i in diet.profiles:
++            out += [f'if = {{ limit = {{ local_var:sol_diet_{label}_profile = {i} }}',
++                    f'add_to_variable_map = {{ name = sol_diet_loc_{p} key = flag:sol_diet_{i} value = num_pop_type:{p} }}','}']
++        out += ['}']
++    out += ['}']
++    out += [f'set_variable = {{ name = sol_diet_location_schema value = {diet_location_schema(diet)} }}']
++    out += [f'remove_local_variable = sol_diet_{n}' for n in ('is_clergy','culture_id','religion_id','ordinary_profile','clergy_profile')]
+     out += ['}']
+     return _indent_effects('\n'.join(out))
+ 
+@@ -419,26 +436,17 @@
+               "\t\t\tsave_scope_as = sol_diet_index_market",
+               "\t\t\tscope:sol_sub_country = { add_to_variable_list = { name = sol_diet_refresh_markets target = scope:sol_diet_index_market } }"]
+     lines += ['}', 'every_owned_location = { limit = { is_land = yes exists = market }',
+-              'sol_engel_prepare_location = yes', 'sol_diet_clear_location = yes', 'save_scope_as = sol_diet_location',
+-              'market = { save_scope_as = sol_diet_market }', 'every_pop = {',
+-              'set_local_variable = { name = sol_diet_culture_id value = sol_diet_culture_id }',
+-              'set_local_variable = { name = sol_diet_religion_id value = sol_diet_religion_id }',
+-              'set_local_variable = { name = sol_diet_profile_id value = sol_diet_profile_id }',
+-              'save_scope_value_as = { name = sol_diet_size value = pop_size }']
+-    for index in diet.profiles:
+-        lines.append(f'if = {{ limit = {{ local_var:sol_diet_profile_id = {index} }} set_local_variable = {{ name = sol_diet_map_key value = flag:sol_diet_{index} }}')
+-        for pop in POPS:
+-            lines.append(f'if = {{ limit = {{ pop_type = pop_type:{pop} }} sol_diet_collect_{pop}_{index} = yes }}')
+-        lines.append('}')
+-    for pop in POPS:
+-        lines += [f'if = {{ limit = {{ pop_type = pop_type:{pop} }}',
+-                  'scope:sol_diet_location = {',
+-                  'set_local_variable = { name = sol_diet_count value = 0 }',
+-                  f'if = {{ limit = {{ is_key_in_variable_map = {{ name = sol_diet_loc_{pop} target = local_var:sol_diet_map_key }} }} set_local_variable = {{ name = sol_diet_count value = "variable_map(sol_diet_loc_{pop}|local_var:sol_diet_map_key)" }} }}',
+-                  'change_local_variable = { name = sol_diet_count add = scope:sol_diet_size }',
+-                  f'remove_from_variable_map = {{ name = sol_diet_loc_{pop} key = local_var:sol_diet_map_key }}',
+-                  f'add_to_variable_map = {{ name = sol_diet_loc_{pop} key = local_var:sol_diet_map_key value = local_var:sol_diet_count }}','}', '}']
+-    lines += ['remove_local_variable = sol_diet_count' , 'remove_local_variable = sol_diet_profile_id', 'remove_local_variable = sol_diet_map_key', 'remove_local_variable = sol_diet_culture_id', 'remove_local_variable = sol_diet_religion_id', '}', 'set_variable = { name = sol_diet_location_cached value = 1 }', '}',
++              'sol_engel_prepare_location = yes', 'sol_diet_cache_location = yes', 'save_scope_as = sol_diet_location',
++              'market = { save_scope_as = sol_diet_market }']
++    for pop in POPS:
++        lines += [f'if = {{ limit = {{ num_pop_type:{pop} > 0 }}',
++                  f'save_scope_value_as = {{ name = sol_diet_size value = num_pop_type:{pop} }}',
++                  f'every_key_in_variable_map = {{ variable = sol_diet_loc_{pop}',
++                  'set_local_variable = { name = sol_diet_map_key value = this }']
++        for index in diet.profiles:
++            lines.append(f'if = {{ limit = {{ local_var:sol_diet_map_key = flag:sol_diet_{index} }} sol_diet_collect_{pop}_{index} = yes }}')
++        lines += ['}', '}']
++    lines += ['remove_local_variable = sol_diet_map_key', '}',
+               'every_market_present_in_country = { save_scope_as = sol_sub_market save_scope_as = sol_diet_market']
+     # Reuse one guarded market/base ratio per good across all populations/groups.
+     for good in active_core:
+--- before/test_sol_jtg_substitution.py
++++ scripts/test_sol_jtg_substitution.py
+@@ -18,6 +18,9 @@
+ class JtgRuntime(Runtime):
+     def __init__(self):
+         rows = jtg._combined_good_rows(jtg._load_rows())
++        super().__init__(rows)
++        from sol_diet_profiles import load_target_profiles
++        self.profile_factors = load_target_profiles("sol_jtg_compatibility_submod").profiles
+         p = load_jtg_profile()
+         self.effects = {n.key.removeprefix("REPLACE:"): n.value for n in parse(render_country_runtime(rows, profile=p) + render_location_spending(rows, profile=p))}
+         # Override with the real compatibility entry points, including REPLACE operation wrappers.
+--- before/test_sol_market_scope.py
++++ scripts/test_sol_market_scope.py
+@@ -18,7 +18,7 @@
+ 
+     def country(self, market, amount=90, profile=0):
+         country=Scope('country')
+-        location=Scope('location',owner=country,market=market,pops={'nobles':amount},
++        location=Scope('location',owner=country,market=market,pops={'nobles':amount},identity=profile,
+                        pop_objects=[Scope('pop',pop_kind='nobles',size=amount,identity=profile)])
+         country.locations=[location]
+         return country
+--- before/test_sol_substitution.py
++++ scripts/test_sol_substitution.py
+@@ -34,6 +34,9 @@
+     owner: object = None
+     human: bool = True
+     identity: int = 0
++    clergy_identity: object = None
++    dominant_culture: object = None
++    dominant_religion: object = None
+     pop_objects: list = field(default_factory=list)
+     pop_kind: str = "nobles"
+     size: float = 0.
+@@ -119,7 +122,7 @@
+         if node == 'this': return scope.identity if scope.kind=='flag' else scope
+         if node == 'pop_size': return scope.size
+         if node in ('sol_diet_culture_id','sol_diet_religion_id'): return 0
+-        if node == 'sol_diet_profile_id': return scope.identity
++        if node == 'sol_diet_profile_id': return scope.clergy_identity if self.local_context.get('sol_diet_is_clergy') == 1 and scope.clergy_identity is not None else scope.identity
+         if node.startswith('sol_diet_factor_'): return self.profile_factors.get(int(self.local_context['sol_diet_profile_id']), {}).get(node[len('sol_diet_factor_'):],1.)
+         if node.startswith('modifier:sol_'):
+             return scope.diet.get(node[len('modifier:sol_'):-len('_weight')],0.)
+@@ -204,7 +207,7 @@
+             except KeyError: return False
+         if key.startswith('scope:') and isinstance(val, list): return self.condition(val, self.value(key, scope))
+         a, b = self.value(key, scope), self.value(val, scope)
+-        return {'=': lambda: a == b, '>': lambda: a > b, '<': lambda: a < b, '>=': lambda: a >= b, '<=': lambda: a <= b}[node.op]()
++        return {'=': lambda: a == b, '!=': lambda: a != b, '>': lambda: a > b, '<': lambda: a < b, '>=': lambda: a >= b, '<=': lambda: a <= b}[node.op]()
+ 
+     def run(self, effect, scope):
+         if effect == 'sol_engel_prepare_location' and self.neutral_engel:
+@@ -333,8 +336,7 @@
+                 for item in list(self.scoped_maps.get((id(scope),name),{})):
+                     self.execute([n for n in val if n.key!='variable'],Scope('flag',identity=item))
+             elif key == 'every_pop':
+-                objects=scope.pop_objects or [Scope('pop',pop_kind=p,size=v,identity=0) for p,v in scope.pops.items() if v>0]
+-                for obj in objects: self.execute(val,obj)
++                raise AssertionError('diet location approximation must never visit individual pops')
+             elif key == 'every_owned_location':
+                 limits = next((n.value for n in val if n.key == 'limit'), [])
+                 for loc in scope.locations:
+@@ -594,7 +596,7 @@
+     def actual_output(self, rt, country):
+         total=0.
+         for loc in country.locations:
+-            populations=loc.pop_objects or [Scope('pop',pop_kind=p,size=v,identity=0) for p,v in loc.pops.items() if v>0]
++            populations=[Scope('pop',pop_kind=p,size=v,identity=(loc.clergy_identity if p=='clergy' and loc.clergy_identity is not None else loc.identity)) for p,v in loc.pops.items() if v>0]
+             for obj in populations:
+                 for good in CORE:
+                     if rt.profile_factors.get(obj.identity,{}).get(good,1)>0:
+@@ -640,6 +642,7 @@
+         taboo=next(i for i,p in profiles.items() if p.get('wine',1)==0)
+         rt,country,loc=self.fixture(dict.fromkeys(CORE,1))
+         rt.profile_factors=profiles
++        loc.identity=taboo
+         loc.pop_objects=[Scope('pop',pop_kind='nobles',size=90,identity=taboo)]
+         rt.run('sol_refresh_country_substitution',country)
+         for good,price,q in self.rows:
+@@ -647,21 +650,21 @@
+         rt.run('sol_compute_substitute_unit_spending',loc)
+         expected=sum(q['nobles']*p*country.variables['sol_good_effective_'+g] for g,p,q in self.rows if profiles[taboo].get(g,1)>0)
+         self.assertAlmostEqual(loc.variables['sol_unit_spending_nobles'],expected)
+-        # Refresh population identities, then share the same cached market costs.
++        # User-approved approximation ignores individual identities and fragmentation.
+         loc.pop_objects=[Scope('pop',pop_kind='nobles',size=30,identity=taboo),Scope('pop',pop_kind='nobles',size=60,identity=neutral)]
+         rt.run('sol_refresh_country_substitution',country)
+         rt.run('sol_compute_substitute_unit_spending',loc)
+-        expected=sum(q['nobles']*p*country.variables['sol_good_effective_'+g]*(2/3+1/3*(profiles[taboo].get(g,1)>0)) for g,p,q in self.rows)
++        expected=sum(q['nobles']*p*country.variables['sol_good_effective_'+g]*(profiles[taboo].get(g,1)>0) for g,p,q in self.rows)
+         self.assertAlmostEqual(loc.variables['sol_unit_spending_nobles'],expected)
+         rt.enabled=False
+         rt.run('sol_refresh_country_substitution',country)
+         self.assertNotIn('sol_diet_location_cached',loc.variables)
+         rt.run('sol_compute_substitute_unit_spending',loc)
+-        self.assertIn('sol_diet_location_cached',loc.variables)
+-        expected=sum(q['nobles']*p*(2/3+1/3*(profiles[taboo].get(g,1)>0)) for g,p,q in self.rows)
++        self.assertIn('sol_diet_location_schema',loc.variables)
++        expected=sum(q['nobles']*p*(profiles[taboo].get(g,1)>0) for g,p,q in self.rows)
+         self.assertAlmostEqual(loc.variables['sol_unit_spending_nobles'],expected)
+         rt.run('sol_clear_country_substitution',country)
+-        self.assertFalse(rt.scoped_maps)
++        self.assertFalse(any(rt.scoped_maps.values()))
+ 
+     def test_whole_group_invariants_for_generated_targets(self):
+         target, _ = read_quantities(ROOT / 'data/target_demand.csv')
+--- /dev/null
++++ scripts\test_sol_location_identity.py
+@@ -0,0 +1,164 @@
++"""User-approved location approximation: execute real generated identity formulas."""
++import sys
++import unittest
++from collections import Counter
++from types import SimpleNamespace
++if hasattr(sys.stdout, "reconfigure"):
++    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
++from test_sol_substitution import Runtime, Scope
++from pdx import parse
++import test_sol_diet_profiles as diet_tests
++from gen_market_unit_consumption import _load_good_rows
++from sol_substitution import render_diet_location_cache, diet_location_schema, render_country_runtime, render_location_spending
++
++class IdentityRuntime(Runtime):
++    def value(self, node, scope, initial=0.):
++        if isinstance(node, str):
++            if node in ('dominant_culture','dominant_religion'):
++                return getattr(scope,node)
++            if node in ('sol_diet_culture_id','sol_diet_religion_id','sol_diet_profile_id'):
++                self.operations['identity:'+node] += 1
++                return self.value(self.script_values[node],scope)
++        if isinstance(node,list):
++            value=initial; taken=False
++            for op in node:
++                if op.key in ('if','else_if','else'):
++                    if op.key=='if': taken=False
++                    if not taken and (op.key=='else' or self.condition(next(n.value for n in op.value if n.key=='limit'),scope)):
++                        value=self.value([n for n in op.value if n.key!='limit'],scope,value);taken=True
++                else: value=super().value([op],scope,value)
++            return value
++        return super().value(node,scope,initial)
++
++    def test(self,node,scope):
++        if node.key in ('dominant_culture','dominant_religion'):
++            target=getattr(scope,node.key)
++            if isinstance(node.value,list): return target is not None and self.condition(node.value,target)
++            return target is not None and target.name==node.value.split(':',1)[1]
++        if node.key=='has_culture_group': return node.value.split(':',1)[1] in scope.groups
++        return super().test(node,scope)
++
++class LocationIdentityTests(unittest.TestCase):
++    def setUp(self):
++        diet_tests.DietFixtureTests.setUp(self)
++        self.rt=IdentityRuntime(_load_good_rows())
++        self.rt.effects.update({n.key:n.value for n in parse(render_diet_location_cache(self.diets))})
++        self.rt.script_values.update({n.key:n.value for n in parse(self.diets.render_location_profile_value())})
++
++    def location(self):
++        return Scope('location',pops={'nobles':90,'clergy':10,'laborers':7,'peasants':8,'soldiers':9,'tribesmen':0,'slaves':500},
++            dominant_culture=SimpleNamespace(name='a',groups={'g','h'}),
++            dominant_religion=SimpleNamespace(name='faith'))
++
++    def vector(self,loc,pop):
++        bucket=self.rt.scoped_maps[(id(loc),'sol_diet_loc_'+pop)]
++        self.assertEqual(len(bucket),1)
++        key,count=next(iter(bucket.items()))
++        return self.diets.profiles[int(key.split('_')[-1])],count
++
++    def test_real_location_links_clergy_and_fragment_independence(self):
++        loc=self.location();loc.pop_objects=[object()]
++        self.rt.run('sol_diet_cache_location',loc)
++        self.assertEqual(self.vector(loc,'nobles'),({'tea':1.5,'wine':0.},90))
++        self.assertEqual(self.vector(loc,'clergy'),({'tea':4.5,'wine':0.,'incense':10.},10))
++        self.assertEqual(self.vector(loc,'laborers')[1],7)
++        self.assertNotIn((id(loc),'sol_diet_loc_slaves'),self.rt.scoped_maps)
++        self.assertEqual(self.rt.operations['identity:sol_diet_culture_id'],2)
++        self.assertEqual(self.rt.operations['identity:sol_diet_religion_id'],2)
++        self.assertFalse(self.rt.local_context)
++        old={name:dict(values) for (owner,name),values in self.rt.scoped_maps.items() if owner==id(loc)}
++        loc.pop_objects=[object() for _ in range(70)]
++        self.rt.run('sol_diet_cache_location',loc)
++        self.assertEqual(old,{name:dict(values) for (owner,name),values in self.rt.scoped_maps.items() if owner==id(loc)})
++        loc.dominant_culture=SimpleNamespace(name='c',groups={'h'})
++        self.rt.run('sol_diet_cache_location',loc)
++        self.assertEqual(self.vector(loc,'nobles'),({'tea':.5},90))
++
++    def test_missing_links_neutral_and_legacy_schema_retirement(self):
++        loc=self.location();loc.dominant_culture=None;loc.dominant_religion=None
++        loc.variables['sol_diet_location_cached']=1
++        loc.variables['sol_diet_location_schema']=-1
++        self.rt.scoped_maps[(id(loc),'sol_diet_loc_nobles')]={'flag:sol_diet_99999':90}
++        self.rt.run('sol_diet_cache_location',loc)
++        self.assertEqual(self.vector(loc,'nobles'),({},90))
++        self.assertNotIn('sol_diet_location_cached',loc.variables)
++        self.assertEqual(loc.variables['sol_diet_location_schema'],diet_location_schema(self.diets))
++        self.rt.run('sol_diet_clear_location',loc)
++        self.assertNotIn('sol_diet_location_schema',loc.variables)
++        self.assertFalse(any(self.rt.scoped_maps.values()))
++
++    def test_full_production_collector_and_stale_consumer(self):
++        from sol_diet_profiles import load_target_profiles
++        from sol_substitution import CORE
++        diet=load_target_profiles()
++        rt=IdentityRuntime(_load_good_rows());rt.profile_factors=diet.profiles
++        rt.script_values.update({n.key:n.value for n in parse(diet.render_location_profile_value())})
++        country=Scope('country');market=rt.market(dict.fromkeys(CORE,1))
++        # Independent expected prohibition: the checked-in Sunni religion forbids wine.
++        loc=Scope('location',owner=country,market=market,pops={'nobles':90,'clergy':10},
++                  dominant_culture=None,dominant_religion=SimpleNamespace(name='sunni'))
++        country.locations=[loc];loc.pop_objects=[object() for _ in range(45)]
++        rt.run('sol_refresh_country_substitution',country)
++        self.assertEqual(rt.operations['identity:sol_diet_culture_id'],2)
++        self.assertEqual(rt.operations['identity:sol_diet_religion_id'],2)
++        for pop in ('nobles','clergy'):
++            key,amount=next(iter(rt.scoped_maps[(id(loc),'sol_diet_loc_'+pop)].items()))
++            self.assertEqual(diet.profiles[int(key.split('_')[-1])].get('wine'),0)
++            self.assertEqual(amount,loc.pops[pop])
++        # A legacy/other-target schema and poisoned map must be rebuilt by the consumer.
++        loc.variables['sol_diet_location_cached']=1
++        loc.variables['sol_diet_location_schema']=-1
++        rt.scoped_maps[(id(loc),'sol_diet_loc_nobles')]={'flag:sol_diet_99999':90}
++        for good,price,q in _load_good_rows():
++            for pop in loc.pops: rt.maps[(f'sol_market_good_spending_{pop}_{good}',id(market))]=q[pop]*price
++        before=rt.operations['identity:sol_diet_culture_id']
++        rt.run('sol_compute_substitute_unit_spending',loc)
++        self.assertEqual(rt.operations['identity:sol_diet_culture_id']-before,2)
++        self.assertEqual(loc.variables['sol_diet_location_schema'],diet_location_schema(diet))
++        self.assertNotIn('sol_diet_location_cached',loc.variables)
++        self.assertNotIn('flag:sol_diet_99999',rt.scoped_maps[(id(loc),'sol_diet_loc_nobles')])
++        loc.variables.pop('sol_diet_location_schema')
++        before=rt.operations['identity:sol_diet_culture_id']
++        rt.run('sol_compute_substitute_unit_spending',loc)
++        self.assertEqual(rt.operations['identity:sol_diet_culture_id']-before,2)
++        self.assertEqual(loc.variables['sol_diet_location_schema'],diet_location_schema(diet))
++        self.assertNotIn('sol_diet_cache_valid',rt.local_context)
++        self.assertFalse(rt.local_context)
++        rt.run('sol_clear_country_substitution',country)
++        self.assertNotIn('sol_diet_location_schema',loc.variables)
++        self.assertNotIn('sol_diet_location_cached',loc.variables)
++
++    def test_actual_base_plus_jtg_collector_uses_location(self):
++        from test_sol_jtg_substitution import JtgRuntime
++        from sol_diet_profiles import load_target_profiles
++        rt=JtgRuntime();rt.__class__=IdentityRuntime
++        diet=load_target_profiles('sol_jtg_compatibility_submod')
++        rt.script_values.update({n.key:n.value for n in parse(diet.render_location_profile_value())})
++        country=Scope('country');market=rt.market(dict.fromkeys(rt.prices,1))
++        loc=Scope('location',owner=country,market=market,pops={'nobles':9,'clergy':3},
++                  dominant_religion=SimpleNamespace(name='sunni'))
++        country.locations=[loc];loc.pop_objects=[object()]
++        rt.run('sol_refresh_country_substitution',country)
++        first=dict(country.variables)
++        self.assertEqual(loc.variables['sol_diet_location_schema'],diet_location_schema(diet))
++        self.assertEqual(rt.operations['identity:sol_diet_culture_id'],2)
++        for pop in ('nobles','clergy'):
++            key,count=next(iter(rt.scoped_maps[(id(loc),'sol_diet_loc_'+pop)].items()))
++            self.assertEqual(diet.profiles[int(key.split('_')[-1])].get('wine'),0)
++            self.assertEqual(count,loc.pops[pop])
++        loc.pop_objects=[object() for _ in range(85)]
++        rt.run('sol_refresh_country_substitution',country)
++        self.assertEqual(country.variables['sol_sub_perf_refresh_count'],first['sol_sub_perf_refresh_count']+1)
++        self.assertEqual({k:v for k,v in first.items() if k!='sol_sub_perf_refresh_count'},
++                         {k:v for k,v in country.variables.items() if k!='sol_sub_perf_refresh_count'})
++        self.assertFalse(rt.local_context)
++
++    def test_no_pop_walk_and_empty_location_skips_identity(self):
++        source=render_country_runtime(_load_good_rows())+render_location_spending(_load_good_rows())
++        self.assertNotIn('every_pop',source);self.assertNotIn('pop_size',source)
++        loc=self.location();loc.pops={}
++        self.rt.run('sol_diet_cache_location',loc)
++        self.assertEqual(self.rt.operations['identity:sol_diet_culture_id'],0)
++        self.assertFalse(self.rt.local_context)
++
++if __name__=='__main__': unittest.main()

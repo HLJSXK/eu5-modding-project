@@ -1,0 +1,796 @@
+--- before/scripts/gen_sol_ls_gui.py
++++ after/scripts/gen_sol_ls_gui.py
+@@ -77,30 +77,15 @@
+ 
+ 
+ def f_coef(scope: str, funds: str, need: str) -> str:
+-    consumed = f"GreaterThan_CFixedPoint({scope}.ScriptValue('{need}'), '(CFixedPoint)0')"
+-    y = funds.removesuffix('_funds_display') + '_y_display'
+-    ratio = f"Subtract_CFixedPoint({scope}.ScriptValue('{y}'), '(CFixedPoint)1')"
+-    # Unavailable/empty baskets are guarded by the caller and shown as a dash.
+-    return f"Select_CFixedPoint({consumed}, {ratio}, '(CFixedPoint)0')"
++    prefix = funds.removesuffix('_funds_display')
++    return f"{scope}.ScriptValue('{prefix}_balance_display')"
+ 
+ 
+ def f_capacity_components(scope: str, funds: str, need: str) -> tuple[str, str, str]:
+-    """Return negative fill, positive fill and cursor position for alpha - 1."""
+-    consumed = f"GreaterThan_CFixedPoint({scope}.ScriptValue('{need}'), '(CFixedPoint)0')"
+-    y = funds.removesuffix('_funds_display') + '_y_display'
+-    ratio = f"{scope}.ScriptValue('{y}')"
+-    bounded_ratio = f"Min_CFixedPoint(Max_CFixedPoint({ratio}, '(CFixedPoint)0'), '(CFixedPoint)1')"
+-    negative = f"Select_CFixedPoint({consumed}, Subtract_CFixedPoint('(CFixedPoint)1', {bounded_ratio}), '(CFixedPoint)0')"
+-
+-    raw = f"Subtract_CFixedPoint({ratio}, '(CFixedPoint)1')"
+-    positive_delta = f"Min_CFixedPoint(Max_CFixedPoint({raw}, '(CFixedPoint)0'), '(CFixedPoint)2')"
+-    positive_fill = f"Divide_CFixedPoint({positive_delta}, '(CFixedPoint)2')"
+-    positive = f"Select_CFixedPoint({consumed}, {positive_fill}, '(CFixedPoint)0')"
+-    negative_position = f"Divide_CFixedPoint({bounded_ratio}, '(CFixedPoint)2')"
+-    positive_position = f"Add_CFixedPoint('(CFixedPoint)0.5', Divide_CFixedPoint({positive}, '(CFixedPoint)2'))"
+-    position = f"Select_CFixedPoint(GreaterThan_CFixedPoint({raw}, '(CFixedPoint)0'), {positive_position}, {negative_position})"
+-    position = f"Select_CFixedPoint({consumed}, {position}, '(CFixedPoint)0.5')"
+-    return negative, positive, position
++    """Read final values prepared at the economic refresh; no GUI normalization."""
++    prefix = funds.removesuffix('_funds_display')
++    return tuple(f"{scope}.ScriptValue('{prefix}_{field}_display')"
++                 for field in ('negative', 'positive', 'cursor_left'))
+ 
+ 
+ def balance_axis_position(raw_balance: float) -> float:
+@@ -120,9 +105,8 @@
+ 
+ def balance_cursor(base: int, width: int, position: str, height: int = 14, available: str = 'yes') -> list[str]:
+     i = T(base)
+-    clamped = f"Min_CFixedPoint(Max_CFixedPoint({position}, '(CFixedPoint)0'), '(CFixedPoint)1')"
+-    weight = f"FixedPointToInt(Multiply_CFixedPoint({clamped}, '(CFixedPoint)10000'))"
+-    remainder = f"Subtract_int32('(int32)10000', {weight})"
++    weight = f"FixedPointToInt({position})"
++    remainder = f"FixedPointToInt({position.replace('_cursor_left_display', '_cursor_right_display')})"
+     return [
+         f'{i}hbox = {{ size = {{ {width} {height} }} visible = "[{available}]"',
+         f'{i}\twidget = {{ layoutpolicy_horizontal = expanding visible = "[GreaterThan_int32({weight}, \'(int32)0\')]" layoutstretchfactor_horizontal = "[{weight}]" }}',
+--- before/scripts/gen_sol_mnt_compat.py
++++ after/scripts/gen_sol_mnt_compat.py
+@@ -583,8 +583,9 @@
+         values,
+     )
+ 
+-    from sol_engel_runtime import render_target_goods_ready
++    from sol_engel_runtime import render_target_goods_ready, render_ui_ready
+     values += 'REPLACE:'+render_target_goods_ready([g for g,_,q in rows],target='sol_mnt_compatibility_submod')
++    values += render_ui_ready([g for g,_,q in rows],target='sol_mnt_compatibility_submod').replace('sol_pp_ui_ready_display =', 'REPLACE:sol_pp_ui_ready_display =').replace('sol_engel_ui_ready_display =', 'REPLACE:sol_engel_ui_ready_display =')
+ 
+     refresh = _generate_refresh_block(rows)
+     refresh = refresh.replace(
+--- before/scripts/gen_sol_pp_compat.py
++++ after/scripts/gen_sol_pp_compat.py
+@@ -509,8 +509,9 @@
+     from sol_engel_runtime import render_good_display_values
+     text += render_component_values('silk')
+     text += render_good_display_values('silk')
+-    from sol_engel_runtime import render_target_goods_ready
++    from sol_engel_runtime import render_target_goods_ready, render_ui_ready
+     text += 'REPLACE:'+render_target_goods_ready([g for g,_,q in rows if g!='lumber'],target='sol_pp_compatibility_submod')
++    text += render_ui_ready([g for g,_,q in rows if g!='lumber'],target='sol_pp_compatibility_submod').replace('sol_pp_ui_ready_display =', 'REPLACE:sol_pp_ui_ready_display =').replace('sol_engel_ui_ready_display =', 'REPLACE:sol_engel_ui_ready_display =')
+     return text
+ 
+ 
+--- before/scripts/sol_economy_effects_source.py
++++ after/scripts/sol_economy_effects_source.py
+@@ -1619,6 +1619,7 @@
+         "\t\tsol_solve_country_pop_demand_solver = yes",
+         "\t}",
+         "\telse = { sol_solve_country_pop_demand_raw_only = yes }",
++        "\tsol_pp_finalize_display = yes",
+         "\tsol_engel_finalize_country = yes",
+         "\tsol_ls_finalize_country_living_standard = yes",
+         "\tsol_ls_finalize_country_living_standard_yoy = yes",
+--- before/scripts/sol_engel_runtime.py
++++ after/scripts/sol_engel_runtime.py
+@@ -73,8 +73,25 @@
+     return ' '.join(f'add = {{ value = {fmt(sum(round(q[p],5)*price for _,price,q in rows))} multiply = num_pop_type:{p} }}' for p in POPS if pool(p)==estate)
+ 
+ 
+-def purchasing_power_effects(rows):
+-    """Display statistics on the same fixed reference as Engel, independent of substitution."""
++PP_UI_FIELDS = ('y', 'balance', 'negative', 'positive', 'cursor_left', 'cursor_right')
++
++
++def display_schema(goods, *, profile=None, target='stable'):
++    """Versioned, target-resolved identity for precomputed presentation values."""
++    return goods_order_schema(goods, profile=profile, target=target) + 300000000
++
++
++def render_ui_ready(goods, *, profile=None, target='stable'):
++    schema = display_schema(goods, profile=profile, target=target)
++    out = []
++    for family in ('pp', 'engel'):
++        extra = 'sol_substitution_is_on = yes' if family == 'engel' else 'has_variable = sol_pp_ready'
++        out += [f'sol_{family}_ui_ready_display = {{ value = 0 if = {{ limit = {{ {extra} has_variable = sol_{family}_ui_schema }} if = {{ limit = {{ var:sol_{family}_ui_schema = {schema} }} value = 1 }} }} }}']
++    return '\n'.join(out) + '\n'
++
++
++def purchasing_power_effects(rows, schema):
++    """Prepare final display values only at the existing location/country refresh."""
+     out=['sol_pp_prepare_location = {','sol_pp_clear = yes',
+          'if = { limit = { is_land = yes exists = owner exists = market }',
+          setv('sol_pp_ready','1'),setv('sol_pp_total_funds','0'),setv('sol_pp_total_basket','0')]
+@@ -83,18 +100,33 @@
+                 setv(f'sol_pp_{estate}_basket',calc('value = 0 '+reference_terms(rows,estate)))]
+         for field in ('funds','basket'):
+             out += [f'change_variable = {{ name = sol_pp_total_{field} add = var:sol_pp_{estate}_{field} }}']
+-    out += ['}', '}', 'sol_pp_reset_country = {',setv('sol_pp_ready','1')]
++    out += ['sol_pp_finalize_display = yes','}', '}', 'sol_pp_reset_country = {','remove_variable = sol_pp_ui_schema',setv('sol_pp_ready','1')]
+     for estate in (*POOLS,'total'):
+         for field in ('funds','basket'): out += [setv(f'sol_pp_{estate}_{field}','0')]
+     out += ['}', 'sol_pp_accumulate_country = {','if = { limit = { has_variable = sol_pp_ready }','save_scope_as = sol_pp_location','owner = {']
+     for estate in (*POOLS,'total'):
+         for field in ('funds','basket'):
+             out += [f'change_variable = {{ name = sol_pp_{estate}_{field} add = scope:sol_pp_location.var:sol_pp_{estate}_{field} }}']
+-    out += ['}', '}', '}', 'sol_pp_clear = {','remove_variable = sol_pp_ready']
+-    for estate in (*POOLS,'total'):
+-        for field in ('funds','basket'): out += [f'remove_variable = sol_pp_{estate}_{field}']
++    out += ['}', '}', '}', 'sol_pp_finalize_display = {','remove_variable = sol_pp_ui_schema',
++            'if = { limit = { has_variable = sol_pp_ready }']
++    for estate in (*POOLS,'total'):
++        prefix=f'sol_pp_{estate}'
++        for field in PP_UI_FIELDS: out += [setv(prefix+'_'+field, '5000' if field.startswith('cursor_') else '0')]
++        out += [f'if = {{ limit = {{ var:{prefix}_basket > 0 }}',
++                setv(prefix+'_y',calc(f'value = var:{prefix}_funds divide = var:{prefix}_basket')),
++                setv(prefix+'_balance',calc(f'value = var:{prefix}_y subtract = 1')),
++                setv(prefix+'_negative',calc(f'value = var:{prefix}_y min = 0 max = 1 multiply = -1 add = 1')),
++                setv(prefix+'_positive',calc(f'value = var:{prefix}_balance min = 0 max = 2 divide = 2')),
++                setv(prefix+'_cursor_left',calc(f'value = var:{prefix}_y min = 0 max = 1 divide = 2')),
++                f'if = {{ limit = {{ var:{prefix}_balance > 0 }} '+setv(prefix+'_cursor_left',calc(f'value = var:{prefix}_positive divide = 2 add = 0.5'))+' }',
++                setv(prefix+'_cursor_left',calc(f'value = var:{prefix}_cursor_left min = 0 max = 1 multiply = 10000 floor = yes')),
++                setv(prefix+'_cursor_right',calc(f'value = 10000 subtract = var:{prefix}_cursor_left')),'}']
++    out += [setv('sol_pp_ui_schema',str(schema)),'}','}', 'sol_pp_clear = {','remove_variable = sol_pp_ready','remove_variable = sol_pp_ui_schema']
++    for estate in (*POOLS,'total'):
++        for field in ('funds','basket',*PP_UI_FIELDS): out += [f'remove_variable = sol_pp_{estate}_{field}']
+     out += ['}']
+     return out
++
+ 
+ def goods_order_schema(goods, *, profile=None, target='stable'):
+     """Single identity for the target goods set and its static tier metadata."""
+@@ -108,8 +140,8 @@
+ def render_target_goods_ready(goods, *, profile=None, target='stable'):
+     schema=goods_order_schema(goods,profile=profile,target=target)
+     return ('sol_engel_target_goods_ready_display = { value = 0 '
+-            'if = { limit = { sol_substitution_is_on = yes has_variable = sol_engel_target_goods_v2_ready has_variable = sol_engel_goods_order_v3_ready } '
+-            f'if = {{ limit = {{ var:sol_engel_goods_order_v3_ready = {schema} }} value = 1 }}'
++            'if = { limit = { sol_substitution_is_on = yes has_variable = sol_engel_target_goods_v2_ready has_variable = sol_engel_goods_order_v3_ready has_variable = sol_engel_goods_ui_schema } '
++            f'if = {{ limit = {{ var:sol_engel_goods_order_v3_ready = {schema} var:sol_engel_goods_ui_schema = {display_schema(goods, profile=profile, target=target)} }} value = 1 }}'
+             ' } }\n')
+ 
+ 
+@@ -117,6 +149,7 @@
+     """Read existing curves/funds and retain allocation targets; never recompute goods at locations."""
+     goods=[g for g,_,_ in rows]
+     schema=goods_order_schema(goods,profile=profile,target=target)
++    ui_schema=display_schema(goods,profile=profile,target=target)
+     from sol_engel_ui import good_tier_ids
+     tiers=good_tier_ids(goods,profile=profile)
+     fields=('basket','y','segment','fraction','funds','sum',*CLASSES)
+@@ -125,9 +158,9 @@
+         return terms[0]+' '+ ' '.join('add = { '+t+' }' for t in terms[1:]) if terms else 'value = 0'
+     out=['sol_engel_clear_budget = {','remove_variable = sol_engel_budget_v2_ready',
+          'remove_variable = sol_engel_ready','remove_variable = sol_engel_active',
+-         'remove_variable = sol_engel_funds_prepared']
+-    for estate in (*POOLS,'total'):
+-        out += [f'remove_variable = sol_engel_{estate}_{field}' for field in fields]
++         'remove_variable = sol_engel_funds_prepared','remove_variable = sol_engel_ui_schema']
++    for estate in (*POOLS,'total'):
++        out += [f'remove_variable = sol_engel_{estate}_{field}' for field in (*fields, *(c+'_share' for c in CLASSES))]
+     out += ['}', 'sol_engel_retire_location_goods = {',
+             'if = { limit = { NOT = { has_variable = sol_engel_local_goods_retired_v2 } }',
+             'if = { limit = { OR = { has_variable = sol_engel_total_max_good has_variable = sol_engel_nobles_max_good has_variable = sol_engel_commoners_max_good has_variable = sol_engel_total_good_wheat has_variable = sol_engel_nobles_good_wheat } }',
+@@ -141,24 +174,26 @@
+         out += [f'remove_variable = sol_engel_factor_{pop}_{c}' for c in CLASSES]
+     out += ['}', 'sol_engel_clear_country = {',
+             'set_local_variable = { name = sol_engel_clear_needed value = 0 }',
+-            'if = { limit = { OR = { has_variable = sol_engel_ready has_variable = sol_engel_active has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_target_goods_v2_ready has_variable = sol_engel_goods_order_v3_ready } } set_local_variable = { name = sol_engel_clear_needed value = 1 } }']
+-    for estate in (*POOLS,'total'):
+-        out += [f'if = {{ limit = {{ has_variable_map = sol_engel_{estate}_goods_amounts }}',
+-                f'if = {{ limit = {{ variable_map_size = {{ name = sol_engel_{estate}_goods_amounts value > 0 }} }} set_local_variable = {{ name = sol_engel_clear_needed value = 1 }} }}','}']
++            'if = { limit = { OR = { has_variable = sol_engel_ready has_variable = sol_engel_active has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_target_goods_v2_ready has_variable = sol_engel_goods_order_v3_ready has_variable = sol_engel_goods_ui_schema has_variable = sol_engel_ui_schema } } set_local_variable = { name = sol_engel_clear_needed value = 1 } }']
++    for estate in (*POOLS,'total'):
++        for family in ('amounts','shares','bars'):
++            name=f'sol_engel_{estate}_goods_{family}'
++            out += [f'if = {{ limit = {{ has_variable_map = {name} }}',
++                    f'if = {{ limit = {{ variable_map_size = {{ name = {name} value > 0 }} }} set_local_variable = {{ name = sol_engel_clear_needed value = 1 }} }}','}']
+     out += ['if = { limit = { local_var:sol_engel_clear_needed = 1 }',
+-            'sol_engel_clear_budget = yes','remove_variable = sol_engel_target_goods_v2_ready','remove_variable = sol_engel_goods_order_v3_ready','clear_variable_list = sol_engel_empty_goods_order']
++            'sol_engel_clear_budget = yes','remove_variable = sol_engel_target_goods_v2_ready','remove_variable = sol_engel_goods_order_v3_ready','remove_variable = sol_engel_goods_ui_schema','clear_variable_list = sol_engel_empty_goods_order']
+     for estate in (*POOLS,'total'):
+         out += [f'remove_variable = sol_engel_{estate}_max_good',f'remove_variable = sol_engel_{estate}_allocated_sum']
+         out += [f'remove_variable = sol_engel_{estate}_good_{g}' for g in goods]
+     for estate in (*POOLS,'total'):
+-        out += [f'clear_variable_list = sol_engel_{estate}_goods_order',f'clear_variable_map = sol_engel_{estate}_goods_amounts']
++        out += [f'clear_variable_list = sol_engel_{estate}_goods_order',f'clear_variable_map = sol_engel_{estate}_goods_amounts',f'clear_variable_map = sol_engel_{estate}_goods_shares',f'clear_variable_map = sol_engel_{estate}_goods_bars']
+     out += ['every_owned_location = { sol_engel_clear_location = yes }','sol_engel_clear_maps = yes','}','remove_local_variable = sol_engel_clear_needed','}',
+             'sol_engel_clear_maps = {','every_market_present_in_country = { save_scope_as = sol_engel_market']
+     # Retire legacy scratch maps on cleanup/migration only, never rebuild them.
+     for pop in POPS:
+         for name in (f'sol_engel_ref_{pop}',*[f'sol_engel_final_{pop}_{c}' for c in CLASSES],*[f'sol_engel_population_{pop}_{c}' for c in CLASSES]):
+             out += [f'remove_from_global_variable_map = {{ name = {name} key = scope:sol_engel_market }}']
+-    out += ['}','}', 'sol_engel_reset_country_targets = {','remove_variable = sol_engel_target_goods_v2_ready','remove_variable = sol_engel_goods_order_v3_ready']
++    out += ['}','}', 'sol_engel_reset_country_targets = {','remove_variable = sol_engel_target_goods_v2_ready','remove_variable = sol_engel_goods_order_v3_ready','remove_variable = sol_engel_goods_ui_schema']
+     for estate in (*POOLS,'total'):
+         out += [setv(f'sol_engel_{estate}_allocated_sum','0'),setv(f'sol_engel_{estate}_max_good','0')]
+         out += [setv(f'sol_engel_{estate}_good_{g}','0') for g in goods]
+@@ -170,7 +205,7 @@
+     for i,estate in enumerate(active_pools):
+         out += [setv('sol_engel_total_allocated_sum',f'var:sol_engel_{estate}_allocated_sum') if i==0 else f'change_variable = {{ name = sol_engel_total_allocated_sum add = var:sol_engel_{estate}_allocated_sum }}']
+     for estate in (*POOLS,'total'):
+-        out += [f'clear_variable_list = sol_engel_{estate}_goods_order',f'clear_variable_map = sol_engel_{estate}_goods_amounts']
++        out += [f'clear_variable_list = sol_engel_{estate}_goods_order',f'clear_variable_map = sol_engel_{estate}_goods_amounts',f'clear_variable_map = sol_engel_{estate}_goods_shares',f'clear_variable_map = sol_engel_{estate}_goods_bars']
+         if estate not in active_pools and estate!='total':continue
+         out += ['set_local_variable = { name = sol_engel_goods_count value = 0 }']
+         for g,_,q in rows:
+@@ -181,9 +216,15 @@
+                     'change_local_variable = { name = sol_engel_goods_count add = 1 }','}']
+         out += ['if = { limit = { local_var:sol_engel_goods_count > 0 }',
+                 f'ordered_key_in_variable_map = {{ variable = sol_engel_{estate}_goods_amounts order_by = sol_engel_{estate}_goods_order_value max = local_var:sol_engel_goods_count check_range_bounds = no',
+-                f'scope:sol_engel_sort_owner = {{ add_to_variable_list = {{ name = sol_engel_{estate}_goods_order target = prev }} }}',
++                f'scope:sol_engel_sort_owner = {{ add_to_variable_list = {{ name = sol_engel_{estate}_goods_order target = prev }}',
++                f'set_local_variable = {{ name = sol_engel_ui_amount value = "variable_map(sol_engel_{estate}_goods_amounts|prev)" }}',
++                f'set_local_variable = {{ name = sol_engel_ui_ratio value = {{ value = local_var:sol_engel_ui_amount divide = var:sol_engel_{estate}_allocated_sum }} }}',
++                f'add_to_variable_map = {{ name = sol_engel_{estate}_goods_shares key = prev value = local_var:sol_engel_ui_ratio }}',
++                f'set_local_variable = {{ name = sol_engel_ui_ratio value = {{ value = local_var:sol_engel_ui_amount divide = var:sol_engel_{estate}_max_good }} }}',
++                f'add_to_variable_map = {{ name = sol_engel_{estate}_goods_bars key = prev value = local_var:sol_engel_ui_ratio }}',
++                'remove_local_variable = sol_engel_ui_ratio','remove_local_variable = sol_engel_ui_amount','}',
+                 '}','}','remove_local_variable = sol_engel_goods_count']
+-    out += [setv('sol_engel_target_goods_v2_ready','1'),setv('sol_engel_goods_order_v3_ready',str(schema)),'}','}',
++    out += [setv('sol_engel_target_goods_v2_ready','1'),setv('sol_engel_goods_order_v3_ready',str(schema)),setv('sol_engel_goods_ui_schema',str(ui_schema)),'}','}',
+             'sol_engel_initialize_goods_metadata = {','set_local_variable = { name = sol_engel_metadata_missing value = 1 }',
+             'if = { limit = { has_global_variable = sol_engel_goods_tier_schema }',
+             f'if = {{ limit = {{ global_var:sol_engel_goods_tier_schema = {schema} }} set_local_variable = {{ name = sol_engel_metadata_missing value = 0 }} }}','}',
+@@ -220,7 +261,7 @@
+     for i,estate in enumerate(active_pools):
+         for field in ('sum',*CLASSES):out += [setv(f'sol_engel_total_{field}',f'var:sol_engel_{estate}_{field}') if i==0 else f'change_variable = {{ name = sol_engel_total_{field} add = var:sol_engel_{estate}_{field} }}']
+     out += [f'remove_local_variable = sol_engel_budget_{x}' for x in (*CLASSES,'weight','remaining')]
+-    out += [setv('sol_engel_budget_v2_ready','1'),setv('sol_engel_ready','1'),'}','else = { sol_engel_clear_location = yes }','}',
++    out += ['sol_engel_finalize_display = yes',setv('sol_engel_budget_v2_ready','1'),setv('sol_engel_ready','1'),'}','else = { sol_engel_clear_location = yes }','}',
+             'sol_engel_finalize_country = {','if = { limit = { sol_substitution_is_on = yes num_locations > 0 }','remove_variable = sol_engel_budget_v2_ready']
+     for estate in (*POOLS,'total'):
+         for field in ('sum',*CLASSES):out += [setv(f'sol_engel_{estate}_{field}','0')]
+@@ -232,7 +273,13 @@
+     out += ['}','}','}']
+     for i,estate in enumerate(active_pools):
+         for field in ('sum',*CLASSES):out += [setv(f'sol_engel_total_{field}',f'var:sol_engel_{estate}_{field}') if i==0 else f'change_variable = {{ name = sol_engel_total_{field} add = var:sol_engel_{estate}_{field} }}']
+-    out += [setv('sol_engel_budget_v2_ready','1'),setv('sol_engel_ready','1'),'}','else = { sol_engel_clear_country = yes }','}']
++    out += ['sol_engel_finalize_display = yes',setv('sol_engel_budget_v2_ready','1'),setv('sol_engel_ready','1'),'}','else = { sol_engel_clear_country = yes }','}']
++    out += ['sol_engel_finalize_display = {','remove_variable = sol_engel_ui_schema']
++    for estate in (*POOLS, 'total'):
++        for category in CLASSES:
++            out += [setv(f'sol_engel_{estate}_{category}_share','0'),
++                    f'if = {{ limit = {{ var:sol_engel_{estate}_sum > 0 }} '+setv(f'sol_engel_{estate}_{category}_share',calc(f'value = var:sol_engel_{estate}_{category} divide = var:sol_engel_{estate}_sum'))+' }']
++    out += [setv('sol_engel_ui_schema',str(ui_schema)),'}']
+     return out
+ 
+ 
+@@ -241,7 +288,7 @@
+         from sol_diet_profiles import load_target_profiles
+         diet = load_target_profiles()
+     tables=coefficients(rows,groups,subscriptions)
+-    out=purchasing_power_effects(rows)+['# Generated Engel lookup: fixed reference basket, target-local coefficients.',
++    out=purchasing_power_effects(rows,display_schema([g for g,_,q in rows],profile=profile,target=target))+['# Generated Engel lookup: fixed reference basket, target-local coefficients.',
+          'sol_engel_refresh_reference = { set_variable = { name = sol_engel_active value = 1 } }',
+          'sol_engel_prepare_location = {','sol_prepare_location_funds = yes',setv('sol_engel_funds_prepared','1')]
+     for estate in POOLS:
+@@ -282,39 +329,40 @@
+     return '\n'.join(indented)+'\n'
+ 
+ def render_good_display_values(good):
+-    """Country-only allocated-budget values, distinct from the Engel budget totals."""
++    """Legacy per-good getters read the same cached ratios as typed GUI rows."""
+     out=[]
+     for estate in (*POOLS,'total'):
+         name=f'sol_engel_{estate}_good_{good}'
+-        out += [f'{name}_display = {{ value = 0 if = {{ limit = {{ sol_engel_target_goods_ready_display > 0 has_variable = {name} }} value = var:{name} }} }}',
+-                f'{name}_share_display = {{ value = 0 if = {{ limit = {{ sol_engel_{estate}_allocated_sum_display > 0 }} value = {name}_display divide = sol_engel_{estate}_allocated_sum_display }} }}',
+-                f'{name}_bar_display = {{ value = 0 if = {{ limit = {{ sol_engel_{estate}_max_good_display > 0 }} value = {name}_display divide = sol_engel_{estate}_max_good_display }} }}']
++        out += [f'{name}_display = {{ value = 0 if = {{ limit = {{ sol_engel_target_goods_ready_display > 0 has_variable = {name} }} value = var:{name} }} }}']
++        for suffix, family in (('share','shares'),('bar','bars')):
++            mapname=f'sol_engel_{estate}_goods_{family}'
++            out += [f'{name}_{suffix}_display = {{ value = 0 if = {{ limit = {{ sol_engel_target_goods_ready_display > 0 has_variable_map = {mapname} }} if = {{ limit = {{ is_key_in_variable_map = {{ name = {mapname} target = goods:{good} }} }} value = "variable_map({mapname}|goods:{good})" }} }} }}']
+     return '\n'.join(out)+'\n'
+ 
++
+ def render_display_values(extra_goods=(), *, profile=None):
+-    out=['# Read-only Engel budgets and exact allocated country targets; never fulfilled purchases.']
+-    out += ['sol_pp_ready_display = { value = 0 if = { limit = { has_variable = sol_pp_ready } value = 1 } }']
+-    for estate in (*POOLS,'total'):
+-        for field in ('funds','basket'):
++    from sol_goods_order import PRIMARY_GROUP
++    base_goods = tuple(PRIMARY_GROUP) if profile is None else tuple(profile.goods)
++    goods = tuple(dict.fromkeys((*base_goods, *extra_goods)))
++    out=['# Precomputed presentation values; guarded variable reads only, no GUI ratios.']
++    out += [render_ui_ready(goods,profile=profile)]
++    out += ['sol_pp_ready_display = { value = sol_pp_ui_ready_display }']
++    for estate in (*POOLS,'total'):
++        for field in ('funds','basket',*PP_UI_FIELDS):
+             name=f'sol_pp_{estate}_{field}'
+-            out += [f'{name}_display = {{ value = 0 if = {{ limit = {{ has_variable = sol_pp_ready has_variable = {name} }} value = var:{name} }} }}']
+-        out += [f'sol_pp_{estate}_y_display = {{ value = 0 if = {{ limit = {{ sol_pp_{estate}_basket_display > 0 }} value = sol_pp_{estate}_funds_display divide = sol_pp_{estate}_basket_display }} }}']
+-    for estate in (*POOLS,'total'):
+-        for field in ('basket','funds','sum','segment',*CLASSES):
++            out += [f'{name}_display = {{ value = 0 if = {{ limit = {{ sol_pp_ui_ready_display > 0 has_variable = {name} }} value = var:{name} }} }}']
++    for estate in (*POOLS,'total'):
++        for field in ('basket','funds','sum','segment',*CLASSES,*(c+'_share' for c in CLASSES)):
+             name=f'sol_engel_{estate}_{field}'
+-            out += [f'{name}_display = {{ value = 0 if = {{ limit = {{ has_variable = sol_engel_budget_v2_ready sol_substitution_is_on = yes has_variable = {name} }} value = var:{name} }} }}']
++            out += [f'{name}_display = {{ value = 0 if = {{ limit = {{ sol_engel_ui_ready_display > 0 has_variable = sol_engel_budget_v2_ready has_variable = {name} }} value = var:{name} }} }}']
+         for field in ('allocated_sum','max_good'):
+             name=f'sol_engel_{estate}_{field}'
+             out += [f'{name}_display = {{ value = 0 if = {{ limit = {{ sol_engel_target_goods_ready_display > 0 has_variable = {name} }} value = var:{name} }} }}']
+-        out += [f'sol_engel_{estate}_y_display = {{ value = 0 if = {{ limit = {{ sol_engel_{estate}_basket_display > 0 }} value = sol_engel_{estate}_funds_display divide = sol_engel_{estate}_basket_display }} }}']
+-        for c in CLASSES:
+-            out += [f'sol_engel_{estate}_{c}_share_display = {{ value = 0 if = {{ limit = {{ sol_engel_{estate}_sum_display > 0 }} value = sol_engel_{estate}_{c}_display divide = sol_engel_{estate}_sum_display }} }}']
+-    from sol_goods_order import PRIMARY_GROUP
+-    base_goods = tuple(PRIMARY_GROUP) if profile is None else tuple(profile.goods)
+-    for good in dict.fromkeys((*base_goods, *extra_goods)):
++        out += [f'sol_engel_{estate}_y_display = {{ value = 0 if = {{ limit = {{ sol_engel_ready_display > 0 }} value = sol_pp_{estate}_y_display }} }}']
++    for good in goods:
+         out.append(render_good_display_values(good).rstrip('\n'))
+-    out += [render_target_goods_ready(base_goods if not extra_goods else (*base_goods,*extra_goods),profile=profile)]
+-    for estate in (*POOLS,'total'):
+-        out += [f'sol_engel_{estate}_goods_order_value = {{ scope:sol_engel_sort_owner = {{ value = \"variable_map(sol_engel_{estate}_goods_amounts|prev)\" }} }}']
+-    out += ['sol_engel_ready_display = { value = 0 if = { limit = { has_variable = sol_engel_budget_v2_ready sol_substitution_is_on = yes } value = 1 } }']
++    out += [render_target_goods_ready(goods,profile=profile)]
++    for estate in (*POOLS,'total'):
++        out += [f'sol_engel_{estate}_goods_order_value = {{ scope:sol_engel_sort_owner = {{ value = "variable_map(sol_engel_{estate}_goods_amounts|prev)" }} }}']
++    out += ['sol_engel_ready_display = { value = 0 if = { limit = { sol_engel_ui_ready_display > 0 has_variable = sol_engel_budget_v2_ready } value = 1 } }']
+     return '\n'.join(out)+'\n'
+--- before/scripts/sol_engel_ui.py
++++ after/scripts/sol_engel_ui.py
+@@ -248,22 +248,24 @@
+                     'item = {',
+                 ]
+                 amount = f"{scope}.GetVariableFromVariableMap('sol_engel_{estate}_goods_amounts', Goods.MakeScope).GetValue"
++                share = f"{scope}.GetVariableFromVariableMap('sol_engel_{estate}_goods_shares', Goods.MakeScope).GetValue"
++                bar = f"{scope}.GetVariableFromVariableMap('sol_engel_{estate}_goods_bars', Goods.MakeScope).GetValue"
+                 tier = "GetVariableFromGlobalVariableMap('sol_engel_goods_tier', Goods.MakeScope).GetValue"
+                 lines += [
+-                    f'hbox = {{ name = "sol_engel_goods_row" datacontext = "[Scope.GetGoods]" layoutpolicy_horizontal = expanding spacing = 6 margin = {{ 6 0 }} visible = "[GreaterThan_CFixedPoint({amount}, \'(CFixedPoint)0\')]" background = {{ using = tooltip_table_field_texture alpha = 0.14 }}',
++                    f'hbox = {{ name = "sol_engel_goods_row" datacontext = "[Scope.GetGoods]" layoutpolicy_horizontal = expanding spacing = 6 margin = {{ 6 0 }} background = {{ using = tooltip_table_field_texture alpha = 0.14 }}',
+                     'text_single = { size = { 142 24 } autoresize = no fontsize = 13 align = left|nobaseline raw_text = "[Goods.GetIcon] [Goods.GetNameWithNoTooltip]" }',
+                     'widget = { size = { 180 24 }',
+                 ]
+                 for tier_id, (category, *_) in enumerate(TIERS, 1):
+                     bar_tex = f"bar_engel_{category}.dds"
+                     lines += [
+-                        f'progressbar = {{ size = {{ 180 10 }} position = {{ 0 7 }} visible = "[EqualTo_CFixedPoint({tier}, \'(CFixedPoint){tier_id}\')]" min = 0 max = 1 value = "[FixedPointToFloat(Divide_CFixedPoint({amount}, {sv("max_good")}))]" progresstexture = "gfx/interface/sol_proto/{bar_tex}" noprogresstexture = "gfx/interface/sol_proto/bar_track.dds" texture_density = 2 spriteType = Corneredstretched spriteborder = {{ 12 0 }} }}',
++                        f'progressbar = {{ size = {{ 180 10 }} position = {{ 0 7 }} visible = "[EqualTo_CFixedPoint({tier}, \'(CFixedPoint){tier_id}\')]" min = 0 max = 1 value = "[FixedPointToFloat({bar})]" progresstexture = "gfx/interface/sol_proto/{bar_tex}" noprogresstexture = "gfx/interface/sol_proto/bar_track.dds" texture_density = 2 spriteType = Corneredstretched spriteborder = {{ 12 0 }} }}',
+                     ]
+                 lines += [
+                     '}',
+                     'expand = {}',
+                     'hbox = { name = "sol_engel_goods_values" size = { 198 24 } layoutpolicy_horizontal = fixed spacing = 4',
+-                    f'text_single = {{ name = "sol_engel_goods_share" size = {{ 66 24 }} autoresize = no fontsize = 13 align = right|nobaseline raw_text = "[Divide_CFixedPoint({amount}, {sv("allocated_sum")})|1%]" }}',
++                    f'text_single = {{ name = "sol_engel_goods_share" size = {{ 66 24 }} autoresize = no fontsize = 13 align = right|nobaseline raw_text = "[{share}|1%]" }}',
+                     f'text_single = {{ name = "sol_engel_goods_amount" size = {{ 128 24 }} autoresize = no fontsize = 13 align = right|nobaseline raw_text = "[{amount}|2] @gold!" }}',
+                     '}',
+                     '}',
+--- before/scripts/sol_map_modes_source.py
++++ after/scripts/sol_map_modes_source.py
+@@ -104,7 +104,7 @@
+     living_standard = _mode(MAP_MODES[0], sol_color, "\n".join(sol_tooltip), legends=(
+         ("GLS_MAP_LEGEND_HIGH", HIGH), ("GLS_MAP_LEGEND_MID", MID), ("GLS_MAP_LEGEND_LOW", LOW)), enabled=not standalone)
+ 
+-    power_ready = f"{owned} has_variable = sol_pp_ready has_variable = sol_pp_total_basket"
++    power_ready = f"{owned} sol_pp_ui_ready_display > 0 has_variable = sol_pp_total_basket"
+     power_color = f"""\t\t# Alpha - 1, with the same -100% / 0% / +200% anchors as the HUD.
+ \t\tif = {{ limit = {{ {power_ready} var:sol_pp_total_basket > 0 }}
+ \t\t\tif = {{ limit = {{ sol_map_purchasing_power_value < 0 }}
+@@ -164,9 +164,8 @@
+ sol_map_purchasing_power_value = {
+ \tvalue = 0
+ \tif = {
+-\t\tlimit = { has_variable = sol_pp_ready has_variable = sol_pp_total_basket var:sol_pp_total_basket > 0 }
+-\t\tvalue = sol_pp_total_y_display
+-\t\tsubtract = 1
++\t\tlimit = { sol_pp_ui_ready_display > 0 has_variable = sol_pp_total_basket var:sol_pp_total_basket > 0 }
++\t\tvalue = sol_pp_total_balance_display
+ \t}
+ }
+ 
+--- before/scripts/test_sol_demand_context.py
++++ after/scripts/test_sol_demand_context.py
+@@ -52,6 +52,13 @@
+         self.assertEqual(sum(r['path']=='docs/knowledge/SOL_Engel_Tooltip_Handoff_20261116.md' for r in result['reads']),1)
+         self.assertEqual(sum(r['path'].endswith('sol_engel_frontend.md') for r in result['cards']),1)
+ 
++    def test_hidden_engel_tooltip_cache_route(self):
++        card='sol_engel_frontend.md'
++        for task in ('恩格尔UI画面卡顿，尽可能缓存', 'tooltip未打开仍求值', '购买力显示缓存'):
++            self.assertTrue(any(row['path'].endswith(card) for row in context('--task',task)['cards']))
++        self.assertTrue(any(row['path'].endswith(card) for row in context('--files','scripts/gen_sol_ls_gui.py')['cards']))
++        self.assertFalse(any(row['path'].endswith(card) for row in context('--task','修改事件标题文字')['cards']))
++
+     def test_shared_and_local_rules_both_loaded(self):
+         result = context('--task', 'Engel goods weight')
+         self.assertDemand(result)
+--- before/scripts/test_sol_engel_runtime.py
++++ after/scripts/test_sol_engel_runtime.py
+@@ -150,6 +150,7 @@
+         for loc in country.locations:
+             if loc.market is not None and 'sol_pp_ready' in loc.variables:
+                 rt.run('sol_pp_accumulate_country',loc)
++        rt.run('sol_pp_finalize_display',country)
+         rt.run('sol_engel_finalize_country',country)
+ 
+     def test_budget_and_exact_targets_are_distinct_and_scale_independent(self):
+@@ -292,6 +293,41 @@
+             self.assertTrue(all(v>0 for v in actual))
+             expected={g:country.variables[f'sol_engel_{estate}_good_{g}'] for g in rt.prices if country.variables.get(f'sol_engel_{estate}_good_{g}',0)>0}
+             self.assertEqual({item.identity:bucket[item] for item in entries},expected)
++            for family,denominator in (('shares','allocated_sum'),('bars','max_good')):
++                ratios=rt.scoped_maps.get((id(country),f'sol_engel_{estate}_goods_{family}'),{})
++                self.assertEqual(set(ratios),set(entries))
++                for item in entries:
++                    self.assertAlmostEqual(ratios[item],bucket[item]/country.variables[f'sol_engel_{estate}_{denominator}'])
++
++    def test_inline_variable_map_math_is_rejected(self):
++        rt,c,l,m=self.fixture()
++        for command in ('add_to_variable_map','add_to_global_variable_map'):
++            with self.assertRaisesRegex(AssertionError,'must be scalar'):
++                rt.execute(parse(command+' = { name = unsafe key = goods:wheat value = { value = 1 divide = 2 } }'),c)
++
++    def test_display_ratio_schema_and_orphan_maps_cleanup(self):
++        rt,c,l,m=self.fixture();rt.run('sol_solve_country_pop_demand',c)
++        schema=c.variables.pop('sol_engel_goods_ui_schema')
++        self.assertEqual(rt.value('sol_engel_target_goods_ready_display',c),0)
++        c.variables['sol_engel_goods_ui_schema']=schema+1
++        self.assertEqual(rt.value('sol_engel_target_goods_ready_display',c),0)
++        c.variables['sol_engel_goods_ui_schema']=schema
++        self.assertEqual(rt.value('sol_engel_target_goods_ready_display',c),1)
++        for scope in (c,l):
++            saved=scope.variables.pop('sol_engel_ui_schema')
++            self.assertEqual(rt.value('sol_engel_ready_display',scope),0)
++            self.assertEqual(rt.value('sol_engel_nobles_need_share_display',scope),0)
++            scope.variables['sol_engel_ui_schema']=saved
++        # A partial state containing only a nonempty new map still clears once.
++        rt.run('sol_engel_clear_country',c)
++        c.variables.clear()
++        rt.scoped_maps[(id(c),'sol_engel_nobles_goods_shares')]={rt.value('goods:wheat',c):.25}
++        before=rt.calls['sol_engel_clear_location']
++        rt.run('sol_engel_clear_country',c)
++        self.assertGreater(rt.calls['sol_engel_clear_location'],before)
++        before=rt.calls['sol_engel_clear_location']
++        rt.run('sol_engel_clear_country',c)
++        self.assertEqual(rt.calls['sol_engel_clear_location'],before)
+ 
+     def test_sorted_goods_maps_and_lists_refresh_without_changing_amounts(self):
+         rt,c,l,m=self.fixture();rt.run('sol_refresh_country_substitution',c);self.assert_sorted_goods(rt,c)
+--- before/scripts/test_sol_engel_ui.py
++++ after/scripts/test_sol_engel_ui.py
+@@ -70,7 +70,7 @@
+                     if name.endswith('_goods_order') for item in items if key(item) == good)
+         return runtime.maps[('sol_engel_goods_tier', id(item))]
+     evaluator.mocks[:0] = [
+-        (re.compile(r"Player\.MakeScope\.GetVariableFromVariableMap\('(sol_engel_\w+_goods_amounts)','([^']+)'\)\.GetValue"), amount),
++        (re.compile(r"Player\.MakeScope\.GetVariableFromVariableMap\('(sol_engel_\w+_goods_(?:amounts|shares|bars))','([^']+)'\)\.GetValue"), amount),
+         (re.compile(r"GetVariableFromGlobalVariableMap\('sol_engel_goods_tier','([^']+)'\)\.GetValue"), tier),
+     ]
+     return list_reads
+@@ -151,6 +151,9 @@
+         ):
+             self.assertIn(expected_token, text)
+         self.assertNotIn('SOL_ENGEL_DEMO', text)
++        self.assertNotIn('Divide_CFixedPoint', text)
++        self.assertIn('_goods_shares', text)
++        self.assertIn('_goods_bars', text)
+         self.assertIn("ScriptValue('sol_engel_ready_display')", text)
+         self.assertEqual(text.count('pieslice ='), 36)
+         for forbidden in ('Execute', 'set_variable', 'on_game_start'):
+@@ -269,6 +272,7 @@
+                     pushed = eng.push(row)
+                     try:
+                         self.assertIn(f'{amount:.2f}', eng.text_of(amount_cell))
++                        self.assertIn('%', eng.text_of(share_cell))
+                     finally:
+                         eng.pop(pushed)
+                     for category in ('need', 'daily', 'luxury'):
+@@ -278,7 +282,6 @@
+                         self.assertAlmostEqual(upper_amount.x + upper_amount.w, amount_cell.x + amount_cell.w, delta=.1)
+                     total_cell = budget_cells['sol_engel_budget_sum']
+                     self.assertAlmostEqual(total_cell.x + total_cell.w, amount_cell.x + amount_cell.w, delta=.1)
+-                    self.assertIn('%', eng.text_of(share_cell))
+                     self.assertLessEqual(share_cell.x + share_cell.w, amount_cell.x)
+                     self.assertLessEqual(amount_cell.x + amount_cell.w, row.x + row.w + .1)
+                     self.assertLessEqual(amount_cell.x + amount_cell.w, tip.x + tip.w + .1)
+@@ -359,6 +362,10 @@
+                         visible_texts = [(e, eng.text_of(e)) for e in visible_elements(eng, sample)]
+                         visible = [e for e, _ in visible_texts]
+                         texts = [text for _, text in visible_texts if text]
++                        if state in ('old_schema','zero_funds','zero_basket'):
++                            state_image=Image.new('RGBA',(int(sw+24),int(sh+24)),(32,40,38,255))
++                            eng.render(sample,state_image)
++                            state_image.save(out_dir/f'engel_{state}_{language}.png')
+                         bars = sum(e.kind == 'progressbar' for e in visible)
+                         if state == 'budget_pending':
+                             self.assertGreater(bars, 0)  # ready targets survive a missing budget schema
+--- before/scripts/test_sol_map_modes.py
++++ after/scripts/test_sol_map_modes.py
+@@ -10,6 +10,8 @@
+ from test_sol_lshud_ranking import RankingRuntime, country
+ from test_sol_substitution import Scope, parse
+ from sol_map_modes_source import MAP_MODES
++from sol_engel_runtime import display_schema
++from sol_goods_order import PRIMARY_GROUP
+ 
+ ROOT = Path(__file__).resolve().parent.parent
+ 
+@@ -31,6 +33,8 @@
+         return super().value(node, scope, initial)
+ 
+     def test(self, node, scope):
++        if node.key == "sol_map_is_on":
++            return node.value == "yes"
+         if node.key == "has_owner":
+             return (scope.owner is not None) == (node.value == "yes")
+         if node.key == "owner" and isinstance(node.value, list):
+@@ -99,10 +103,28 @@
+             for funds, baseline, expected in ((0, 10, -1), (5, 10, -.5), (10, 10, 0),
+                                                (20, 10, 1), (30, 10, 2), (100, 10, 9), (10, 0, 0)):
+                 for final_scale in (.01, 100):
+-                    location.variables.update(sol_pp_ready=1,sol_pp_total_funds=funds,sol_pp_total_basket=baseline,
++                    location.variables.update(sol_pp_ready=1,sol_pp_ui_schema=display_schema(PRIMARY_GROUP),
++                                              sol_pp_total_balance=funds/baseline-1 if baseline else 0,
++                                              sol_pp_total_funds=funds,sol_pp_total_basket=baseline,
+                                               sol_location_liquid_funds=999, sol_location_base_total_spending=.001,
+                                               sol_location_final_demand_scale=final_scale)
+                     self.assertEqual(runtime.value("sol_map_purchasing_power_value", location), expected)
++
++    def test_old_pp_cache_without_ui_schema_is_pending_on_map(self):
++        runtime=MapRuntime()
++        location=Scope('location',owner=country(10),variables={'sol_pp_ready':1,'sol_pp_total_basket':100,'sol_pp_total_funds':150})
++        path=ROOT/'src/stable/in_game/gfx/map/map_modes/SOL_map_modes.txt'
++        mode=next(n for n in parse(path.read_text(encoding='utf-8-sig')) if n.key=='sol_purchasing_power')
++        fields={n.key:n.value for n in mode.value}
++        branch=next(n for n in fields['map_color'] if n.key=='if')
++        limit=next(n.value for n in branch.value if n.key=='limit')
++        self.assertFalse(runtime.condition(limit,location))
++        selected=None
++        for node in fields['tooltip_key']:
++            condition=next((n.value for n in node.value if n.key=='limit'),[])
++            if runtime.condition(condition,location):
++                selected=next(n.value for n in node.value if n.key=='value');break
++        self.assertEqual(selected,'SOL_MAP_PENDING')
+ 
+     def test_rank_colors_follow_overall_rank_including_single_country(self):
+         countries = [country(sol) for sol in (10, 30, 20)]
+--- before/scripts/test_sol_purchasing_power.py
++++ after/scripts/test_sol_purchasing_power.py
+@@ -83,14 +83,81 @@
+     def test_missing_zero_and_tiny_positive_baskets(self):
+         rt,c,l,m=self.fixture()
+         self.assertEqual(rt.value('sol_pp_ready_display',l),0)
++        rt.run('sol_solve_country_pop_demand',c)
+         for b,f in ((0,0),(.000001,.000002)):
+             l.variables.update(sol_pp_ready=1,sol_pp_total_basket=b,sol_pp_total_funds=f)
++            l.variables.pop('sol_pp_ui_schema',None)
++            self.assertEqual(rt.value('sol_pp_total_y_display',l),0)
++            self.assertEqual(rt.value('sol_pp_ready_display',l),0)
++            rt.run('sol_pp_finalize_display',l)
+             self.assertEqual(rt.value('sol_pp_total_y_display',l),2 if b else 0)
+         scope='Location.MakeScope'
+         expressions=[f_coef(scope,'sol_pp_total_funds_display','sol_pp_total_basket_display'),
+                      *f_capacity_components(scope,'sol_pp_total_funds_display','sol_pp_total_basket_display')]
+-        self.assertTrue(all("ScriptValue('sol_pp_total_y_display')" in e for e in expressions))
++        self.assertTrue(all('Divide_' not in e and 'Subtract_' not in e for e in expressions))
++        self.assertIn('sol_pp_total_balance_display',expressions[0])
++        self.assertIn('sol_pp_total_cursor_left_display',expressions[-1])
+         self.assertTrue(all('0.0001' not in e for e in expressions))
++
++    def test_display_cache_boundaries_and_no_live_recalculation(self):
++        import math
++        rt,c,l,m=self.fixture();rt.run('sol_solve_country_pop_demand',c)
++        for y in (-.25,0,.00001,.33333,.99999,1,1.00001,2,2.99999,3,10):
++            l.variables.update(sol_pp_total_basket=1,sol_pp_total_funds=y)
++            rt.run('sol_pp_finalize_display',l)
++            expected_negative=1-min(1,max(0,y))
++            expected_positive=min(2,max(0,y-1))/2
++            position=.5+expected_positive/2 if y>1 else min(1,max(0,y))/2
++            self.assertAlmostEqual(rt.value('sol_pp_total_y_display',l),y)
++            self.assertAlmostEqual(rt.value('sol_pp_total_balance_display',l),y-1)
++            self.assertAlmostEqual(rt.value('sol_pp_total_negative_display',l),expected_negative)
++            self.assertAlmostEqual(rt.value('sol_pp_total_positive_display',l),expected_positive)
++            self.assertEqual(rt.value('sol_pp_total_cursor_left_display',l),math.floor(min(1,max(0,position))*10000))
++            self.assertEqual(l.variables['sol_pp_total_cursor_right']+l.variables['sol_pp_total_cursor_left'],10000)
++        cached=rt.value('sol_pp_total_y_display',l)
++        l.variables['sol_pp_total_funds']=999
++        self.assertEqual(rt.value('sol_pp_total_y_display',l),cached)
++        l.variables['sol_pp_ui_schema']+=1
++        self.assertEqual(rt.value('sol_pp_ready_display',l),0)
++        self.assertEqual(rt.value('sol_pp_total_y_display',l),0)
++        rt.run('sol_pp_finalize_display',l)
++        rt.run('sol_pp_clear',l)
++        self.assertFalse(any(name.startswith('sol_pp_') for name in l.variables))
++
++    def test_cursor_fixed_point_operation_order(self):
++        from decimal import Decimal, ROUND_DOWN, ROUND_FLOOR
++        rt,c,l,m=self.fixture();rt.run('sol_solve_country_pop_demand',c)
++        original=rt.value
++        trunc=lambda x:x.quantize(Decimal('.00001'),rounding=ROUND_DOWN)
++        def fixed(node,scope,initial=0):
++            if not isinstance(node,list):return original(node,scope,initial)
++            value=Decimal(str(initial))
++            for op in node:
++                if op.key=='if':
++                    if rt.condition(next(n.value for n in op.value if n.key=='limit'),scope):
++                        value=Decimal(str(fixed([n for n in op.value if n.key!='limit'],scope,value)))
++                    continue
++                if op.key=='floor':value=value.to_integral_value(rounding=ROUND_FLOOR);continue
++                rhs=Decimal(str(fixed(op.value,scope)))
++                if op.key=='value':value=rhs
++                elif op.key=='add':value+=rhs
++                elif op.key=='subtract':value-=rhs
++                elif op.key=='multiply':value*=rhs
++                elif op.key=='divide':value/=rhs
++                elif op.key=='min':value=max(value,rhs)
++                elif op.key=='max':value=min(value,rhs)
++                else:raise AssertionError(op.key)
++                value=trunc(value)
++            return float(value)
++        rt.value=fixed
++        for raw in ('0.00001','.33333','.99999','1.00001','1.33333','2.99999','3.00001'):
++            y=Decimal(raw);l.variables.update(sol_pp_total_funds=float(y),sol_pp_total_basket=1)
++            rt.run('sol_pp_finalize_display',l)
++            positive=trunc(min(Decimal(2),max(Decimal(0),trunc(y-1)))/2)
++            position=trunc(trunc(positive/2)+Decimal('.5')) if y>1 else trunc(min(Decimal(1),max(Decimal(0),y))/2)
++            weight=int(trunc(position*10000))
++            self.assertEqual(l.variables['sol_pp_total_cursor_left'],weight,raw)
++            self.assertEqual(l.variables['sol_pp_total_cursor_right'],10000-weight,raw)
+ 
+ 
+ if __name__=='__main__':unittest.main()
+--- before/scripts/test_sol_substitution.py
++++ after/scripts/test_sol_substitution.py
+@@ -95,6 +95,9 @@
+                     previous=getattr(self,'previous_scope',None);self.previous_scope=scope
+                     try:value=self.value(op.value,self.value(op.key,scope),value)
+                     finally:self.previous_scope=previous
++                    continue
++                if op.key == 'floor':
++                    value = math.floor(value)
+                     continue
+                 rhs = self.value(op.value, scope)
+                 if op.key == 'value': value = rhs
+@@ -289,6 +292,8 @@
+                 self.maps={k:v for k,v in self.maps.items() if k[0]!=val}
+             elif key in ('remove_from_global_variable_map', 'add_to_global_variable_map'):
+                 fields = {n.key: n.value for n in val}
++                if key.startswith('add') and isinstance(fields.get('value'),list):
++                    raise AssertionError('Variable-map value must be scalar, not inline math')
+                 index = (fields['name'], id(self.value(fields['key'], scope)))
+                 if key.startswith('remove'): self.maps.pop(index, None)
+                 else: self.maps[index] = self.value(fields['value'], scope)
+@@ -298,7 +303,10 @@
+                 self.scoped_maps[(id(scope),val)]={}
+             elif key in ('add_to_variable_map','remove_from_variable_map'):
+                 self.require_storage(scope,key)
+-                fields={n.key:n.value for n in val}; bucket=self.scoped_maps.setdefault((id(scope),fields['name']),{})
++                fields={n.key:n.value for n in val}
++                if key.startswith('add') and isinstance(fields.get('value'),list):
++                    raise AssertionError('Variable-map value must be scalar, not inline math')
++                bucket=self.scoped_maps.setdefault((id(scope),fields['name']),{})
+                 item=self.value(fields['key'],scope)
+                 if key=='remove_from_variable_map': bucket.pop(item,None)
+                 else: bucket[item]=self.value(fields['value'],scope)
+--- before/ai_gui_assessment/prototypes/living_standard_4sections/build.py
++++ after/ai_gui_assessment/prototypes/living_standard_4sections/build.py
+@@ -557,6 +557,13 @@
+         values[f'sol_pp_{pool}_funds_display']=funds*funds_scale if ready else 0
+         values[f'sol_pp_{pool}_basket_display']=basket if ready else 0
+         values[f'sol_pp_{pool}_y_display']=funds*funds_scale/basket if ready and basket else 0
++        y=values[f'sol_pp_{pool}_y_display']
++        positive=min(2,max(0,y-1))/2 if basket else 0
++        position=.5+positive/2 if y>1 else min(1,max(0,y))/2
++        weight=int(position*10000) if ready and basket else 5000
++        for field,value in {'balance':y-1 if basket else 0,'negative':1-min(1,max(0,y)) if basket else 0,
++                            'positive':positive,'cursor_left':weight,'cursor_right':10000-weight}.items():
++            values[f'sol_pp_{pool}_{field}_display']=value
+     return values
+ 
+ 
+--- before/docs/knowledge/risk_cards/sol_engel_frontend.md
++++ after/docs/knowledge/risk_cards/sol_engel_frontend.md
+@@ -2,6 +2,14 @@
+ 
+ Evidence: user decisions in the 2026-11-13 frontend implementation chat and the authorized 2026-11-16 budget-target update.
+ 
++
++## Cached presentation and hidden-tooltip constraint (2026-11-17)
++
++**User report / implementation requirement:** the user reports frame stutter while time advances, including without opening tooltips; pausing removes it on the political map. The user explicitly requires treating unopened/hidden tooltip bindings as potentially evaluated. Do not dismiss this path because an offline renderer expands tooltips lazily, or because a tooltip is closed. The current native per-widget evaluation frequency and the cause of this session's stutter have not been measured. Official `_script_values.info:13–14` independently states formulas are recomputed each time evaluated.
++
++Presentation arithmetic now belongs to the existing economic refresh. PP caches y, balance, negative/positive fills and both integral cursor stretch weights for each of six pools at each location and once after country accumulation. Engel caches three category shares per pool. The existing positive-goods ordered-key callback writes country typed share/bar maps after sums and maxima are final; no extra population, market or country-solver traversal is added. GUI rows retain the cached positive goods order and read the three amount/share/bar maps; three verified static-texture bars remain, with no live normalization. `sol_pp_ui_schema`, `sol_engel_ui_schema` and `sol_engel_goods_ui_schema` are versioned target identities. Missing/old/wrong-target caches show unavailable until the normal refresh; no live formula fallback is permitted. PP remains independent of substitution, and all clear/reset paths invalidate matching presentation state. Empty-map cleanup checks guarded sizes across amounts/shares/bars.
++
++This deliberately trades storage for less work at unknown GUI refresh frequency: 54 numeric fields plus two schema values per eligible location; 54 numeric fields plus three schema values per country; and two numeric typed-map entries per positive country goods row. Existing economic targets, pool funds, budget amounts, sorted order and refresh cadence are unchanged. Native performance improvement, fixed-point engine behavior, hover and multiplayer acceptance still require deployment measurements; fewer expressions is not a CPU-time measurement.
+ 
+ ## Native visibility report and redeployment outcome (2026-11-16)
+ 
+@@ -47,7 +55,7 @@
+ 
+ `sol_engel_target_goods_ready_display` requires the target budget schema plus `sol_engel_goods_order_v3_ready` matching the compiled target/goods/tier identity, not just a v3 boolean. Old v2 caches and another target's typed-goods list remain pending. The GUI first selects a literal list name with `Select_CString`: ready uses the actual list, unavailable uses reserved `sol_engel_empty_goods_order`. Only then does it call `GetList`. Never fetch two lists before selecting, or rely on visibility to stop an invalid old goods scope from materializing. Budget-v2 readiness stays independent.
+ 
+-Rows bind `Scope.GetGoods`, read the country literal-estate amount map with `Goods.MakeScope` as key, and use native `Goods.GetIcon` and `Goods.GetNameWithNoTooltip`. The existing `good_bar_texture` palette is compiled by `good_tier_ids` into a schema-initialized global `sol_engel_goods_tier` map; three typed comparisons select the existing green/steel/gold textures. Shares remain amount/allocated_sum and bar values amount/max_good. UI lookups and divisions are on demand; their cost is separate from economic refresh sorting. Equal-valued order has no additional guarantee.
++Rows bind `Scope.GetGoods`, read the country literal-estate amount map with `Goods.MakeScope` as key, and use native `Goods.GetIcon` and `Goods.GetNameWithNoTooltip`. The existing `good_bar_texture` palette is compiled by `good_tier_ids` into a schema-initialized global `sol_engel_goods_tier` map; legacy numeric tier IDs map to the current green/blue/purple Engel palette through three static-texture comparisons. Historically shares and bars divided amounts in the GUI. The 2026-11-17 cache revision stores amount/allocated_sum and amount/max_good in typed maps at refresh; no UI division remains; their cost is separate from economic refresh sorting. Equal-valued order has no additional guarantee.
+ 
+ Source chain: vanilla `common/expedition_types/treasure_fleet.txt:168-171` writes persistent `visited_countries` with `add_to_variable_list`, and `gui/panels/organization/middle_kingdom.gui:350-353` reads the same leader-owned list via `MakeScope.GetList`/`Scope.GetCountry`. DMSD `gui/shared/aaa_dmsd_expense_tooltip.gui:327-345` demonstrates goods datamodel promotion and amount-map lookup. Official `data_types_script.txt` declares `GetVariableFromGlobalVariableMap` (:34), `Scope.GetGoods` (:1896), `Scope.GetVariableFromVariableMap` (:2352) and `Scope.GetList` (:3274). Native localization `main_menu/localization/simp_chinese/interfaces_l_simp_chinese.yml:4914` uses `Goods.GetIcon` inline; `data_types_common.txt:1123` and native `character_lateralview.gui:1419` establish `Select_CString`.
+ 
+--- before/docs/knowledge/PROJECT_OVERVIEW.md
++++ after/docs/knowledge/PROJECT_OVERVIEW.md
+@@ -1,7 +1,7 @@
+ # EU5 Mod - Project Overview
+ 
+ > This document is maintained by AI. Update it whenever mod features or directory structure change.
+-> Last updated: 2026-11-16
++> Last updated: 2026-11-17
+ 
+ Current Engel tooltip/session entry: [SOL_Engel_Tooltip_Handoff_20261116.md](SOL_Engel_Tooltip_Handoff_20261116.md).
+ 
+@@ -31,7 +31,7 @@
+ 
+ ## Core Features
+ 
+-**Engel consumption structure** — Seven baskets share five income pools and evaluate three continuous 16-segment curves from nominal funds / a fixed emitted-quantity reference-price basket; values beyond 10 extrapolate the last segment. The existing economic allocation, country goods modifiers and country solver remain authoritative. Location and country Engel tooltips show the three current Engel budget amounts, normalized to each valid pool's funds with a nonnegative residual so categories sum to the budget; shared commoner funds are counted once. Only country tooltips additionally show exact allocated commodity budget targets by estate and total: estate caches observe the already computed cohort target scalar and total goods copy the existing country T before temporary cleanup. Country goods rows show percentage followed by the existing target amount; `gen_sol_ls_gui.py` also emits dedicated Engel tier fill textures matching the category palette; the pie subtitle, second allocated subtotal row and explanatory note are intentionally removed. Positive country goods are ordered by allocated amount descending at the economic refresh and exposed as typed goods lists/maps to read-only GUI rows; equal amounts have no promised secondary order. Target-specific v3 schema identities hide stale lists after a target switch, and one shared target/version-keyed goods-tier map preserves row colors. Their allocated sum, normalized bars and shares are distinct from the three-category budget sum; unmet groups can leave allocated goods below the budget. The former post-solver/current-price location×profile×good display recomputation and unused market tier precomputation are removed. Local commodity caches are retired once behind a legacy-sentinel/schema guard. Independent v2 budget and target-ready markers hide old-save or partial caches until the existing monthly-human/yearly-AI economic refresh; monthly modifier-only application never refreshes these statistics. Stable, standalone, PP, M&T and JTG generate the same contract. No GUI economic writes are used; native fixed-point, hover and multiplayer acceptance remain separate from offline verification.
++**Engel consumption structure** — Seven baskets share five income pools and evaluate three continuous 16-segment curves from nominal funds / a fixed emitted-quantity reference-price basket; values beyond 10 extrapolate the last segment. The existing economic allocation, country goods modifiers and country solver remain authoritative. Location and country Engel tooltips show the three current Engel budget amounts, normalized to each valid pool's funds with a nonnegative residual so categories sum to the budget; shared commoner funds are counted once. Only country tooltips additionally show exact allocated commodity budget targets by estate and total: estate caches observe the already computed cohort target scalar and total goods copy the existing country T before temporary cleanup. Country goods rows show percentage followed by the existing target amount; `gen_sol_ls_gui.py` also emits dedicated Engel tier fill textures matching the category palette; the pie subtitle, second allocated subtotal row and explanatory note are intentionally removed. Positive country goods are ordered by allocated amount descending at the economic refresh and exposed as typed goods lists/maps to read-only GUI rows; equal amounts have no promised secondary order. Target-specific v3 schema identities hide stale lists after a target switch, and one shared target/version-keyed goods-tier map preserves row colors. Their allocated sum, normalized bars and shares are distinct from the three-category budget sum; unmet groups can leave allocated goods below the budget. The former post-solver/current-price location×profile×good display recomputation and unused market tier precomputation are removed. Local commodity caches are retired once behind a legacy-sentinel/schema guard. Independent v2 budget and target-ready markers hide old-save or partial caches until the existing monthly-human/yearly-AI economic refresh; monthly modifier-only application never refreshes these statistics. Stable, standalone, PP, M&T and JTG generate the same contract. Display ratios, category shares, purchasing-power fills/cursor weights and positive country-goods share/bar maps are precomputed at the existing economic refresh behind target/version schema guards; GUI getters read caches without a live arithmetic fallback. No extra population/market/solver traversal is added. No GUI economic writes are used; native fixed-point, hover and multiplayer acceptance remain separate from offline verification.
+ 
+ **SOL situation visibility** - The situation is hidden from every country in both stable and standalone (`visible = { always = no }`). Its definition, panel assets, start/end conditions and monthly calculations remain intact; market caches, country display refreshes and annual rankings continue through the original situation lifecycle.
+ 
+--- before/docs/knowledge/context_routes.yaml
++++ after/docs/knowledge/context_routes.yaml
+@@ -28,6 +28,8 @@
+   - scripts/test_sol_engel_runtime.py
+   - scripts/sol_engel_ui.py
+   - scripts/test_sol_engel_ui.py
++  - scripts/gen_sol_ls_gui.py
++  - scripts/test_sol_purchasing_power.py
+   - docs/design/engel_ui/
+   card: sol_engel_frontend.md
+   summary: Engel runtime, shared pools, final demand UI and amount-weighted totals
+@@ -217,6 +219,11 @@
+   - 恩格尔曲线前端
+   - 恩格尔前端
+   - Engel UI
++  - 恩格尔UI
++  - 恩格尔画面卡顿
++  - tooltip未打开
++  - hidden tooltip
++  - 购买力显示缓存
+   - Engel frontend
+   - Malformed item desc
+   - tooltipwidget
+--- before/docs/knowledge/BRIEF.md
++++ after/docs/knowledge/BRIEF.md
+@@ -2,7 +2,7 @@
+ 
+ > **Auto-generated** — do not edit this file directly.  
+ > Edit `docs/knowledge/anti_patterns.yaml`, `valid_enums.yaml`, or `PROJECT_OVERVIEW.md`, then run `$env:PYTHONUTF8='1'; & $env:EU5_PYTHON scripts/gen_brief.py`.  
+-> Last updated: 2026-11-16
++> Last updated: 2026-11-17
+ 
+ ## Project Identity
+ 
+@@ -30,7 +30,7 @@
+ 
+ ## Core Features
+ 
+-**Engel consumption structure** — Seven baskets share five income pools and evaluate three continuous 16-segment curves from nominal funds / a fixed emitted-quantity reference-price basket; values beyond 10 extrapolate the last segment. The existing economic allocation, country goods modifiers and country solver remain authoritative. Location and country Engel tooltips show the three current Engel budget amounts, normalized to each valid pool's funds with a nonnegative residual so categories sum to the budget; shared commoner funds are counted once. Only country tooltips additionally show exact allocated commodity budget targets by estate and total: estate caches observe the already computed cohort target scalar and total goods copy the existing country T before temporary cleanup. Country goods rows show percentage followed by the existing target amount; `gen_sol_ls_gui.py` also emits dedicated Engel tier fill textures matching the category palette; the pie subtitle, second allocated subtotal row and explanatory note are intentionally removed. Positive country goods are ordered by allocated amount descending at the economic refresh and exposed as typed goods lists/maps to read-only GUI rows; equal amounts have no promised secondary order. Target-specific v3 schema identities hide stale lists after a target switch, and one shared target/version-keyed goods-tier map preserves row colors. Their allocated sum, normalized bars and shares are distinct from the three-category budget sum; unmet groups can leave allocated goods below the budget. The former post-solver/current-price location×profile×good display recomputation and unused market tier precomputation are removed. Local commodity caches are retired once behind a legacy-sentinel/schema guard. Independent v2 budget and target-ready markers hide old-save or partial caches until the existing monthly-human/yearly-AI economic refresh; monthly modifier-only application never refreshes these statistics. Stable, standalone, PP, M&T and JTG generate the same contract. No GUI economic writes are used; native fixed-point, hover and multiplayer acceptance remain separate from offline verification.
++**Engel consumption structure** — Seven baskets share five income pools and evaluate three continuous 16-segment curves from nominal funds / a fixed emitted-quantity reference-price basket; values beyond 10 extrapolate the last segment. The existing economic allocation, country goods modifiers and country solver remain authoritative. Location and country Engel tooltips show the three current Engel budget amounts, normalized to each valid pool's funds with a nonnegative residual so categories sum to the budget; shared commoner funds are counted once. Only country tooltips additionally show exact allocated commodity budget targets by estate and total: estate caches observe the already computed cohort target scalar and total goods copy the existing country T before temporary cleanup. Country goods rows show percentage followed by the existing target amount; `gen_sol_ls_gui.py` also emits dedicated Engel tier fill textures matching the category palette; the pie subtitle, second allocated subtotal row and explanatory note are intentionally removed. Positive country goods are ordered by allocated amount descending at the economic refresh and exposed as typed goods lists/maps to read-only GUI rows; equal amounts have no promised secondary order. Target-specific v3 schema identities hide stale lists after a target switch, and one shared target/version-keyed goods-tier map preserves row colors. Their allocated sum, normalized bars and shares are distinct from the three-category budget sum; unmet groups can leave allocated goods below the budget. The former post-solver/current-price location×profile×good display recomputation and unused market tier precomputation are removed. Local commodity caches are retired once behind a legacy-sentinel/schema guard. Independent v2 budget and target-ready markers hide old-save or partial caches until the existing monthly-human/yearly-AI economic refresh; monthly modifier-only application never refreshes these statistics. Stable, standalone, PP, M&T and JTG generate the same contract. Display ratios, category shares, purchasing-power fills/cursor weights and positive country-goods share/bar maps are precomputed at the existing economic refresh behind target/version schema guards; GUI getters read caches without a live arithmetic fallback. No extra population/market/solver traversal is added. No GUI economic writes are used; native fixed-point, hover and multiplayer acceptance remain separate from offline verification.
+ 
+ **SOL situation visibility** - The situation is hidden from every country in both stable and standalone (`visible = { always = no }`). Its definition, panel assets, start/end conditions and monthly calculations remain intact; market caches, country display refreshes and annual rankings continue through the original situation lifecycle.
+ 
+@@ -776,7 +776,7 @@
+ | --- | --- | --- | --- |
+ | GUI Icons (`@xxx!`) | 381 | `data/index/icons.txt` | Use `@name!` in raw_text/text fields and YAML values |
+ | Scripted Triggers | 569 | `data/index/scripted_triggers.txt` | Verify name before using in `trigger = { ... }` |
+-| Scripted Effects | 3335 | `data/index/scripted_effects.txt` | Verify name before using in `effect = { ... }` |
++| Scripted Effects | 3337 | `data/index/scripted_effects.txt` | Verify name before using in `effect = { ... }` |
+ | Static Modifiers | 2659 | `data/index/static_modifiers.txt` | Modifier name whitelist; validate.py checks these |
+ | English Loc Keys | 1140 | `data/index/loc_keys_en.txt` | All defined EN keys; cross-check before adding duplicates |
+ 

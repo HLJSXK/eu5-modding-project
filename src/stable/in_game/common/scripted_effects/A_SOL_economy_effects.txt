@@ -5092,14 +5092,12 @@ sol_refresh_market_pop_demand_maps = {
 		remove_local_variable = sol_market_price_suppressed_wine
 	}
 	set_global_variable = { name = sol_market_pop_demand_maps_initialized value = 1 }
-	set_global_variable = { name = sol_market_substitution_initialized value = 1 }
+	set_global_variable = { name = sol_market_substitution_initialized value = 2 }
 	sol_oos_trace_global = { stage = market_refresh_end }
 }
 
-sol_compute_location_pop_demand = {
-	# root = location. Raw display coefficient = liquid funds / market-filtered base spending.
+sol_prepare_location_funds = {
 	sol_compute_location_trade_income = yes
-	sol_compute_substitute_unit_spending = yes
 	set_variable = { name = sol_location_nobles_income value = { add = local_sol_nobles_income_display } }
 	set_variable = { name = sol_location_clergy_income value = { add = local_sol_clergy_income_display } }
 	set_variable = { name = sol_location_burghers_income value = { add = local_sol_burghers_income_display } }
@@ -5122,6 +5120,25 @@ sol_compute_location_pop_demand = {
 		}
 	}
 
+	set_variable = { name = sol_location_savings_pressure_adjustment value = 0 }
+	if = {
+		limit = { exists = owner }
+		if = { limit = { owner = { has_variable = gls_savings_pressure_adjustment } } set_variable = { name = sol_location_savings_pressure_adjustment value = owner.var:gls_savings_pressure_adjustment } }
+	}
+	set_variable = { name = sol_location_liquid_funds_multiplier value = { value = 1 add = var:sol_location_savings_pressure_adjustment min = 0 } }
+	set_variable = { name = sol_location_liquid_funds value = { value = var:sol_location_total_income multiply = var:sol_location_liquid_funds_multiplier } }
+	set_variable = { name = sol_location_nobles_liquid_funds value = { value = var:sol_location_nobles_net_income multiply = var:sol_location_liquid_funds_multiplier } }
+	set_variable = { name = sol_location_clergy_liquid_funds value = { value = var:sol_location_clergy_net_income multiply = var:sol_location_liquid_funds_multiplier } }
+	set_variable = { name = sol_location_burghers_liquid_funds value = { value = var:sol_location_burghers_net_income multiply = var:sol_location_liquid_funds_multiplier } }
+	set_variable = { name = sol_location_commoners_liquid_funds value = { value = var:sol_location_commoners_net_income multiply = var:sol_location_liquid_funds_multiplier } }
+	set_variable = { name = sol_location_tribesmen_liquid_funds value = { value = var:sol_location_tribesmen_net_income multiply = var:sol_location_liquid_funds_multiplier } }
+	sol_pp_prepare_location = yes
+}
+
+sol_compute_location_pop_demand = {
+	# root = location. Raw display coefficient = liquid funds / market-filtered base spending.
+	sol_compute_substitute_unit_spending = yes
+	if = { limit = { NOT = { has_variable = sol_engel_funds_prepared } } sol_prepare_location_funds = yes }
 	set_variable = { name = sol_location_nobles_base_spending value = { value = var:sol_unit_spending_nobles multiply = num_pop_type:nobles } }
 	set_variable = { name = sol_location_clergy_base_spending value = { value = var:sol_unit_spending_clergy multiply = num_pop_type:clergy } }
 	set_variable = { name = sol_location_burghers_base_spending value = { value = var:sol_unit_spending_burghers multiply = num_pop_type:burghers } }
@@ -5145,18 +5162,6 @@ sol_compute_location_pop_demand = {
 	change_variable = { name = sol_location_base_total_spending add = var:sol_location_soldiers_base_spending }
 	change_variable = { name = sol_location_base_total_spending add = var:sol_location_tribesmen_base_spending }
 
-	set_variable = { name = sol_location_savings_pressure_adjustment value = 0 }
-	if = {
-		limit = { exists = owner }
-		if = { limit = { owner = { has_variable = gls_savings_pressure_adjustment } } set_variable = { name = sol_location_savings_pressure_adjustment value = owner.var:gls_savings_pressure_adjustment } }
-	}
-	set_variable = { name = sol_location_liquid_funds_multiplier value = { value = 1 add = var:sol_location_savings_pressure_adjustment min = 0 } }
-	set_variable = { name = sol_location_liquid_funds value = { value = var:sol_location_total_income multiply = var:sol_location_liquid_funds_multiplier } }
-	set_variable = { name = sol_location_nobles_liquid_funds value = { value = var:sol_location_nobles_net_income multiply = var:sol_location_liquid_funds_multiplier } }
-	set_variable = { name = sol_location_clergy_liquid_funds value = { value = var:sol_location_clergy_net_income multiply = var:sol_location_liquid_funds_multiplier } }
-	set_variable = { name = sol_location_burghers_liquid_funds value = { value = var:sol_location_burghers_net_income multiply = var:sol_location_liquid_funds_multiplier } }
-	set_variable = { name = sol_location_commoners_liquid_funds value = { value = var:sol_location_commoners_net_income multiply = var:sol_location_liquid_funds_multiplier } }
-	set_variable = { name = sol_location_tribesmen_liquid_funds value = { value = var:sol_location_tribesmen_net_income multiply = var:sol_location_liquid_funds_multiplier } }
 	set_variable = { name = sol_location_raw_demand_scale value = 1 }
 	if = {
 		limit = { var:sol_location_base_total_spending > 0 }
@@ -5414,6 +5419,7 @@ sol_solve_country_pop_demand_raw_only = {
 			sol_compute_location_pop_demand = yes
 			save_scope_as = sol_demand_cached_location
 			sol_ls_accumulate_country_living_standard = yes
+			sol_pp_accumulate_country = yes
 			owner = {
 				change_variable = { name = sol_country_demand_target_nobles add = scope:sol_demand_cached_location.var:sol_location_nobles_liquid_funds }
 				change_variable = { name = sol_country_demand_target_clergy add = scope:sol_demand_cached_location.var:sol_location_clergy_liquid_funds }
@@ -5449,8 +5455,9 @@ sol_solve_country_pop_demand = {
 	sol_oos_trace_country = { stage = solve_begin }
 	sol_ls_reset_country_living_standard = yes
 	sol_prepare_country_trade_income = yes
-	sol_refresh_country_substitution = yes
+	sol_pp_reset_country = yes
 	gls_compute_savings_pressure = yes
+	sol_refresh_country_substitution = yes
 	# Size prefilter, checked before anything else because num_locations is
 	# known up front while the non-empty class count only exists after the
 	# confidence-ordered classification pass has already been paid for.
@@ -5488,6 +5495,8 @@ sol_solve_country_pop_demand = {
 		sol_solve_country_pop_demand_solver = yes
 	}
 	else = { sol_solve_country_pop_demand_raw_only = yes }
+	sol_pp_finalize_display = yes
+	sol_engel_finalize_country = yes
 	sol_ls_finalize_country_living_standard = yes
 	sol_ls_finalize_country_living_standard_yoy = yes
 	sol_oos_trace_country = { stage = solve_end }
@@ -5604,6 +5613,7 @@ sol_solve_country_pop_demand_solver = {
 			sol_compute_location_pop_demand = yes
 			save_scope_as = sol_demand_cached_location
 			sol_ls_accumulate_country_living_standard = yes
+			sol_pp_accumulate_country = yes
 			owner = {
 				change_variable = { name = sol_country_demand_target_nobles add = scope:sol_demand_cached_location.var:sol_location_nobles_liquid_funds }
 				change_variable = { name = sol_country_demand_target_clergy add = scope:sol_demand_cached_location.var:sol_location_clergy_liquid_funds }

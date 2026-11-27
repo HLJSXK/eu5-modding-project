@@ -8,6 +8,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 from gen_market_unit_consumption import _load_good_rows
 from sol_substitution import CORE, HUD_GOODS_LIMIT, HUD_ICON_PREFIX, render_country_runtime, render_location_spending, render_modifiers, render_values
+from sol_goods_ui import component_localization
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -38,6 +39,7 @@ def main():
             content += f' AUTO_MODIFIER_DESC_sol_substitute_{good}: "{description.format(good=good)}"\n'
             content += f' {HUD_ICON_PREFIX}{good}: "@{good}!"\n'
         files[f"main_menu/localization/{language}/SOL_substitution_modifiers_l_{language}.yml"] = content
+        files[f"main_menu/localization/{language}/SOL_substitution_components_l_{language}.yml"] = component_localization(language,CORE)
     failed = False
     for target in targets:
         for relative, content in files.items():

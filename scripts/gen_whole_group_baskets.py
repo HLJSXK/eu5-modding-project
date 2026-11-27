@@ -99,7 +99,7 @@ def validate_target(target_rows) -> None:
 
 
 def validate_net_targets(target_rows, vanilla_net) -> None:
-    """A five-decimal INJECT delta must reproduce the stored net target."""
+    """Require an emittable net demand with at most two significant digits."""
     from gen_pop_goods import _derive_inject_add
     for row in target_rows:
         delta = _derive_inject_add(row, vanilla_net)
@@ -107,6 +107,10 @@ def validate_net_targets(target_rows, vanilla_net) -> None:
             actual = vanilla_net.get(row.good, {}).get(pop, 0) + delta.get(pop, 0)
             if abs(actual - row.demand[pop]) > 1e-12:
                 raise ValueError(f"{row.good}/{pop}: net target {row.demand[pop]} cannot be emitted ({actual})")
+            # Discard binary float noise while retaining native half-step nets.
+            net = Decimal(str(actual)).quantize(Decimal("0.000000000001")).normalize()
+            if net and len(net.as_tuple().digits) > 2:
+                raise ValueError(f"{row.good}/{pop}: emitted net {net} exceeds two significant digits")
 
 
 def round_component(ideal, prices, budget, vanilla):

@@ -1,6 +1,6 @@
 # EU5 SOL 替代组需求曲线设计 Prompt
 
-> 历史草案：本文的十组划分不代表 v1.1 最终二十组实现，也不是当前国家级接口的实施规格。恢复工作请先读 [v1.1 与国家级方案审计](SOL_Substitute_Groups_Global_Modifier_Audit.md) 和 [修订规格](SOL_Substitute_Groups_Global_Modifier_Implementation.md)。
+> 历史草案：本文的十组划分不代表 v1.1 最终二十组实现，也不是当前国家级接口的实施规格。恢复工作请先读 [v1.1 与国家级方案审计](SOL_Substitution_Base_Price_Budget_20261111.md) 和 [修订规格](SOL_Substitution_Base_Price_Budget_20261111.md)。
 
 ## 目标
 

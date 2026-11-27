@@ -1,5 +1,6 @@
 # SOL Economy UI Redesign — Session Handoff (2026-10-13)
 
+> **历史归档。** 当前运行状态与待办见[最新交接](SOL_Religion_Culture_Replan_Handoff_20261119.md)。下文记录当时的试验和判断。
 Branch: `substitution`. Current integration update (2026-10-13):
 
 - The F-route dashboard is committed as `09ab11b1`; the existing substitution implementation and initial GUI integration are committed as `dfd3055f`. The GUI alignment described below is the follow-up implementation.
@@ -11,7 +12,7 @@ Branch: `substitution`. Current integration update (2026-10-13):
 
 The sections below preserve the **initial redesign handoff**, including its old
 dimensions, uncommitted status and open questions. Those are historical, superseded
-by the update above and [the current implementation record](../technical/SOL_Substitution_Implementation_20261013.md).
+by the update above and [the current implementation record](../technical/SOL_Substitution_Base_Price_Budget_20261111.md).
 This integration has not been launched in game; hover, demand updates, fixed-point
 behavior and larger UI scales still need engine acceptance.
 

@@ -27,6 +27,7 @@ from gen_market_unit_consumption import (  # noqa: E402
     _format_float,
     _generate_refresh_block,
     _generate_values,
+    _load_compatibility_good_rows,
     _load_good_rows,
 )
 from tools.sol_demand_simulator.parser import (  # noqa: E402
@@ -103,6 +104,9 @@ JTG_BASKET_MULTIPLIERS = {
     "tribesmen": Decimal("1"),
 }
 DEMAND_STEP = Decimal("0.00001")
+JTG_UI_CALIBRATION = json.loads(
+    (REPO_ROOT / "data" / "jtg_substitution.json").read_text(encoding="utf-8")
+)["purchasing_power_calibration"]
 
 
 def _calibrated_quantity(quantity: float, pop_type: str, *, lattice_origin: float | None = None) -> float:
@@ -113,7 +117,12 @@ def _calibrated_quantity(quantity: float, pop_type: str, *, lattice_origin: floa
     if pop_type == "tribesmen":
         return float(original)
     ideal = original * JTG_BASKET_MULTIPLIERS[pop_type]
-    offset = (original if lattice_origin is None else Decimal(str(lattice_origin))) % DEMAND_STEP
+    origin = original if lattice_origin is None else Decimal(str(lattice_origin))
+    return float(_nearest_two_digit_quantity(ideal, origin))
+
+
+def _nearest_two_digit_quantity(ideal: Decimal, origin: Decimal) -> Decimal:
+    offset = origin % DEMAND_STEP
     # Enumerating the small decimal lattice also handles half-step masonry
     # nets without silently rounding away their native 0.000005 remainder.
     candidates = [Decimal(n).scaleb(exponent)
@@ -122,13 +131,28 @@ def _calibrated_quantity(quantity: float, pop_type: str, *, lattice_origin: floa
                   if Decimal(n).scaleb(exponent) >= DEMAND_STEP
                   and (Decimal(n).scaleb(exponent) - offset) % DEMAND_STEP == 0]
     if not candidates:
-        raise ValueError(f"No two-significant-digit target on lattice: {original}")
-    return float(min(candidates, key=lambda value: (abs(value - ideal), -value)))
+        raise ValueError(f"No two-significant-digit target on lattice: {ideal}")
+    return min(candidates, key=lambda value: (abs(value - ideal), -value))
+
+
+def _ui_calibrated_quantity(good, pop, quantity, *, lattice_origin=None):
+    prior = _calibrated_quantity(quantity, pop, lattice_origin=lattice_origin)
+    if not prior or pop == "tribesmen":
+        return prior
+    origin = Decimal(str(quantity if lattice_origin is None else lattice_origin))
+    origin = origin.quantize(Decimal("0.000000000001"))
+    ideal = Decimal(str(prior)) * Decimal(JTG_UI_CALIBRATION["scale"][pop])
+    override = JTG_UI_CALIBRATION["rounding"].get(pop, {}).get(good)
+    target = Decimal(override) if override is not None else _nearest_two_digit_quantity(ideal, origin)
+    if (target < DEMAND_STEP or (target - origin) % DEMAND_STEP
+            or len(target.normalize().as_tuple().digits) > 2):
+        raise ValueError(f"{good}/{pop}: invalid JTG calibrated quantity {target}")
+    return float(target)
 
 
 def _calibrated_base_rows():
-    return [(good, price, {pop: _calibrated_quantity(q, pop) for pop, q in qs.items()})
-            for good, price, qs in _load_good_rows()]
+    return [(good, price, {pop: _ui_calibrated_quantity(good, pop, q) for pop, q in qs.items()})
+            for good, price, qs in _load_compatibility_good_rows()]
 
 
 CLEAN_ROUNDING_STEPS = (
@@ -147,7 +171,7 @@ EXPECTED_DEMAND_GOODS = frozenset({
 })
 EXPECTED_EXCLUDED_GOODS = frozenset({
     "antimony", "bisons", "brass", "potash", "printing_type", "zinc",
-    "gunpowder", "sulfur", "shot", "limestone", "lime", "flint",
+    "gunpowder", "sulfur", "shot", "limestone", "lime", "gunflint",
 })
 EXPECTED_ALL_NEW_GOODS = EXPECTED_DEMAND_GOODS | EXPECTED_EXCLUDED_GOODS
 EXPECTED_GUI_GOODS_COUNT = EXPECTED_BASE_GOODS_COUNT + len(EXPECTED_DEMAND_GOODS)
@@ -330,7 +354,8 @@ def _uncalibrated_target_quantities(row: Dict[str, object]) -> Dict[str, float]:
 
 
 def _target_quantities(row: Dict[str, object]) -> Dict[str, float]:
-    return {pop: _calibrated_quantity(q, pop, lattice_origin=row["native"][pop])
+    good = str(row["good"])
+    return {pop: _ui_calibrated_quantity(good, pop, q, lattice_origin=row["native"][pop])
             for pop, q in _uncalibrated_target_quantities(row).items()}
 
 
@@ -566,7 +591,7 @@ def _render_effects(rows: List[Dict[str, object]]) -> str:
         if f"gls_country_consumes_{good}" not in rendered:
             raise ValueError(f"Missing country effect coverage for JTG good: {good}")
     return rendered + render_location_spending(
-        combined_rows, replace=True, profile=load_jtg_profile()
+        combined_rows, replace=True, profile=load_jtg_profile(), diet_target="sol_jtg_compatibility_submod"
     )
 
 
@@ -770,20 +795,40 @@ def _render_lazaretto() -> str:
 
 
 def _render_substitution_runtime(rows):
-    # These four effects replace the base definitions; no additional pulse is registered.
-    text = render_country_runtime(_combined_good_rows(rows), profile=load_jtg_profile())
-    text = re.sub(r"(?m)^(sol_\w+) = ", r"REPLACE:\1 = ", text)
+    # Shared effects replace base definitions; JTG-only literal helpers are new entries.
+    text = render_country_runtime(_combined_good_rows(rows), profile=load_jtg_profile(), diet_target="sol_jtg_compatibility_submod")
+    base_text=_read(STABLE_ROOT/'in_game/common/scripted_effects/C_SOL_substitution.txt')
+    base_keys=set(re.findall(r'(?m)^(sol_\w+)\s*=\s*\{',base_text))
+    text = re.sub(r"(?m)^(sol_\w+) = ",lambda m: ('REPLACE:' if m[1] in base_keys else '')+m[1]+' = ',text)
     return GENERATED_HEADER + text.split("\n", 1)[1]
 
 
 def _new_substitution_blocks(text):
     # Base goods retain their existing, identical scale/display/auto definitions.
     result = [GENERATED_HEADER.rstrip()]
+    # Readiness names are shared, but their schema identities are target-specific.
+    ready_helpers = {
+        'sol_engel_target_goods_ready_display',
+        'sol_pp_ui_ready_display',
+        'sol_engel_ui_ready_display',
+    }
     for match in re.finditer(r"(?m)^(sol_\w+)\s*=\s*\{", text):
         key = match.group(1)
-        if any(key in (f"sol_substitute_{g}", f"sol_substitute_{g}_scale", f"sol_substitute_{g}_display") for g in EXPECTED_DEMAND_GOODS):
+        if key in ready_helpers or any(
+            key == f"sol_substitute_{g}"
+            or key.startswith(f"sol_substitute_{g}_")
+            or (
+                key.startswith("sol_engel_")
+                and (
+                    key.endswith(f"_good_{g}_display")
+                    or key.endswith(f"_good_{g}_share_display")
+                    or key.endswith(f"_good_{g}_bar_display")
+                )
+            )
+            for g in EXPECTED_DEMAND_GOODS
+        ):
             body, _ = _collect_brace_block(text, text.index("{", match.start()))
-            result.append(f"{key} = {{{body}}}\n")
+            result.append(f"{'REPLACE:' if key in ready_helpers else ''}{key} = {{{body}}}\n")
     return "\n".join(result) + "\n"
 
 
@@ -813,10 +858,14 @@ def _render_outputs(rows: List[Dict[str, object]]) -> Dict[Path, str]:
     }
     from gen_sol_goods_tooltip import gui_files, localization_files
     from gen_sol_lshud import jtg_outputs
+    from sol_engel_ui import render_tooltips as render_engel_tooltips
     profile = load_jtg_profile()
     outputs.update(gui_files((TARGET_ROOT,), profile=profile))
     outputs.update(localization_files((TARGET_ROOT,), profile=profile))
     outputs.update({path: data.decode("utf-8-sig") for path, data in jtg_outputs(TARGET_ROOT, profile).items()})
+    outputs[TARGET_ROOT / "in_game" / "gui" / "SOL_engel_tooltips.gui"] = render_engel_tooltips(profile=profile)
+    from sol_goods_ui import component_localization
+    outputs.update({TARGET_ROOT/f'main_menu/localization/{language}/zz_SOL_JTG_substitution_components_l_{language}.yml':component_localization(language,sorted(EXPECTED_DEMAND_GOODS),include_labels=False) for language in ('english','simp_chinese')})
     return outputs
 
 
