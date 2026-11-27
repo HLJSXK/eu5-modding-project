@@ -17,6 +17,25 @@ import validate
 import update_mod_version
 
 
+class LocalModifierTests(unittest.TestCase):
+    def test_declared_local_modifier_allowed_but_typo_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source=Path(folder)/'src'; target=source/'stable'
+            definitions=target/'main_menu/common/modifier_type_definitions/SOL.txt'
+            definitions.parent.mkdir(parents=True)
+            definitions.write_text('sol_cloth_weight = { percent = yes game_data = { category = country } }',encoding='utf-8-sig')
+            candidate=target/'main_menu/common/static_modifiers/test.txt'
+            with patch.object(validate,'MOD_SOURCE_DIR',source), patch.object(validate,'REPO_ROOT',Path(folder)):
+                names=validate.modifier_whitelist_for_path(candidate,set())
+                self.assertIn('sol_cloth_weight',names)
+                validate.issues.clear()
+                validate.check_modifier_names(candidate,'x = {\n sol_cloth_weight = 0.2\n}',names)
+                self.assertFalse(validate.issues)
+                validate.check_modifier_names(candidate,'x = {\n sol_cltoh_weight = 0.2\n}',names)
+                self.assertTrue(validate.issues)
+                validate.issues.clear()
+
+
 class ReleaseDateTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

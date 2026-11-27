@@ -40,7 +40,7 @@ EXPECTED_MNT_VERSION = "0.2.13"
 EXPECTED_MNT_GAME_VERSION = "1.4.*"
 VANILLA_ROOT = REPO_ROOT / ".eu5-base" / "reference_game_files" / "game"
 
-TARGET_DEMAND_CSV = REPO_ROOT / "data" / "target_demand.csv"
+TARGET_DEMAND_CSV = REPO_ROOT / "data" / "compatibility_target_demand.csv"
 STABLE_PRICES = STABLE_ROOT / "in_game" / "common" / "prices" / "A_SOL_economy_prices.txt"
 STABLE_STATIC_MODIFIERS = (
     STABLE_ROOT / "main_menu" / "common" / "static_modifiers" / "A_SOL_economy_modifiers.txt"
@@ -583,15 +583,19 @@ def _render_values_and_refresh(
         values,
     )
 
-    refresh = _generate_refresh_block(rows)
+    from sol_engel_runtime import render_target_goods_ready, render_ui_ready
+    values += 'REPLACE:'+render_target_goods_ready([g for g,_,q in rows],target='sol_mnt_compatibility_submod')
+    values += render_ui_ready([g for g,_,q in rows],target='sol_mnt_compatibility_submod').replace('sol_pp_ui_ready_display =', 'REPLACE:sol_pp_ui_ready_display =').replace('sol_engel_ui_ready_display =', 'REPLACE:sol_engel_ui_ready_display =')
+
+    refresh = _generate_refresh_block(rows, calibrated_base=False)
     refresh = refresh.replace(
         "sol_refresh_market_pop_demand_maps = {",
         "REPLACE:sol_refresh_market_pop_demand_maps = {",
         1,
     )
     from sol_substitution import render_country_runtime, render_location_spending
-    runtime = render_country_runtime(rows).replace("\nsol_", "\nREPLACE:sol_")
-    return values, refresh + "\n" + runtime + render_location_spending(rows, replace=True)
+    runtime = render_country_runtime(rows, diet_target="sol_mnt_compatibility_submod").replace("\nsol_", "\nREPLACE:sol_")
+    return values, refresh + "\n" + runtime + render_location_spending(rows, replace=True, diet_target="sol_mnt_compatibility_submod")
 
 
 def _render_authority_objects(

@@ -28,6 +28,7 @@ from gen_market_unit_consumption import (  # noqa: E402
     _format_float,
     _generate_refresh_block,
     _generate_values,
+    _load_compatibility_good_rows,
     _load_good_rows,
 )
 from tools.sol_demand_simulator.parser import (  # noqa: E402
@@ -421,7 +422,7 @@ def _restore_pp_substitution_goods(state: Dict[str, object]) -> None:
 def _compat_good_rows() -> List[Tuple[str, float, Dict[str, float]]]:
     rows: List[Tuple[str, float, Dict[str, float]]] = []
     found_lumber = False
-    base_rows = _load_good_rows()
+    base_rows = _load_compatibility_good_rows()
     for good, price, quantities in base_rows:
         if good == "lumber":
             found_lumber = True
@@ -505,6 +506,11 @@ def _render_values(rows: List[Tuple[str, float, Dict[str, float]]]) -> str:
     text += "\n# Silk participates in the PP-only luxury_goods substitution group.\n"
     text += "sol_substitute_silk_scale = {\n\tvalue = 0\n\tif = { limit = { sol_substitution_is_on = yes has_variable = sol_sub_size_silk } value = var:sol_sub_size_silk }\n}\n"
     text += "sol_substitute_silk_display = {\n\tvalue = 1\n\tif = { limit = { has_variable = sol_sub_multiplier_silk } value = var:sol_sub_multiplier_silk }\n}\n"
+    from sol_engel_runtime import render_good_display_values
+    text += render_good_display_values('silk')
+    from sol_engel_runtime import render_target_goods_ready, render_ui_ready
+    text += 'REPLACE:'+render_target_goods_ready([g for g,_,q in rows if g!='lumber'],target='sol_pp_compatibility_submod')
+    text += render_ui_ready([g for g,_,q in rows if g!='lumber'],target='sol_pp_compatibility_submod').replace('sol_pp_ui_ready_display =', 'REPLACE:sol_pp_ui_ready_display =').replace('sol_engel_ui_ready_display =', 'REPLACE:sol_engel_ui_ready_display =')
     return text
 
 
@@ -581,15 +587,26 @@ def _render_goods_injections(
     # Apply this target's basket calibration after the full SOL baseline. Keep
     # the shared data/target_demand.csv and other deploy targets unchanged.
     base_rows = {good: quantities for good, _price, quantities in _load_good_rows()}
+    previous_base_rows = {
+        good: quantities for good, _price, quantities in _load_compatibility_good_rows()
+    }
     compat_rows = {good: quantities for good, _price, quantities in rows}
     for good in sorted(base_rows):
         if good == "lumber":
             continue
-        deltas = {
-            pop_type: compat_rows[good][pop_type] - base_rows[good][pop_type]
-            for pop_type in POP_TYPES
-            if abs(compat_rows[good][pop_type] - base_rows[good][pop_type]) >= 0.000005
-        }
+        deltas = {}
+        for pop_type in POP_TYPES:
+            previous_base = previous_base_rows[good][pop_type]
+            previous_delta = compat_rows[good][pop_type] - previous_base
+            if abs(previous_delta) < 0.000005:
+                previous_delta = 0.
+            # Preserve the old emitted injection before compensating for the
+            # stable rebase. Re-rounding the combined half-step changes masonry.
+            delta = float(_format_float(previous_delta)) + round(
+                previous_base - base_rows[good][pop_type], 5
+            )
+            if abs(delta) >= 0.000005:
+                deltas[pop_type] = delta
         if not deltas:
             continue
         lines.extend([f"# PP compatch basket calibration: {good}.", f"INJECT:{good} = {{", "\tdemand_add = {"])
@@ -682,7 +699,7 @@ def _replace_once(text: str, old: str, new: str, label: str) -> str:
 def _render_effects(rows: List[Tuple[str, float, Dict[str, float]]]) -> str:
     from sol_substitution import render_country_runtime, render_location_spending
     text = _read(STABLE_EFFECTS)
-    refresh = _generate_refresh_block(rows)
+    refresh = _generate_refresh_block(rows, calibrated_base=False)
     save_scope = "\t\tsave_scope_as = sol_market_cache"
     refresh = _replace_once(
         refresh,
@@ -721,11 +738,11 @@ def _render_effects(rows: List[Tuple[str, float, Dict[str, float]]]) -> str:
         block = _find_named_block_in_text(text, key, str(STABLE_EFFECTS))
         lines.extend(["", f"REPLACE:{key} = {{", block, "}"])
     lines.append("")
-    runtime = render_country_runtime(rows, removed_goods={"lumber"}).replace(
+    runtime = render_country_runtime(rows, removed_goods={"lumber"}, diet_target="sol_pp_compatibility_submod").replace(
         "\nsol_", "\nREPLACE:sol_"
     )
     return "\n".join(lines) + runtime + render_location_spending(
-        rows, replace=True, extra_goods=COMPAT_EXTRA_GOODS, removed_goods={"lumber"}
+        rows, replace=True, extra_goods=COMPAT_EXTRA_GOODS, removed_goods={"lumber"}, diet_target="sol_pp_compatibility_submod"
     )
 
 
@@ -1119,6 +1136,9 @@ def _render_outputs() -> Dict[Path, str]:
 
 
 def _render_outputs_active() -> Dict[Path, str]:
+    from sol_goods_ui import component_localization
+    from sol_goods_order import ordered
+    from sol_engel_ui import render_tooltips as render_engel_tooltips
     # Repeated price scalar fields replace earlier values rather than adding.
     # PP therefore owns roads through same-operation filename order; no compact
     # price cleanup file must be generated.
@@ -1140,6 +1160,7 @@ def _render_outputs_active() -> Dict[Path, str]:
             "gls_country_consumes",
             "Player.MakeScope",
         ),
+        TARGET_ROOT / "in_game" / "gui" / "SOL_engel_tooltips.gui": render_engel_tooltips(ordered(list(PRIMARY_GROUP))),
         AUTO_MODIFIERS_OUTPUT: _render_auto_modifiers(),
         CMM_EFFECTS_OUTPUT: _render_cmm_effects(),
         CMM_TRIGGERS_OUTPUT: _render_disabled_triggers(),
@@ -1148,6 +1169,7 @@ def _render_outputs_active() -> Dict[Path, str]:
         CHINESE_CMM_LOC_OUTPUT: _render_cmm_localization("simp_chinese"),
         ENGLISH_SUB_LOC_OUTPUT: _render_substitution_localization("english"),
         CHINESE_SUB_LOC_OUTPUT: _render_substitution_localization("simp_chinese"),
+        **{TARGET_ROOT/f'main_menu/localization/{language}/zz_SOL_PP_substitution_components_l_{language}.yml':component_localization(language,('silk',),include_labels=False) for language in ('english','simp_chinese')},
         STATIC_CLEANUP_OUTPUT: _render_static_cleanup(),
         FOOD_DEFINES_OUTPUT: GENERATED_HEADER
         + "# Shadow stable's same-path food defines; PP retains its native subsistence coefficient.\n",

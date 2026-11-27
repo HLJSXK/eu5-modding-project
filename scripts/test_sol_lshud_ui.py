@@ -86,7 +86,7 @@ class LivingStandardHUD(unittest.TestCase):
             for line in path.read_text(encoding="utf-8-sig").splitlines():
                 match = Loc.LINE_RE.match(line)
                 if match:
-                    loc.d[match[1]] = match[2]
+                    loc.d[match[1]] = match[2].replace('\\"', '"').replace('\\n', '\n')
         rank_pending = state in ("_rank_pending", "_rank_yoy_pending")
         overrides, rank, ready = fixtures.STATES.get(state, fixtures.STATES[""])
         yoy_ready = ready and state not in ("_yoy_pending", "_rank_yoy_pending")
@@ -111,7 +111,13 @@ class LivingStandardHUD(unittest.TestCase):
         ] + fixtures.state_mocks(overrides, rank, ready) + hud.mocks()
         log = []
         ex = Expander(self.databases[target], log)
-        eng = Engine(ex, Evaluator(mocks, loc, log), loc, Formats(), TextIcons(), 1)
+        formats = Formats()
+        tf_path = target_root / "main_menu/gui/SOL_textformatting.gui"
+        if tf_path.is_file():
+            tf_text = tf_path.read_text(encoding="utf-8-sig")
+            for match in re.finditer(r'name\s*=\s*"?([A-Za-z0-9_]+)"?\s*format\s*=\s*"([^"]*)"', tf_text):
+                formats.raw[match.group(1)] = match.group(2)
+        eng = Engine(ex, Evaluator(mocks, loc, log), loc, formats, TextIcons(), 1)
         path = target_root / "in_game/gui/SOL_lshud.gui"
         node = next(n for n in ex.db.roots[str(path)] if n.is_block() and n.key == "widget")
         root = ex.build(node.key, node.value, {}, str(path), node.line)
@@ -325,6 +331,144 @@ class LivingStandardHUD(unittest.TestCase):
                     if self.out:
                         image.save(self.out / f"{target}_{language}_power.png")
 
+    def test_unified_power_and_engel_actual_hud_attachments(self):
+        import json
+        from test_sol_engel_runtime import EngelTests
+        runtime,country,location,market=EngelTests().fixture(y=1.37)
+        runtime.run('sol_solve_country_pop_demand',country)
+        values={key:runtime.value(key,country) for key in runtime.script_values
+                if key.startswith(('sol_pp_','sol_engel_')) and key.endswith('_display')}
+        snapshot={field:values[f'sol_pp_commoners_{field}_display'] for field in ('funds','basket','y')}
+        self.assertAlmostEqual(snapshot['y'],1.37)
+        self.assertAlmostEqual(snapshot['y'],values['sol_engel_commoners_y_display'])
+        for language in ('simp_chinese','english'):
+            overrides=[(r"Player\.MakeScope\.ScriptValue\('((?:sol_pp_|sol_engel_)\w+)'\)",lambda m:values[m[1]])]
+            eng,ex,_root,row,*_=self.context('stable',language,'',extra_mocks=overrides)
+            from test_sol_engel_ui import bind_sorted_goods
+            bind_sorted_goods(eng.ev, runtime, country, eng.loc)
+            section=next(e for e in hud.walk(row) if e.props.get('name')=='sol_lshud4_section_2')
+            purchasing=ex.build_lazy(section.tooltipwidget)
+            w,h=eng.measure(purchasing,None)['hint'];eng.place(purchasing,12,12,w,h)
+            commoner=next(e for e in hud.walk(purchasing) if e.props.get('name')=='sol_balance_estate_row_commoners')
+            value=next(e for e in hud.walk(commoner) if e.props.get('name')=='sol_balance_value')
+            self.assertIn('37',eng.text_of(value))
+            engel=ex.build_lazy(commoner.tooltipwidget)
+            ew,eh=eng.measure(engel,None)['hint'];eng.place(engel,12,12,ew,eh)
+            expected_sum=f"{values['sol_engel_commoners_sum_display']:.2f}"
+            visible_els=list(visible_walk(eng,engel))
+            self.assertTrue(any(expected_sum in (eng.text_of(e) or '') for e in visible_els))
+            self.assertTrue(any(e.kind=='progressbar' for e in visible_els))
+            if self.out:
+                image=Image.new('RGBA',(int(w+24),int(h+24)),(40,52,46,255));eng.render(purchasing,image)
+                image.save(self.out/f'unified_power_{language}.png')
+                image=Image.new('RGBA',(int(ew+24),int(eh+24)),(40,52,46,255));eng.render(engel,image)
+                image.save(self.out/f'unified_engel_commoners_{language}.png')
+                rw,rh=row.w,row.h;eng.place(row,12,12,rw,rh)
+                image=Image.new('RGBA',(int(rw+24),int(rh+24)),(40,52,46,255));eng.render(row,image)
+                image.save(self.out/f'unified_hud_{language}.png')
+        if self.out:
+            (self.out/'unified_statistics.json').write_text(json.dumps(snapshot,indent=2)+'\n',encoding='utf-8')
+
+    def test_component_split_local_player_foreign_and_compat_goods(self):
+        from test_sol_substitution import Runtime,Scope,parse
+        from gen_market_unit_consumption import _load_good_rows
+        runtime=Runtime(_load_good_rows())
+        scopes={}
+        for name,(engel,allocation) in {'Location.GetOwner.MakeScope':(3,.9),'Player.MakeScope':(.5,2),'Scope.GetCountry.MakeScope':(2,.5)}.items():
+            c=Scope('country',variables={'sol_substitute_initialized':1,'sol_sub_components_initialized':1,'sol_substitute_year':1352})
+            for good in runtime.prices:
+                e,s=(engel,allocation) if good=='cloth' else (1,1)
+                c.variables.update({f'sol_sub_multiplier_{good}':e*s,f'sol_sub_engel_multiplier_{good}':e,f'sol_sub_allocation_multiplier_{good}':s})
+            scopes[name]=c
+        player=scopes['Player.MakeScope'];runtime.run('sol_refresh_substitution_hud_goods',player)
+        self.assertEqual(player.variables['sol_sub_hud_good_1'],'SOL_LSHUD_GOOD_ICON_cloth')
+        mocks=[(re.escape(scope)+r"\.ScriptValue\('(sol_substitute_\w+)'\)",lambda m,c=c:runtime.value(m[1],c)) for scope,c in scopes.items()]
+        mocks += [(r"Player\.MakeScope\.GetVariable\('(sol_sub_hud_good_\d)'\)\.IsSet",lambda m:m[1] in player.variables),
+                  (r"Player\.MakeScope\.GetVariable\('(sol_sub_hud_good_\d)'\)\.GetFlagName",lambda m:'@'+player.variables.get(m[1],'').removeprefix('SOL_LSHUD_GOOD_ICON_')+'!'),
+                  (r"GetVariableFromGlobalVariableMap\('(?:gls_country_consumes|sol_market_consumes)_\w+',.*\)\.IsSet",True),
+                  (r"GetVariableFromGlobalVariableMap\('(?:gls_country_consumes|sol_market_consumes)_\w+',.*\)\.GetValue",1),
+                  (r"Country.IsValid",True),(r"Country.MakeScope",{'__type__':'Scope'}),
+                  (r"Scope.GetCountry",fixtures.country('FOREIGN','Foreign country',12,18,.045,1)),
+                  (r"Scope.GetCountry.GetNameWithNoTooltip",'Foreign country')]
+        def load_localization(engine,target,language):
+            for path in (ROOT/'src'/target/'main_menu/localization'/language).glob('*.yml'):
+                for line in path.read_text(encoding='utf-8-sig').splitlines():
+                    match=Loc.LINE_RE.match(line)
+                    if match:engine.loc.d[match[1]]=match[2].replace('\\"', '"').replace('\\n', '\n')
+        def cell(root,good):
+            return next(e for e in hud.walk(root) if str(e.props.get('tooltip','')).startswith('@'+good+'!'))
+        def preview(engine,expander,element,name,good='cloth'):
+            self.assertNotIn('\\n',engine.process(element.props['tooltip'],raw=True))
+            source='ContextualTooltipType = { blockoverride "title_icon" {} blockoverride "title_text" { text = "'+good+'" } blockoverride "concept_link_obj" {} blockoverride "tooltip_content" { text_multi = { max_width = 408 autoresize = yes fontsize = 14 raw_text = "'+element.props['tooltip']+'" } } }'
+            node=parse(source)[0];tip=expander.build(node.key,node.value,{},'<actual goods hover>',node.line)
+            w,h=engine.measure(tip,None)['hint'];engine.place(tip,12,12,w,h)
+            if self.out:
+                image=Image.new('RGBA',(int(w+24),int(h+24)),(40,52,46,255));engine.render(tip,image);image.save(self.out/(name+'.png'))
+        def arrow(engine,element,expected):
+            w,h=engine.measure(element,None)['hint'];engine.place(element,0,0,w,h)
+            self.assertIn('@'+expected+'!',[engine.text_of(e) for e in visible_walk(engine,element) if e.kind=='textbox'])
+        def find_node(nodes,good):
+            for n in nodes:
+                if not isinstance(n.value,list):continue
+                if n.key=='widget' and any(c.key=='tooltip' and isinstance(c.value,str) and c.value.startswith('@'+good+'!') for c in n.value):return n
+                result=find_node(n.value,good)
+                if result:return result
+        for language in ('simp_chinese','english'):
+            eng,ex,_root,row,*_=self.context('stable',language,'',extra_mocks=mocks)
+            section=next(e for e in hud.walk(row) if e.props.get('name')=='sol_lshud4_section_3')
+            icons=[eng.text_of(e) for e in visible_walk(eng,section) if e.props.get('name','').startswith('sol_lshud4_cheap_')]
+            self.assertEqual(icons,['@cloth!'])
+            if self.out:
+                w,h=row.w,row.h;eng.place(row,12,12,w,h)
+                image=Image.new('RGBA',(int(w+24),int(h+24)),(40,52,46,255));eng.render(row,image);image.save(self.out/('components_hud_'+language+'.png'))
+            country_tip=ex.build_lazy(section.tooltipwidget)
+            country_cell=cell(country_tip,'cloth');text=eng.process(country_cell.props['tooltip'],raw=True)
+            self.assertIn('0.50',text);self.assertIn('2.00',text);self.assertIn('1.00',text)
+            self.assertIn(eng.loc.get('SOL_SUB_FACTOR_ENGEL')+' 0.50',text)
+            self.assertIn(eng.loc.get('SOL_SUB_FACTOR_ALLOCATION')+' 2.00',text)
+            arrow(eng,country_cell,'arrow_bonus_tier_3')
+            preview(eng,ex,country_cell,'components_player_'+language)
+            location_path=ROOT/'src/stable/in_game/gui/SOL_economy_local.gui'
+            local_node=find_node(parse(location_path.read_text(encoding='utf-8-sig')),'cloth')
+            local_cell=ex.build(local_node.key,local_node.value,{},str(location_path),local_node.line)
+            text=eng.process(local_cell.props['tooltip'],raw=True)
+            self.assertIn('3.00',text);self.assertIn('0.90',text);self.assertIn('2.70',text)
+            arrow(eng,local_cell,'arrow_malus_tier_1')
+            preview(eng,ex,local_cell,'components_local_'+language)
+            map_path=ROOT/'src/stable/in_game/gui/SOL_map_tooltips.gui'
+            map_node=next(n for n in ex.db.roots[str(map_path)] if isinstance(n.value,list) and any(c.key=='name' and c.value=='CountryMapTooltip_sol_substitution' for c in n.value))
+            foreign=ex.build(map_node.key,map_node.value,{},str(map_path),map_node.line);foreign_cell=cell(foreign,'cloth')
+            self.assertIn('SOL_SUB_COMPONENT_VALUES_MAP_cloth',foreign_cell.props['tooltip'])
+            text=eng.process(foreign_cell.props['tooltip'],raw=True)
+            self.assertIn('2.00',text);self.assertIn('0.50',text);self.assertNotIn('3.00',text)
+            self.assertIn(eng.loc.get('SOL_SUB_FACTOR_ENGEL')+' 2.00',text)
+            self.assertIn(eng.loc.get('SOL_SUB_FACTOR_ALLOCATION')+' 0.50',text)
+            arrow(eng,foreign_cell,'arrow_malus_tier_2')
+            preview(eng,ex,foreign_cell,'components_foreign_map_'+language)
+            for target,good,engel,allocation in [('sol_pp_compatibility_submod','silk',.5,2),('sol_jtg_compatibility_submod','soap',2,.5)]:
+                for path in (ROOT/'src'/target/'in_game/common/script_values').glob('*.txt'):
+                    runtime.script_values.update({n.key.removeprefix('REPLACE:'):n.value for n in parse(path.read_text(encoding='utf-8-sig'))})
+                player.variables.update({f'sol_sub_multiplier_{good}':engel*allocation,f'sol_sub_engel_multiplier_{good}':engel,f'sol_sub_allocation_multiplier_{good}':allocation})
+                load_localization(eng,target,language)
+                path=ROOT/'src'/target/'in_game/gui/panels/situation/global_living_standard.gui'
+                n=find_node(parse(path.read_text(encoding='utf-8-sig')),good);self.assertIsNotNone(n)
+                element=ex.build(n.key,n.value,{},str(path),n.line);text=eng.process(element.props['tooltip'],raw=True)
+                self.assertIn('0.50',text);self.assertIn('2.00',text)
+                self.assertEqual(runtime.value(f'sol_substitute_{good}_components_ready',player),1)
+                eng.measure(element,None);eng.place(element,0,0,18,34)
+                arrows=[eng.text_of(e) for e in visible_walk(eng,element) if e.kind=='textbox']
+                self.assertIn('@arrow_bonus_tier_3!' if allocation==2 else '@arrow_malus_tier_2!',arrows)
+                preview(eng,ex,element,'components_'+good+'_'+language,good)
+            player.variables.pop('sol_sub_components_initialized')
+            old_eng,old_ex,_old_root,old_row,*_=self.context('stable',language,'',extra_mocks=mocks)
+            old_section=next(e for e in hud.walk(old_row) if e.props.get('name')=='sol_lshud4_section_3')
+            self.assertFalse([e for e in visible_walk(old_eng,old_section) if e.props.get('name','').startswith('sol_lshud4_cheap_')])
+            old_cell=cell(old_ex.build_lazy(old_section.tooltipwidget),'cloth')
+            text=old_eng.process(old_cell.props['tooltip'],raw=True)
+            self.assertIn(old_eng.loc.get('SOL_SUB_COMPONENT_PENDING'),text)
+            self.assertNotIn(old_eng.loc.get('SOL_SUB_FACTOR_ALLOCATION')+' 2.00',text)
+            player.variables['sol_sub_components_initialized']=1
+
     def test_sol_table_fills_content_and_stays_inside_frame(self):
         for target in self.databases:
             for language in ("simp_chinese", "english"):
@@ -477,7 +621,7 @@ class LivingStandardHUD(unittest.TestCase):
                 for line in path.read_text(encoding="utf-8-sig").splitlines():
                     match = Loc.LINE_RE.match(line)
                     if match:
-                        loc.d[match[1]] = match[2]
+                        loc.d[match[1]] = match[2].replace('\\"', '"').replace('\\n', '\n')
             mocks = row_design.glorp_mocks(bar_shown=True) + four_design.mocks("") + hud.mocks()
             eng = Engine(ex, Evaluator(mocks, loc, log), loc, Formats(), TextIcons(), 1)
             eng.place(root, 0, 0, 1920, 1080)

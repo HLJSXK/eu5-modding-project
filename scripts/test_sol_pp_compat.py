@@ -106,7 +106,7 @@ class PPCompatibilityTests(unittest.TestCase):
                 self.assertNotIn("sol_substitute_silk", path.read_text(encoding="utf-8-sig"))
 
     def test_luxury_budget_is_preserved_when_silk_is_added(self) -> None:
-        base_rows = {good: (price, quantities) for good, price, quantities in pp._load_good_rows()}
+        base_rows = {good: (price, quantities) for good, price, quantities in pp._load_compatibility_good_rows()}
         compat_rows = {good: (price, quantities) for good, price, quantities in pp._compat_good_rows()}
         for pop_type in pp.POP_TYPES:
             old_budget = sum(
@@ -122,7 +122,7 @@ class PPCompatibilityTests(unittest.TestCase):
                 self.assertLessEqual(abs(new_budget / target_budget - 1), 0.05)
 
     def test_pp_baskets_use_save_medians_and_two_significant_digits(self) -> None:
-        base = {good: quantities for good, _price, quantities in pp._load_good_rows()}
+        base = {good: quantities for good, _price, quantities in pp._load_compatibility_good_rows()}
         calibrated = {good: quantities for good, _price, quantities in pp._compat_good_rows()}
         self.assertEqual(pp.PP_BASKET_MULTIPLIERS["nobles"], 2.0)
         self.assertEqual(pp.PP_BASKET_MULTIPLIERS["clergy"], 2.0)

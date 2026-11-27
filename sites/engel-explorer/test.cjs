@@ -4,7 +4,21 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const {evaluate,clamp}=require('./dist/model.js');
 const data=JSON.parse(fs.readFileSync(local('../../docs/analysis/engel_curves/tables.json'),'utf8'));
 test('site data matches source',()=>{let c={};vm.runInNewContext(fs.readFileSync(local('dist/data.js'),'utf8')+';this.data=ENGEL_DATA;',c);assert.deepEqual(JSON.parse(JSON.stringify(c.data)),data);});
-test('all populations and segments conserve budget',()=>{for(const r of Object.values(data.populations))for(let k=0;k<=1600;k++){let x=k/160,a=evaluate(r,x);assert.ok(Math.abs(a.values.reduce((s,v)=>s+v,0)-r.baseline_ticks*x)<1e-6);assert.ok(a.values.every(v=>v>=-1e-8));if(k%100===0)assert.deepEqual(a.values,r.nodes_ticks[k/100]);if(a.total===0)assert.equal(a.shares,null);else assert.ok(Math.abs(a.shares.reduce((s,v)=>s+v,0)-1)<1e-12);}});
+test('all populations reproduce their nodes and conserve budget between them',()=>{
+ for(const r of Object.values(data.populations)){
+  assert.equal(r.breakpoints.length,17);
+  for(const [i,x] of r.breakpoints.entries()){
+   assert.deepEqual(evaluate(r,Number(x)).values,r.nodes_ticks[i]);
+  }
+  for(let k=0;k<=1600;k++){
+   const x=k/160,a=evaluate(r,x);
+   assert.ok(Math.abs(a.values.reduce((s,v)=>s+v,0)-r.baseline_ticks*x)<1e-6);
+   assert.ok(a.values.every(v=>v>=-1e-8));
+   if(a.total===0)assert.equal(a.shares,null);
+   else assert.ok(Math.abs(a.shares.reduce((s,v)=>s+v,0)-1)<1e-12);
+  }
+ }
+});
 test('bounds and zero basket',()=>{assert.equal(clamp(11,10),10);assert.equal(clamp(-1,10),0);assert.throws(()=>evaluate(data.populations.nobles,NaN),RangeError);assert.throws(()=>evaluate(data.populations.nobles,10.1),RangeError);assert.equal(evaluate(data.populations.tribesmen,10).shares,null);});
 
 test('local file assets are complete and have no network loading',()=>{

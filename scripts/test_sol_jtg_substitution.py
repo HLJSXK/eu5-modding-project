@@ -18,6 +18,8 @@ from test_sol_substitution_budget import oracle
 class JtgRuntime(Runtime):
     def __init__(self):
         rows = jtg._combined_good_rows(jtg._load_rows())
+        super().__init__(rows)
+        self.globals['sol_market_substitution_initialized'] = 1.
         p = load_jtg_profile()
         self.effects = {n.key.removeprefix("REPLACE:"): n.value for n in parse(render_country_runtime(rows, profile=p) + render_location_spending(rows, profile=p))}
         # Override with the real compatibility entry points, including REPLACE operation wrappers.
@@ -53,11 +55,13 @@ class JtgExecution(unittest.TestCase):
             def run(self, effect, scope):
                 if effect == "sol_refresh_market_pop_demand_maps":
                     self.migrated = True
+                    self.globals['sol_market_substitution_initialized'] = 1.
                     self.operations["profile_world_refresh"] += 1
                     return
                 return super().run(effect, scope)
 
         rt = LegacyRuntime()
+        rt.globals['sol_market_substitution_initialized'] = 2.
         country = Scope("country")
         market = rt.market({g: 1 for g in rt.prices if g not in jtg.EXPECTED_DEMAND_GOODS})
         country.locations = [Scope("location", owner=country, market=market, pops={"nobles": 100})]

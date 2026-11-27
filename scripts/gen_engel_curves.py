@@ -1,7 +1,8 @@
-"""Offline, budget-conserving Engel tables; no game integration."""
+"""Offline budget-conserving tables; same membership alpha as the runtime."""
 import argparse
 import csv
 import json
+import math
 import sys
 from decimal import Decimal, ROUND_HALF_UP
 from fractions import Fraction
@@ -24,7 +25,6 @@ def baselines(config):
     for r in read_csv('goods_weights.csv'):
         members.setdefault(r['group'], set()).add(r['good'])
     subscriptions = read_csv('pop_group_baskets.csv')
-    history = json.loads((ROOT/'data/substitute_groups.json').read_text(encoding='utf-8'))['historical_sizes']
     prices = {r['good']: Decimal(r['price']) for r in read_csv('demand_price_table.csv')}
     quantities = read_csv('target_demand.csv')
     result = {}
@@ -37,7 +37,7 @@ def baselines(config):
             for sub in subscriptions:
                 g = sub['group']
                 if sub[pop]=='1' and row['good'] in members[g]:
-                    weights[CLASSES.index(config['group_classes'][g])] += Decimal(history[g])/len(members[g])
+                    weights[CLASSES.index(config['group_classes'][g])] += Decimal(1)
             if sum(weights):
                 allocations = [value*w/sum(weights) for w in weights[:2]]
                 allocations.append(value-sum(allocations))
@@ -55,13 +55,19 @@ def generate(config):
     maximum=Fraction(str(config['max_x']))
     count=config['segment_count']
     if maximum<=0 or count!=16: raise ValueError('require positive max_x and 16 segments')
-    step=maximum/count
-    points=[step*k for k in range(count+1)]
-    labels=[str(Decimal(x.numerator)/Decimal(x.denominator)) for x in points]
-    output = {'schema_version':2,'scale':SCALE,'axis':'funds / own baseline basket expenditure','range':[0,float(maximum)],'breakpoints':labels, 'classes':list(CLASSES),'parameters':config,'budget_quantization':{'baseline_alignment_ticks':step.denominator,'absolute_error_bound':str(Decimal(step.denominator)/SCALE)},'populations':{}}
+    if 'breakpoints' in config:
+        points = [Fraction(str(x)) for x in config['breakpoints']]
+    else:
+        points = [maximum*k/count for k in range(count+1)]
+    if (len(points) != count+1 or points[0] != 0 or points[-1] != maximum
+            or any(x0 >= x1 for x0, x1 in zip(points, points[1:]))):
+        raise ValueError('require segment_count + 1 strictly increasing breakpoints from 0 to max_x')
+    align_ticks = math.lcm(*(p.denominator for p in points))
+    labels=[format(Decimal(x.numerator)/Decimal(x.denominator), 'f') for x in points]
+    output = {'schema_version':2,'scale':SCALE,'axis':'funds / own baseline basket expenditure','range':[0,float(maximum)],'breakpoints':labels, 'classes':list(CLASSES),'parameters':config,'budget_quantization':{'baseline_alignment_ticks':align_ticks,'absolute_error_bound':str(Decimal(align_ticks)/SCALE)},'populations':{}}
     for pop,(totals,fallback) in baselines(config).items():
         baseline = int((sum(totals)*SCALE).to_integral_value(rounding=ROUND_HALF_UP))
-        baseline += (-baseline)%step.denominator
+        baseline += (-baseline)%align_ticks
         nodes=[]
         for k in range(count+1):
             x=float(points[k])
@@ -82,7 +88,8 @@ def generate(config):
                     raise ValueError(f'{pop}: quantized category shares violate trends')
         segments=[]
         for i,(a,b) in enumerate(zip(nodes,nodes[1:])):
-            slopes=[Fraction(y-x)/step for x,y in zip(a,b)]
+            step_i = points[i+1] - points[i]
+            slopes=[Fraction(y-x)/step_i for x,y in zip(a,b)]
             segments.append({'x0':labels[i],'x1':labels[i+1],'slope_ticks':list(map(str,slopes)),'intercept_ticks':[str(Fraction(v)-m*points[i]) for v,m in zip(a,slopes)]})
         output['populations'][pop]={'breakpoints':labels,'baseline_ticks':baseline,'raw_baseline':str(sum(totals)),'baseline_quantization_delta':str(Decimal(baseline)/SCALE-sum(totals)),'baseline_class_values':list(map(str,totals)),'unsubscribed_necessity_fallback':str(fallback),'nodes_ticks':nodes,'segments':segments}
     return output

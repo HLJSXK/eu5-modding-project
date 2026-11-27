@@ -26,11 +26,21 @@ class EngelTests(unittest.TestCase):
         config=json.loads((ROOT/'data/engel_curves.json').read_text(encoding='utf-8-sig'))
         data=generate(config)
         self.assertEqual(data,generate(config))
+        points = list(map(Fraction, data['breakpoints']))
+        self.assertEqual(points, [Fraction(str(x)) for x in config['breakpoints']])
+        self.assertEqual(len(points), 17)
+        self.assertEqual(points[8], 1)
+        align_ticks = data['budget_quantization']['baseline_alignment_ticks']
+        self.assertEqual(align_ticks, 20)
+        self.assertEqual(Fraction(data['budget_quantization']['absolute_error_bound']), Fraction(align_ticks, SCALE))
+        samples = sorted(set(points) | {Fraction(k, 160) for k in range(1601)})
         for record in data['populations'].values():
+            self.assertEqual(record['baseline_ticks'] % align_ticks, 0)
+            for x, node in zip(points, record['nodes_ticks']):
+                self.assertEqual(evaluate(record, x), node)
             previous=[Fraction(0)]*3
             previous_shares=None
-            for k in range(1601):
-                x=Fraction(k,160)
+            for x in samples:
                 values=evaluate(record,x)
                 self.assertEqual(sum(values),record['baseline_ticks']*x)
                 self.assertTrue(all(v>=p for v,p in zip(values,previous)))
@@ -42,7 +52,7 @@ class EngelTests(unittest.TestCase):
                     previous_shares=shares
                 previous=values
             with self.assertRaises(ValueError): evaluate(record,11)
-            self.assertLess(abs(Fraction(record['raw_baseline'])-Fraction(record['baseline_ticks'],SCALE)),Fraction(8,SCALE))
+            self.assertLess(abs(Fraction(record['raw_baseline'])-Fraction(record['baseline_ticks'],SCALE)),Fraction(align_ticks,SCALE))
         self.assertEqual(data['populations']['tribesmen']['baseline_ticks'],0)
 
     def test_export_and_empty_categories(self):

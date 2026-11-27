@@ -1,0 +1,190 @@
+# Prototype: second-layer tooltip on the 购买力 (purchasing power) rows.
+# One tooltip type per estate pool; the caller attaches it with tooltipwidget.
+# Content = exact percentages + a normalised piechart of the three Engel tiers.
+#
+# This file is a design prototype for the offline renderer only. It is not
+# shipped, not generated, and not referenced by any src/ target.
+
+types EngelEstateTooltipPrototype {
+	# ---------------------------------------------------------------- shared body
+	# One row: tier label | percentage | amount. Fixed widths, autoresize off -
+	# text_single inherits autoresize = yes and would collapse the columns.
+	type engel_tier_row = hbox {
+		layoutpolicy_horizontal = expanding
+		size = { -1 24 }
+		spacing = 6
+
+		widget = {
+			size = { 4 14 }
+			block "engel_tier_swatch" {
+				background = { using = color_turquoise_texture }
+			}
+		}
+
+		text_single = {
+			size = { 64 24 }
+			autoresize = no
+			fontsize = 13
+			align = left|nobaseline
+			block "engel_tier_label" { text = "SOL_SUBTIER_REQUIRED" }
+		}
+
+		text_single = {
+			size = { 62 24 }
+			autoresize = no
+			fontsize = 13
+			align = right|nobaseline
+			block "engel_tier_share" { raw_text = "0.0%" }
+		}
+
+		text_single = {
+			size = { 96 24 }
+			autoresize = no
+			fontsize = 13
+			align = right|nobaseline
+			block "engel_tier_amount" { raw_text = "0" }
+		}
+
+		expand = {}
+	}
+
+	# ---------------------------------------------------------------- tooltip
+	# ContextualTooltipType supplies the frame, the header and the 10px content
+	# margin. Everything below lives inside block "tooltip_content".
+	type engel_estate_tooltip = ContextualTooltipType {
+		blockoverride "title_icon" {
+			icon = {
+				name = "sol_engel_tier"
+				using = tooltip_title_icon_size
+				texture = "gfx/interface/sol_proto/tier_need.dds"
+				texture_density = 2
+			}
+		}
+		blockoverride "title_text" {
+			text = "SOL_ENGEL_TT_TITLE"
+		}
+
+		blockoverride "tooltip_content" {
+			vbox = {
+				layoutpolicy_horizontal = expanding
+				spacing = 6
+
+				# head: y / segment / basket, three fixed columns
+				hbox = {
+					layoutpolicy_horizontal = expanding
+					spacing = 8
+
+					vbox = {
+						size = { 84 -1 }
+						layoutpolicy_horizontal = fixed
+						text_single = { autoresize = yes fontsize = 11 default_format = "#weak" text = "SOL_ENGEL_TT_Y" }
+						text_single = { autoresize = yes fontsize = 20 default_format = "#high" raw_text = "[FixedPointToFloat(ScriptValue('engel_y_display'))|2]" }
+					}
+
+					vbox = {
+						size = { 74 -1 }
+						layoutpolicy_horizontal = fixed
+						text_single = { autoresize = yes fontsize = 11 default_format = "#weak" text = "SOL_ENGEL_TT_SEGMENT" }
+						text_single = { autoresize = yes fontsize = 20 raw_text = "[FixedPointToInt(ScriptValue('engel_segment_display'))]/16" }
+					}
+
+					vbox = {
+						size = { 108 -1 }
+						layoutpolicy_horizontal = fixed
+						text_single = { autoresize = yes fontsize = 11 default_format = "#weak" text = "SOL_ENGEL_TT_BASKET" }
+						text_single = { autoresize = yes fontsize = 20 raw_text = "[FixedPointToFloat(ScriptValue('engel_basket_display'))|0]" }
+					}
+
+					expand = {}
+				}
+
+				widget = {
+					size = { 300 1 }
+					background = { using = color_gold_texture alpha = 0.45 }
+				}
+
+				# pie + tier rows side by side
+				hbox = {
+					layoutpolicy_horizontal = expanding
+					spacing = 12
+
+					widget = {
+						size = { 88 88 }
+						layoutpolicy_horizontal = fixed
+
+						piechart = {
+							size = { 88 88 }
+							using = piechart_angles
+							using = bg_circle_piechart
+
+							pieslice = {
+								name = "engel_slice_need"
+								texture = "gfx/interface/pie_charts/pie_chart_alpha_80.dds"
+								color = { 0.769 0.541 0.243 1 }
+								block "engel_slice_need_value" { value = "61" }
+							}
+							pieslice = {
+								name = "engel_slice_daily"
+								texture = "gfx/interface/pie_charts/pie_chart_alpha_80.dds"
+								color = { 0.408 0.620 0.361 1 }
+								block "engel_slice_daily_value" { value = "27" }
+							}
+							pieslice = {
+								name = "engel_slice_luxury"
+								texture = "gfx/interface/pie_charts/pie_chart_alpha_80.dds"
+								color = { 0.502 0.541 0.588 1 }
+								block "engel_slice_luxury_value" { value = "12" }
+							}
+						}
+					}
+
+					vbox = {
+						layoutpolicy_horizontal = expanding
+						layoutpolicy_vertical = expanding
+						spacing = 2
+
+						engel_tier_row = {
+							blockoverride "engel_tier_swatch" {
+								background = { using = color_turquoise_texture }
+							}
+							blockoverride "engel_tier_label" { text = "SOL_SUBTIER_REQUIRED" }
+							blockoverride "engel_tier_share" {
+								raw_text = "[FixedPointToFloat(ScriptValue('engel_share_need_display'))|=1%]"
+								fonttintcolor = { 0.769 0.541 0.243 1 }
+							}
+							blockoverride "engel_tier_amount" { raw_text = "[FixedPointToFloat(ScriptValue('engel_amount_need_display'))|2]" }
+						}
+
+						engel_tier_row = {
+							blockoverride "engel_tier_label" { text = "SOL_SUBTIER_DAILY" }
+							blockoverride "engel_tier_share" {
+								raw_text = "[FixedPointToFloat(ScriptValue('engel_share_daily_display'))|=1%]"
+								fonttintcolor = { 0.408 0.620 0.361 1 }
+							}
+							blockoverride "engel_tier_amount" { raw_text = "[FixedPointToFloat(ScriptValue('engel_amount_daily_display'))|2]" }
+						}
+
+						engel_tier_row = {
+							blockoverride "engel_tier_label" { text = "SOL_SUBTIER_LUXURY" }
+							blockoverride "engel_tier_share" {
+								raw_text = "[FixedPointToFloat(ScriptValue('engel_share_luxury_display'))|=1%]"
+								fonttintcolor = { 0.502 0.541 0.588 1 }
+							}
+							blockoverride "engel_tier_amount" { raw_text = "[FixedPointToFloat(ScriptValue('engel_amount_luxury_display'))|2]" }
+						}
+
+						expand = {}
+					}
+				}
+
+				text_multi = {
+					layoutpolicy_horizontal = expanding
+					max_width = 288
+					fontsize = 10
+					default_format = "#weak"
+					block "engel_note" { text = "SOL_ENGEL_TT_NOTE" }
+				}
+			}
+		}
+	}
+}

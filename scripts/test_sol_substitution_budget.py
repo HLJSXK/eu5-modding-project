@@ -20,17 +20,15 @@ def oracle(groups, quantities, prices, external, weights, supplied, market_price
     memberships={g:sum(g in members for members in groups.values()) for g in quantities}
     supported={g for g in quantities if g in supplied and weights[g]>0 and external[g]>0}
     allocated=dict.fromkeys(quantities,0)
-    used=set()
     for members in groups.values():
         active=[g for g in members if g in supported]
-        budget=sum(quantities[g]*prices[g]*external[g]/memberships[g] for g in members if g in quantities and external[g]>0)
+        budget=sum(quantities[g]*prices[g]/memberships[g] for g in members if g in quantities)
         preferences={g:quantities[g]*external[g]*weights[g]/memberships[g] for g in active if prices[g]>0}
         cost=sum(preferences[g]*max(0,market_prices[g]) for g in preferences)
         if cost>0 and budget>0:
             for g in preferences:
                 allocated[g]+=budget*preferences[g]/cost
-                used.add(g)
-    return {g:allocated[g]/(quantities[g]*external[g]) if g in used and quantities[g]*external[g]>0 else 1.
+    return {g:allocated[g]/quantities[g] if quantities[g]>0 else 1.
             for g in quantities}
 
 
@@ -87,7 +85,7 @@ class BudgetTests(unittest.TestCase):
                     goods = set(g for members in groups.values() for g in members)
                     e = {g: (.25 if i%2 else 2.) for i,g in enumerate(sorted(rt.prices))}
                     w = {g: (1. if neutral is True else [.25,.5,1.,2.][i%4]) for i,g in enumerate(sorted(rt.prices))}
-                    country = Scope('country', external={g:v-1 for g,v in e.items()})
+                    country = Scope('country', diet={g:v-1 for g,v in e.items()}, external={g:7. for g in e})
                     supplied=set(rt.prices) if neutral not in ('shortage','empty') else {g for i,g in enumerate(sorted(rt.prices)) if neutral=='shortage' and i%2==0}
                     country.locations = [Scope('location', owner=country, market=rt.market(w,supplied=supplied), pops={'nobles':100})]
                     current_prices = {g:p * ([.4,1.,2.,4.][i%4] if isinstance(neutral,str) else 1.) for i,(g,p) in enumerate(rt.prices.items())}
@@ -97,10 +95,10 @@ class BudgetTests(unittest.TestCase):
                     expected = oracle(groups,q,rt.prices,e,w,supplied,current_prices)
                     for g in goods:
                         self.assertAlmostEqual(country.variables['sol_sub_multiplier_'+g],expected[g],places=10)
-                    before = sum(q[g]*rt.prices[g]*e[g] for g in goods)
-                    after = sum(q[g]*current_prices[g]*e[g]*country.variables['sol_sub_multiplier_'+g] for g in goods if g in supplied)
+                    before = sum(q[g]*rt.prices[g] for g in goods)
+                    after = sum(q[g]*current_prices[g]*country.variables['sol_sub_multiplier_'+g] for g in goods if g in supplied)
                     memberships={g:sum(g in members for members in groups.values()) for g in goods}
-                    served=sum(sum(q[g]*rt.prices[g]*e[g]/memberships[g] for g in members)
+                    served=sum(sum(q[g]*rt.prices[g]/memberships[g] for g in members)
                                for members in groups.values() if any(g in supplied for g in members))
                     self.assertAlmostEqual(served,after,places=10)
                     self.assertAlmostEqual(country.variables['sol_sub_unmet_budget_total'],100*(before-served),places=8)
@@ -116,7 +114,7 @@ class BudgetTests(unittest.TestCase):
         missing=response(w,{'b'},groups,quantities=q,prices=base,external=e,market_prices=market)
         self.assertEqual(missing['b'],2.)  # Missing A's target budget is retained and goes to B.
         zero=response(w,set(q),groups,quantities=q,prices=base,external=e,market_prices=dict.fromkeys(q,0.))
-        self.assertEqual(zero,dict.fromkeys(q,1.))  # Explicit neutral fallback; no fake denominator.
+        self.assertEqual(zero,dict.fromkeys(q,0.))  # No cost denominator: retain unmet budget and allocate zero.
 
     def test_random_market_price_group_conservation(self):
         rng=random.Random(20261114)
@@ -130,7 +128,7 @@ class BudgetTests(unittest.TestCase):
             r=response(weights,set(q),groups,quantities=q,prices=base,external=external,market_prices=market)
             expected=oracle(groups,q,base,external,weights,set(q),market)
             for g in q: self.assertAlmostEqual(r[g],expected[g])
-            self.assertAlmostEqual(sum(q[g]*market[g]*external[g]*r[g] for g in q),sum(q[g]*base[g]*external[g] for g in q))
+            self.assertAlmostEqual(sum(q[g]*market[g]*r[g] for g in q),sum(q[g]*base[g] for g in q))
 
     def test_two_goods_and_random_overlap(self):
         groups = {'one': ['a', 'b']}
@@ -157,11 +155,11 @@ class BudgetTests(unittest.TestCase):
             for g in goods:
                 self.assertAlmostEqual(actual[g], expected[g])
             # Only supplied goods receive the allocation; an empty group keeps
-            # its entire target as unmet, and fallback potential demand is not spending.
+            # its entire target as unmet; zero preference creates no fallback spending.
             memberships={g:sum(g in members for members in groups.values()) for g in goods}
-            served_budget=sum(sum(q[g]*p[g]*e[g]/memberships[g] for g in members)
+            served_budget=sum(sum(q[g]*p[g]/memberships[g] for g in members)
                               for members in groups.values() if any(g in supplied and e[g]>0 for g in members))
-            supplied_cost=sum(q[g]*p[g]*e[g]*actual[g] for g in supplied)
+            supplied_cost=sum(q[g]*p[g]*actual[g] for g in supplied)
             self.assertAlmostEqual(served_budget,supplied_cost)
             neutral = response(dict.fromkeys(goods, 1), supplied, groups, quantities=q, prices=p, external=e)
             neutral_expected=oracle(groups,q,p,e,dict.fromkeys(goods,1),supplied)
@@ -171,7 +169,7 @@ class BudgetTests(unittest.TestCase):
         rows = _load_good_rows()
         rt = Runtime(rows)
         external = {g: (.25 if i % 2 else 2.) for i, g in enumerate(CORE)}
-        country = Scope('country', external={g: e-1 for g,e in external.items()})
+        country = Scope('country', diet={g: e-1 for g,e in external.items()}, external={g:7. for g in external})
         market_prices={g:p * (2. if i%2 else .5) for i,(g,p) in enumerate(rt.prices.items())}
         scenarios = []
         rng = random.Random(9)
@@ -188,8 +186,8 @@ class BudgetTests(unittest.TestCase):
             denominator = sum(n*q[g] for n,q,_ in scenarios)
             expected = sum(n*q[g]*r[g] for n,q,r in scenarios)/denominator if denominator else 1
             self.assertAlmostEqual(country.variables['sol_sub_multiplier_'+g], expected)
-        before = sum(n*q[g]*rt.prices[g]*external[g] for n,q,_ in scenarios for g in CORE)
-        after = sum(n*q[g]*market_prices[g]*external[g]*country.variables['sol_sub_multiplier_'+g] for n,q,_ in scenarios for g in CORE)
+        before = sum(n*q[g]*rt.prices[g] for n,q,_ in scenarios for g in CORE)
+        after = sum(n*q[g]*market_prices[g]*country.variables['sol_sub_multiplier_'+g] for n,q,_ in scenarios for g in CORE)
         self.assertAlmostEqual(before, after)
         snapshot = {g: country.variables['sol_good_effective_'+g] for g in CORE}
         rt.run('sol_refresh_country_substitution', country)
@@ -219,9 +217,9 @@ class BudgetTests(unittest.TestCase):
         rt.run('sol_refresh_country_substitution',country)
         self.assertEqual(country.variables['sol_sub_unmet_budget_total'],0)
         for g in CORE: rt.maps[('sol_market_consumes_'+g,id(market))]=0
-        country.external={g:1. for g in CORE}  # external effective doubles
+        country.external={g:1. for g in CORE}  # Legacy global demand is ignored by budgets.
         rt.run('sol_refresh_country_substitution',country)
-        self.assertAlmostEqual(country.variables['sol_sub_unmet_budget_total'],2*budget)
+        self.assertAlmostEqual(country.variables['sol_sub_unmet_budget_total'],budget)
         rt.enabled=False
         rt.run('sol_refresh_country_substitution',country)
         self.assertFalse(any(k.startswith('sol_sub_unmet_budget_') for k in country.variables))
@@ -244,7 +242,7 @@ class BudgetTests(unittest.TestCase):
                       for _,price,values in rows for pop in POPS)
         self.assertLess(maximum, d(2)**31)
         print('Scaled maximum q*p0 (E=1):', maximum,
-              '; E multiplies this bound; engine numeric range is not proven here.')
+              '; preference E does not change this budget bound; engine numeric range is not proven here.')
 
     def test_operation_order_decimal_overlap(self):
         # Each arithmetic operation truncates, matching generated expression order.
@@ -265,14 +263,14 @@ class BudgetTests(unittest.TestCase):
                 budget = weighted = d(0)
                 for g in members:
                     v = d(100000)
-                    for factor in (q[g], p[g], e[g]):
+                    for factor in (q[g], p[g]):
                         v = t(v*factor)
                     v = t(v/d(memberships[g]))
                     slices[g] = v
                     budget = t(budget+v)
-                    weighted = t(weighted+t(v*weights[g]))
+                    weighted = t(weighted+t(t(v*weights[g])*e[g]))
                 for g in members:
-                    v = t(weights[g]*budget)
+                    v = t(t(weights[g]*e[g])*budget)
                     v = t(v/weighted)
                     v = t(v/d(memberships[g]))
                     current[g] = t(current[g]+v)
@@ -281,19 +279,23 @@ class BudgetTests(unittest.TestCase):
             # Each ratio has two division truncations, each below one tick;
             # alpha splits can contribute up to three slices. Budget truncation
             # sensitivity is separately bounded from the minimum scaled budget.
-            minimum = min(q[g]*p[g]*e[g]*100000/d(memberships[g]) for g in 'abcd')
+            minimum = min(q[g]*p[g]*100000/d(memberships[g]) for g in 'abcd')
             tolerance = 6*tick + 12*tick/minimum
             self.assertLess(error, tolerance)
-            # Tight regression threshold for these explicit fixtures: two output
-            # lattice ticks. Keep the looser analytic sensitivity bound visible.
-            self.assertLessEqual(error, 2*tick)
-            money_error = abs(sum(q[g]*p[g]*e[g]*(current[g]-1) for g in 'abcd'))
+            # Weight-side E adds a truncation in each allocation numerator:
+            # t(w*budget) becomes t(t(w*E)*budget); denominator accumulation
+            # similarly uses two preference multiplications instead of one.
+            # The explicit fixture ceiling therefore includes one extra output
+            # lattice tick (three versus two). This is not a universal bound;
+            # the independent minimum-budget analytic bound above remains.
+            self.assertLessEqual(error, 3*tick)
+            money_error = abs(sum(q[g]*p[g]*(current[g]-1) for g in 'abcd'))
             print('Decimal overlap max response error:', error,
                   'derived bound:', tolerance, 'budget drift:', money_error)
+            # Equal price preferences still reflect E: compare with the
+            # independent weight oracle instead of expecting neutral quantities.
             if all(w == 1 for w in weights.values()):
-                # Three memberships produce .33333*3=.99999 under truncation.
-                self.assertEqual(current['a'], d('.99999'))
-                self.assertLessEqual(max(abs(v-1) for v in current.values()), tick)
+                self.assertGreater(current['c'], current['a'])
 
 
 if __name__ == '__main__':

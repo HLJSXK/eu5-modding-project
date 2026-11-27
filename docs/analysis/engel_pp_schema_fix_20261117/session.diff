@@ -1,0 +1,212 @@
+--- before/scripts/gen_sol_jtg_compat.py
++++ after/scripts/gen_sol_jtg_compat.py
+@@ -781,9 +781,15 @@
+ def _new_substitution_blocks(text):
+     # Base goods retain their existing, identical scale/display/auto definitions.
+     result = [GENERATED_HEADER.rstrip()]
++    # Readiness names are shared, but their schema identities are target-specific.
++    ready_helpers = {
++        'sol_engel_target_goods_ready_display',
++        'sol_pp_ui_ready_display',
++        'sol_engel_ui_ready_display',
++    }
+     for match in re.finditer(r"(?m)^(sol_\w+)\s*=\s*\{", text):
+         key = match.group(1)
+-        if key == 'sol_engel_target_goods_ready_display' or any(
++        if key in ready_helpers or any(
+             key == f"sol_substitute_{g}"
+             or key.startswith(f"sol_substitute_{g}_")
+             or (
+@@ -797,7 +803,7 @@
+             for g in EXPECTED_DEMAND_GOODS
+         ):
+             body, _ = _collect_brace_block(text, text.index("{", match.start()))
+-            result.append(f"{'REPLACE:' if key=='sol_engel_target_goods_ready_display' else ''}{key} = {{{body}}}\n")
++            result.append(f"{'REPLACE:' if key in ready_helpers else ''}{key} = {{{body}}}\n")
+     return "\n".join(result) + "\n"
+ 
+ 
+--- before/scripts/test_sol_engel_runtime.py
++++ after/scripts/test_sol_engel_runtime.py
+@@ -434,6 +434,30 @@
+         for k,v in first.items(): self.assertAlmostEqual(l.variables[k],v)
+         self.assertNotIn('sol_engel_funds_prepared',l.variables)
+         self.assertFalse(any(name.startswith(('sol_engel_ref_','sol_engel_final_','sol_engel_population_')) for name,_ in rt.maps))
++
++    def test_packaged_ui_schema_helpers_match_effect_producers(self):
++        # Read the final generated packages, not render_values(profile): JTG filters it.
++        helpers={'sol_pp_ui_ready_display':'sol_pp_ui_schema','sol_engel_ui_ready_display':'sol_engel_ui_schema'}
++        def walk(nodes):
++            for node in nodes:
++                yield node
++                if isinstance(node.value,list):yield from walk(node.value)
++        for target in ('stable','sol_standalone','sol_pp_compatibility_submod','sol_mnt_compatibility_submod','sol_jtg_compatibility_submod'):
++            with self.subTest(target=target):
++                roots=[ROOT/'src'/('sol_standalone' if target=='sol_standalone' else 'stable')]
++                if target not in ('stable','sol_standalone'):roots.append(ROOT/'src'/target)
++                values={};effects={}
++                for root in roots:
++                    for path in sorted((root/'in_game/common/script_values').glob('*.txt')):
++                        values.update({n.key.removeprefix('REPLACE:'):n.value for n in parse(path.read_text(encoding='utf-8-sig'))})
++                    for path in sorted((root/'in_game/common/scripted_effects').glob('*.txt')):
++                        effects.update({n.key.removeprefix('REPLACE:'):n.value for n in parse(path.read_text(encoding='utf-8-sig'))})
++                for helper,marker in helpers.items():
++                    producer='sol_pp_finalize_display' if marker=='sol_pp_ui_schema' else 'sol_engel_finalize_display'
++                    writes=[next(c.value for c in n.value if c.key=='value') for n in walk(effects[producer])
++                            if n.key=='set_variable' and any(c.key=='name' and c.value==marker for c in n.value)]
++                    reads=[n.value for n in walk(values[helper]) if n.key=='var:'+marker]
++                    self.assertEqual(reads,writes,f'{target}: packaged {helper} must match {producer}')
+ 
+     def test_five_generated_target_interfaces(self):
+         import gen_sol_pp_compat as pp
+@@ -503,7 +527,65 @@
+                 self.assertEqual(country.variables['sol_engel_tribesmen_sum'],0)
+                 self.assertEqual(rt.value('sol_engel_target_goods_ready_display',country),1)
+                 self.assert_sorted_goods(rt,country)
++                rt.run('sol_solve_country_pop_demand',country)
++                for scope in (loc,country):
++                    self.assertEqual(rt.value('sol_pp_ready_display',scope),1,target)
++                    self.assertEqual(rt.value('sol_engel_ready_display',scope),1,target)
++                    self.assertAlmostEqual(rt.value('sol_pp_nobles_funds_display',scope),loc.variables['input_nobles'],delta=.001)
++                    self.assertAlmostEqual(rt.value('sol_pp_nobles_y_display',scope),expected_y,delta=5e-5)
++                    self.assertAlmostEqual(rt.value('sol_pp_nobles_balance_display',scope),expected_y-1,delta=5e-5)
++                    self.assertAlmostEqual(rt.value('sol_engel_nobles_need_share_display',scope),scope.variables['sol_engel_nobles_need']/scope.variables['sol_engel_nobles_sum'])
++                if target=='sol_jtg_compatibility_submod':self.assert_jtg_hud_cached_display(rt,country)
+                 print('Full Engel effects executed:',target)
++
++    def assert_jtg_hud_cached_display(self, runtime, country):
++        """Expand the shipped JTG HUD caller plus its Engel child using composed getters."""
++        sys.path[:0]=[str(ROOT/'ai_gui_assessment/renderer')]
++        import json,os,re
++        from gui import GuiDB,Expander,collect_files
++        from engine import Engine
++        from data import Evaluator,Formats,Loc,TextIcons
++        from test_sol_engel_ui import bind_sorted_goods,visible_elements
++        base=ROOT/'src/stable';jtg=ROOT/'src/sol_jtg_compatibility_submod'
++        files=collect_files(mod_root=base)+list((jtg/'in_game/gui').rglob('*.gui'))
++        db=GuiDB(files);log=[];ex=Expander(db,log);loc=Loc()
++        for root in (base,jtg):
++            for path in (root/'main_menu/localization/english').glob('*.yml'):
++                for line in path.read_text(encoding='utf-8-sig').splitlines():
++                    match=Loc.LINE_RE.match(line)
++                    if match:loc.d[match[1]]=match[2].replace('\\n','\n')
++        values={key:runtime.value(key,country) for key in runtime.script_values
++                if key.startswith(('sol_pp_','sol_engel_')) and key.endswith('_display')}
++        ev=Evaluator([(r"Player\.MakeScope\.ScriptValue\('((?:sol_pp_|sol_engel_)\w+)'\)",lambda m:values[m[1]]),
++                      (r"Player\.GetGovernment\.GetEstateFromKey\('[^']+'\)\.ExistsForCountry",True),
++                      (r"UIAction\.HasAnyClickModifierAvailable",False)],loc,log)
++        bind_sorted_goods(ev,runtime,country,loc)
++        engine=Engine(ex,ev,loc,Formats(),TextIcons(),1)
++        path=jtg/'in_game/gui/SOL_lshud.gui'
++        node=next(n for n in db.roots[str(path)] if n.key=='widget')
++        hud=ex.build(node.key,node.value,{},str(path),node.line)
++        def walk(element):
++            yield element
++            for child in element.children:yield from walk(child)
++        section=next(e for e in walk(hud) if e.props.get('name')=='sol_lshud4_section_2')
++        outer=ex.build_lazy(section.tooltipwidget)
++        w,h=engine.measure(outer,None)['hint'];engine.place(outer,0,0,w,h)
++        row=next(e for e in visible_elements(engine,outer) if e.props.get('name')=='sol_balance_estate_row_nobles')
++        numeric=next(e for e in visible_elements(engine,row) if e.props.get('name')=='sol_balance_value')
++        power=engine.text_of(numeric)
++        expected=f"{100*values['sol_pp_nobles_balance_display']:.1f}%"
++        self.assertIn(expected,power)
++        child=ex.build_lazy(row.tooltipwidget)
++        w,h=engine.measure(child,None)['hint'];engine.place(child,0,0,w,h)
++        budget=next(e for e in visible_elements(engine,child) if e.props.get('name')=='sol_engel_budget_sum')
++        amount=engine.text_of(budget)
++        self.assertIn(f"{values['sol_engel_nobles_sum_display']:.2f}",amount)
++        report={'caller':str(path),'target':'sol_jtg_compatibility_submod','power_text':power,'engel_budget_text':amount,
++                'pp_ready':values['sol_pp_ready_display'],'engel_ready':values['sol_engel_ready_display'],
++                'scope':'Offline actual generated base+JTG getters/effects/HUD caller; not native deployment acceptance'}
++        if os.environ.get('SOL_PP_SCHEMA_PREVIEW_OUT'):
++            out=Path(os.environ['SOL_PP_SCHEMA_PREVIEW_OUT']);out.mkdir(parents=True,exist_ok=True)
++            (out/'jtg_actual_hud_dom.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
+ 
+     def test_solve_order(self):
+         text=(ROOT/'src/stable/in_game/common/scripted_effects/A_SOL_economy_effects.txt').read_text(encoding='utf-8-sig')
+--- before/docs/knowledge/risk_cards/sol_engel_frontend.md
++++ after/docs/knowledge/risk_cards/sol_engel_frontend.md
+@@ -2,6 +2,14 @@
+ 
+ Evidence: user decisions in the 2026-11-13 frontend implementation chat and the authorized 2026-11-16 budget-target update.
+ 
++
++## JTG presentation-schema packaging regression (2026-11-17)
++
++The user first reported noticeably less stutter, then immediately reported that purchasing power no longer displayed. The improvement is **confounded by the display failure and is not a successful performance acceptance result**. Do not record the caching optimization as natively effective until display restoration and performance are checked together. No FPS, millisecond or profiler measurement isolates any binding, closed-tooltip update frequency, or all mod/save combinations.
++
++Root cause verified from actual generated packages: JTG's runtime published `sol_pp_ui_schema = 393609861`, but `_new_substitution_blocks` omitted `sol_pp_ui_ready_display` and `sol_engel_ui_ready_display`. They inherited the base getters requiring `517559921`, so both location/country purchasing-power and budget readiness remained false even after a full economic refresh. The shipped JTG goods-ready override was present, which is why the previous five-target test's goods-only assertions passed. Deployment files in the game's `game/mod/stable` and `game/mod/sol_jtg_compatibility_submod` matched the affected worktree files; recent logs mounted both, but mount records alone are not a complete active-playset proof.
++
++The JTG packaging filter must preserve all three target-specific readiness helpers as explicit `REPLACE` definitions. Regression checks compose the final generated base/compatibility value and effect files, match the producer and consumer identities, then run the actual country driver and assert country **and** location PP readiness, funds, y/balance and Engel readiness/shares. Never substitute unfiltered `render_values(profile)` output or manually inject a matching schema into a fixture. This repair changes no cache arithmetic, lifecycle, migration, economic demand or GUI write behavior. Offline restoration is verified separately from the user's next native display/performance check.
+ 
+ ## Cached presentation and hidden-tooltip constraint (2026-11-17)
+ 
+--- before/docs/guides/EU5_GUI_SOL_Notes.md
++++ after/docs/guides/EU5_GUI_SOL_Notes.md
+@@ -391,3 +391,9 @@
+ ### Engel tooltip attachment repair (2026-11-13)
+ 
+ User runtime errors at SOL_lshud.gui:250/292/316/340 exposed an invalid item description. Instantiate each sol_engel_*_tooltip type as the single child of tooltipwidget. The shared row generator and all 11 consumers are repaired; native Estate_tooltip templates are preserved. Shared renderer now enforces the item-description boundary. Offline rendering from the actual HUD attachment succeeds; native confirmation after rebuild/relaunch remains pending.
++
++### Target-specific display getters must survive compatibility packaging (2026-11-17)
++
++**[User-reported native regression; source and final-package offline reproduction; native repair acceptance pending.]** Caching PP/Engel formulas added target-specific ready helpers. JTG's final values filter omitted the two new helpers, inheriting base schema 517559921 while its runtime wrote 393609861. A normal solve could therefore not restore location/country purchasing-power or budget display. Preserve all three target-ready helpers as explicit REPLACE definitions, and test the final base+compatibility composition, both scope levels and the real HUD caller; validating the shared renderer or goods-ready getter alone misses this failure.
++
++The user's earlier report of improved stutter was immediately followed by the missing-display report. Treat performance acceptance as unresolved until the display is restored and tested in the same native scene. Unopened tooltips and the offline renderer's lazy behavior must not be used to exclude binding evaluation; a ScriptValue ending in display is not automatically cached. This case identifies a packaging regression, not the unique cause of stutter or a measured native evaluation frequency. See the Engel frontend risk card and the 2026-11-17 schema-fix evidence.
+--- before/docs/knowledge/BRIEF.md
++++ after/docs/knowledge/BRIEF.md
+@@ -750,6 +750,7 @@
+ | scripted_values | location | Using actual tax base divided by clamped control as the SOL income pool's wealth source. | Use location_potential_tax_base minus location_tax_base times the estate tax rate. Keep tax-base displays and taxed components on actual tax base, then retain existing estate shares and maintenance deductions. Preserve legacy display aliases without control division. | All five deploy targets inherit the base income values. Offline regressions cover zero/low control, zero tax base with positive wealth, zero wealth, distinct tax rates and maintenance. See shared location_wealth_inferred_from_tax_base_control for the engine interface evidence. |
+ | script | location | Recovering SOL trade profits by dividing monthly_trade_income by crown power alone, adding residual trade profits into the taxable local wealth pool, or predividing a small trade pool by a large national capacity sum. | Use the total modifier:trade_income coefficient, subtract actual crown income once, allocate by local capacity times one plus local capacity modifier, then normalize five non-crown local estate powers. Multiply pool by local weight before division; add cached shares after local taxes and before maintenance/savings. Guard cache ownership and clear zero paths on refresh. | SOL allocation policy, not a claim about native geographic profit routing. Five-decimal intermediate truncation remains; zero capacity or zero eligible power leaves that share undistributed. No GUI script execution or additional monthly AI solve is introduced. |
+ | scripted_values | country | Letting goods demand bonuses, native nonzero culture/religion factors or current prices increase SOL reference group budgets; using taboo populations in a good's eligible denominator. | Keep fixed emitted-quantity/reference-price group budgets, move nonzero bonuses to within-group weights, apply target-local Engel factors once, and aggregate actual market/pop/profile identities with zero masks preserved. Read the demand-budget risk card before editing. | SOL design contract verified offline. Engel powers are illustrative and uncalibrated; native cross-layer zero precedence and country aggregate application still require engine QA. The user does not require exact per-pop goods delivery; country four-stratum spending and per-good aggregate errors remain diagnostics. |
++| compatibility | gui | Adding target-specific display schemas while JTG packaging retains only the old goods-ready getter, or testing unfiltered generated values instead of the shipped overlay. | Preserve and REPLACE sol_pp_ui_ready_display, sol_engel_ui_ready_display and sol_engel_target_goods_ready_display in the final JTG values package. Compose actual base and compatibility files and assert producer/getter identity plus country and location PP/budget values after the real driver. | The 2026-11-17 user reported missing purchasing power after caching; JTG wrote 393609861 while inherited base getters required 517559921. Earlier perceived stutter improvement is confounded by the display failure, not accepted native performance evidence. This is project packaging behavior, not a new engine mechanism. |
+ 
+ ## Valid Enum Values
+ 
+--- before/docs/knowledge/anti_patterns.yaml
++++ after/docs/knowledge/anti_patterns.yaml
+@@ -715,3 +715,13 @@
+   correction: Keep fixed emitted-quantity/reference-price group budgets, move nonzero bonuses to within-group weights, apply target-local Engel factors once, and aggregate actual market/pop/profile identities with zero masks preserved. Read the demand-budget risk card before editing.
+   source: docs/knowledge/risk_cards/sol_demand_budgets.md; scripts/sol_diet_profiles.py; scripts/sol_engel_runtime.py; scripts/sol_substitution.py
+   notes: SOL design contract verified offline. Engel powers are illustrative and uncalibrated; native cross-layer zero precedence and country aggregate application still require engine QA. The user does not require exact per-pop goods delivery; country four-stratum spending and per-good aggregate errors remain diagnostics.
++
++- id: sol_jtg_packaging_drops_target_ui_ready_helpers
++  pattern: null
++  detectability: advisory
++  category: compatibility
++  scope: gui
++  bad: Adding target-specific display schemas while JTG packaging retains only the old goods-ready getter, or testing unfiltered generated values instead of the shipped overlay.
++  correction: Preserve and REPLACE sol_pp_ui_ready_display, sol_engel_ui_ready_display and sol_engel_target_goods_ready_display in the final JTG values package. Compose actual base and compatibility files and assert producer/getter identity plus country and location PP/budget values after the real driver.
++  source: scripts/gen_sol_jtg_compat.py::_new_substitution_blocks; scripts/test_sol_engel_runtime.py::test_packaged_ui_schema_helpers_match_effect_producers; tmp/engel-pp-schema-fix-20261117/before-failure.log
++  notes: The 2026-11-17 user reported missing purchasing power after caching; JTG wrote 393609861 while inherited base getters required 517559921. Earlier perceived stutter improvement is confounded by the display failure, not accepted native performance evidence. This is project packaging behavior, not a new engine mechanism.
+--- before/docs/knowledge/context_routes.yaml
++++ after/docs/knowledge/context_routes.yaml
+@@ -29,6 +29,8 @@
+   - scripts/sol_engel_ui.py
+   - scripts/test_sol_engel_ui.py
+   - scripts/gen_sol_ls_gui.py
++  - scripts/gen_sol_jtg_compat.py
++  - src/sol_jtg_compatibility_submod/in_game/common/script_values/zz_SOL_JTG_substitution_values.txt
+   - scripts/test_sol_purchasing_power.py
+   - docs/design/engel_ui/
+   card: sol_engel_frontend.md
+@@ -224,6 +226,8 @@
+   - tooltip未打开
+   - hidden tooltip
+   - 购买力显示缓存
++  - 购买力消失
++  - JTG schema
+   - Engel frontend
+   - Malformed item desc
+   - tooltipwidget
+--- before/docs/guides/AI_Tool_Workflow_Prompt.md
++++ after/docs/guides/AI_Tool_Workflow_Prompt.md
+@@ -101,6 +101,7 @@
+ 
+ | Date | Violation | Root cause | Correct behavior |
+ |---|---|---|---|
++| 2026-11-17 | JTG purchasing power disappeared after display caching | Final JTG packaging dropped two target-ready helpers; producer 393609861 inherited getters requiring 517559921, while old tests asserted only goods readiness | Preserve three explicit target-ready overrides. Test actual shipped base+compatibility files and country/location values, then native display before accepting performance feedback. See sol_jtg_packaging_drops_target_ui_ready_helpers. |
+ | 2026-11-14 | Proposed trade inverse used crown power alone | Extra trade-income modifiers also take income from estates | Use the total trade-income coefficient; allocate the residual by local capacity then non-crown power, after local tax and before maintenance/savings. Guard cache ownership and multiply before dividing. See sol_trade_income_double_tax_or_crown_only_inverse. |
+ | 2026-11-09 | SOL inferred wealth from tax base / max(control, 1%) | Zero/low control destroys or understates wealth | Read location_potential_tax_base; income pool is W minus actual tax base times estate rate. Preserve maintenance and actual-tax semantics. See SOL_Direct_Wealth_20261109.md; source/offline verified, native acceptance pending. |
+ | 2026-11-03 | Evaluated adoption trap: replacing independent SOL commodity x with native movement presence | Native propagation looks reusable, but supporters represent religious conversion or cultural assimilation | Preserve commodity semantics and x+q. Require targetless propagation, identity preservation, save/reload, concurrent commodities and reversible decay before adoption. See obsession/08 section 1.1; source review only, no failed runtime experiment claimed. |

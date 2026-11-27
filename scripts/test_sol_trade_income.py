@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class TradeRuntime(WealthRuntime):
     def __init__(self, target="stable", fixed=False):
         super().__init__(target)
+        # Exercise the real merged funds helper rather than the price-stage fixture stub.
+        self.engel = True
         self.fixed = fixed
         self.reads = Counter()
         self.effects.update({n.key: n.value for n in parse(render_effects())})
@@ -173,8 +175,10 @@ class TradeTests(unittest.TestCase):
             wrapper = [n.key for n in effects["sol_solve_country_pop_demand"]]
             self.assertEqual(wrapper.count("sol_prepare_country_trade_income"), 1)
             self.assertLess(wrapper.index("sol_prepare_country_trade_income"), wrapper.index("if"))
-            local = [n.key for n in effects["sol_compute_location_pop_demand"]]
+            local = [n.key for n in effects["sol_prepare_location_funds"]]
             self.assertLess(local.index("sol_compute_location_trade_income"), local.index("set_variable"))
+            self.assertLess(local.index("sol_compute_location_trade_income"), local.index("sol_pp_prepare_location"))
+            self.assertLess(wrapper.index("sol_prepare_country_trade_income"),wrapper.index("sol_refresh_country_substitution"))
             self.assertEqual((root / "script_values/SOL_trade_income_values.txt").read_text(encoding="utf-8-sig"), render_values())
         for target in ("sol_pp_compatibility_submod", "sol_mnt_compatibility_submod", "sol_jtg_compatibility_submod"):
             for path in (ROOT / "src" / target / "in_game/common/scripted_effects").glob("*.txt"):
@@ -187,6 +191,19 @@ class TradeTests(unittest.TestCase):
         for loc in c.locations:
             rt.run("sol_compute_location_trade_income", loc)
         self.assertEqual(sum(rt.reads.values()), 7 * len(c.locations) + 2)
+
+    def test_trade_funds_feed_the_shared_pp_and_engel_input(self):
+        rt,c=TradeRuntime(),fixture()
+        rt.neutral_engel=False
+        for loc in c.locations:loc.market=Scope('market')
+        location=c.locations[0]
+        location.variables['sol_location_estate_building_maintenance_burghers']=3
+        rt.run('sol_prepare_country_trade_income',c)
+        rt.run('sol_engel_prepare_location',location)
+        funds=(25-3)*1.25
+        self.assertAlmostEqual(location.variables['sol_location_burghers_liquid_funds'],funds)
+        self.assertAlmostEqual(location.variables['sol_pp_burghers_funds'],funds)
+        self.assertAlmostEqual(location.variables['sol_engel_burghers_y'],funds/location.variables['sol_pp_burghers_basket'])
 
 
 if __name__ == "__main__":

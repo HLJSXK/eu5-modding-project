@@ -112,6 +112,5 @@ def main() -> None:
         _run(["scripts/gen_sol_jtg_compat.py", *mode_args])
 
 
-
 if __name__ == "__main__":
     main()

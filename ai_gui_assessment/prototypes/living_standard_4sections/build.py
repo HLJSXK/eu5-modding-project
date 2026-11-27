@@ -78,8 +78,8 @@ TIERED = f"And({READY}, {IS('sol_ls_tier')})"
 RANKED = f"And({IS('sol_ls_rank')}, GetGlobalVariable('sol_ls_rank_count').IsSet)"
 UNRANKED = IS("sol_ls_unranked")   # single-location country, kept out of the ranking
 POWER = "Player.MakeScope"
-POWER_CONSUMED = f"GreaterThan_CFixedPoint({POWER}.ScriptValue('gls_country_base_spending_display'), {fp(0)})"
-POWER_VALUE = panel.f_coef(POWER, "gls_country_liquid_funds_display", "gls_country_base_spending_display")
+POWER_CONSUMED = f"GreaterThan_CFixedPoint({POWER}.ScriptValue('sol_pp_total_basket_display'), {fp(0)})"
+POWER_VALUE = panel.f_coef(POWER, "sol_pp_total_funds_display", "sol_pp_total_basket_display")
 
 
 def trend_select(prefix, var="sol_ls_sol_yoy_class"):
@@ -178,6 +178,7 @@ def estate_visible(e):
 
 def discounted_goods_row():
     """Six cached icon labels; filtering only runs with the substitution refresh."""
+    # TEMPORARY DIAGNOSTIC ROUND 5: legacy status guard; six cached slots remain.
     ready = f"GreaterThan_CFixedPoint({POWER}.ScriptValue('sol_substitute_status_display'), {fp(1)})"
     icons = []
     for slot in range(1, HUD_GOODS_LIMIT + 1):
@@ -504,7 +505,7 @@ LOC = {
     "SOL_LSHUD4_COL_BEST": "世界最高",
     "SOL_LSHUD4_T2_TITLE": "购买力",
     "SOL_LSHUD4_T2_SUB": "手里的钱够买多少基本生活所需。",
-    "SOL_LSHUD4_T2_NOTE": "0% 表示刚好买得起基准消费篮子；−100% 表示没有可支配资金。顶栏显示的是全国总计。",
+    "SOL_LSHUD4_T2_NOTE": "与恩格尔输入统一：购买力＝y−1，y＝资金/固定参考篮子成本。0% 对应 y＝1，−100% 表示无资金；国家总计先加总再相除。",
     "SOL_LSHUD4_T3_TITLE": "商品替代",
     "SOL_LSHUD4_T3_SUB": "缺货时改买什么。",
     "SOL_LSHUD4_T4_TITLE": "全球排名",
@@ -547,6 +548,26 @@ STATES = {
 }
 
 
+def purchasing_power_preview_values(funds_scale=1, ready=True):
+    """Explicit invented fixed-reference statistics for offline UI fixtures."""
+    pools={'nobles':(78.4,90), 'clergy':(38.25,42), 'burghers':(62.9,70),
+           'commoners':(43.63,49.4), 'tribesmen':(0,0)}
+    pools['total']=(sum(f for f,b in pools.values()),sum(b for f,b in pools.values()))
+    values={'sol_pp_ready_display':int(ready)}
+    for pool,(funds,basket) in pools.items():
+        values[f'sol_pp_{pool}_funds_display']=funds*funds_scale if ready else 0
+        values[f'sol_pp_{pool}_basket_display']=basket if ready else 0
+        values[f'sol_pp_{pool}_y_display']=funds*funds_scale/basket if ready and basket else 0
+        y=values[f'sol_pp_{pool}_y_display']
+        positive=min(2,max(0,y-1))/2 if basket else 0
+        position=.5+positive/2 if y>1 else min(1,max(0,y))/2
+        weight=int(position*10000) if ready and basket else 5000
+        for field,value in {'balance':y-1 if basket else 0,'negative':1-min(1,max(0,y)) if basket else 0,
+                            'positive':positive,'cursor_left':weight,'cursor_right':10000-weight}.items():
+            values[f'sol_pp_{pool}_{field}_display']=value
+    return values
+
+
 def mocks(state):
     import scenarios
     from data import Unknown
@@ -562,6 +583,10 @@ def mocks(state):
             sit_values = value
 
     def script_value(m):
+        if m[1]=='sol_substitute_components_ready_display':
+            return int(substitution_ready)
+        if m[1].startswith('sol_pp_'):
+            return purchasing_power_preview_values(funds_scale,ready).get(m[1],0)
         v = sit_values(m)
         if not isinstance(v, Unknown) and "liquid" in m[1]:
             return v * funds_scale

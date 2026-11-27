@@ -65,6 +65,26 @@ class SubstitutionUI(unittest.TestCase):
         textures.SEARCH[:] = cls.old_texture_search
 
     def engine(self, mocks, language='simp_chinese'):
+        # Legacy scenarios explicitly isolate allocation with Engel=1. Real split tests
+        # supply the new getters themselves and take precedence over these stand-ins.
+        original=list(mocks)
+        component=[(p,v) for p,v in original if any(s in str(p) for s in ('_allocation_display','_engel_display','_components_ready'))]
+        component += [(str(p).replace('_display','_allocation_display'),v) for p,v in original
+                      if 'sol_substitute_' in str(p) and '_display' in str(p) and not any(s in str(p) for s in ('_allocation_','_engel_','_components_'))]
+        def component_ready(m):
+            expression=m[1]+".ScriptValue('sol_substitute_status_display')"
+            for pattern,value in original:
+                match=re.fullmatch(pattern,expression)
+                if match:
+                    result=value(match) if callable(value) else value
+                    return int(isinstance(result,(int,float)) and result>1)
+            return 1
+        component += [(r"(?:Location\.GetOwner|Player|Scope\.GetCountry)\.MakeScope\.ScriptValue\('sol_substitute_\w+_engel_display'\)",1),
+                      (r"((?:Location\.GetOwner|Player|Scope\.GetCountry)\.MakeScope)\.ScriptValue\('sol_substitute_\w+_components_ready'\)",component_ready)]
+        mocks=component+original
+        from gen_sol_lshud import four_section_module
+        pp=four_section_module().purchasing_power_preview_values()
+        mocks=[(r"(?:Location|Player)\.MakeScope\.ScriptValue\('(sol_pp_\w+)'\)",lambda m:pp.get(m[1],0))]+list(mocks)
         binding.LANG = language
         log = []
         if language not in self.localizations:
@@ -121,7 +141,7 @@ class SubstitutionUI(unittest.TestCase):
                 eng, log = self.engine(scenarios.tooltip(), language)
                 text = eng.process(self.cell(eng).props['tooltip'], raw=True)
                 membership_lines = len(eng.loc.get('SOL_GOOD_SUB_cloth').splitlines())
-                self.assertEqual(len(text.splitlines()), 6 + membership_lines)
+                self.assertEqual(len(text.splitlines()), 8 + membership_lines)
                 self.assertNotIn('\\n', text)
                 self.assertIn('0.88', text)
                 self.assertIn('0.50', text)
@@ -129,7 +149,7 @@ class SubstitutionUI(unittest.TestCase):
                 self.assertNotIn('SOL_', text)
                 country, country_log = self.engine(scenarios.situation(), language)
                 text = country.process(self.cell(country, scope='Player.MakeScope').props['tooltip'], raw=True)
-                self.assertEqual(len(text.splitlines()), 5 + membership_lines)
+                self.assertEqual(len(text.splitlines()), 7 + membership_lines)
                 self.assertNotIn(country.loc.get('SOL_SUB_PRICE_WEIGHT'), text)
                 self.assertIn('0.88', text)
                 # A missing market must not invent the neutral price weight 1.
@@ -174,8 +194,8 @@ class SubstitutionUI(unittest.TestCase):
             (.5, 'arrow_malus_tier_2'), (.74999, 'arrow_malus_tier_2'),
             (.75, 'arrow_malus_tier_1'), (.99999, 'arrow_malus_tier_1'),
             (1, 'price_stable'), (1.00001, 'arrow_bonus_tier_1'),
-            (1.25, 'arrow_bonus_tier_1'), (1.25001, 'arrow_bonus_tier_2'),
-            (1.5, 'arrow_bonus_tier_2'), (1.50001, 'arrow_bonus_tier_3'),
+            (1.5, 'arrow_bonus_tier_1'), (1.50001, 'arrow_bonus_tier_2'),
+            (2, 'arrow_bonus_tier_2'), (2.00001, 'arrow_bonus_tier_3'),
             (3, 'arrow_bonus_tier_3'),
         )
         seen = set()

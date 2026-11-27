@@ -1,0 +1,27 @@
+# SOL active diagnostic: beta substitution + Engel budgets, no identity profiles
+
+## Current user authority (2026-11-18)
+
+The user explicitly requested stopping the entire newly added identity-profile system, retaining only location/pool Engel lookup and feeding its group budget multipliers into the local beta algorithm. This supersedes the former fixed-reference-money allocation, migrated goods-weight preferences, per-pop identity and later location-dominant-profile contracts. Those designs remain historical evidence in the session reports, not active implementation requirements.
+
+## Active economic rule
+
+`scripts/sol_substitution.py` is the single active runtime generator. Its Algorithm A is taken from local beta `6e8897f3a409c2bf64fb73839f26b1fcc6d85a14`. For each group and eligible good: current contribution is historical group size times price weight / sum weights; neutral contribution is historical group size / eligible count. Preserve supplied-good, external-demand and positive-weight gates, cross-group accumulation, default-price reference base, T/B, `(multiplier-1)*external`, effective output, beta six-slot selection and country/market unit-spending owner cache. Do not silently replace this with the retired current-price fixed-money allocation.
+
+The only budget extension is a multiplier on each group's current contribution. Existing location loops prepare consumable funds and the five shared pools, query the sixteen-segment three-class Engel table and accumulate `sum(num_pop_type * class_factor)` into actual-market-keyed temporary global maps. At market/pop-type allocation use adjusted population / population once per class. Do not multiply the neutral denominator, which would cancel Engel. Laborers/peasants/soldiers share the commoner funds pool; zero-reference tribes and slaves retain their original demand rules.
+
+Neutral class factors = 1 must reproduce frozen beta goods multipliers, native size/effective, HUD and unit spending across all targets. Non-neutral factors change beta group contributions while preserving its original within-group weight ratios. Beta's translation through overlapping per-good response and country/location coefficients does not guarantee exact final money conservation; do not promise a property beta did not have.
+
+## Identity and native modifier authority
+
+No runtime culture/religion getter, diet-profile dispatch, profile map/list/global bucket, per-good diet factor, location taboo-cost correction or profile fallback/cleanup is permitted in the active flow. Never implement this merely by returning a neutral factor while retaining profile machinery. Native/upstream culture, religion, goods-specific and generic demand modifiers regain authority: our `z_SOL_diet_*`, `zzzz_SOL_weight_sources`, diet values/factors, goods-weight types/icons/localization are generated as comment tombstones so an incremental deployment overwrites old overrides. Preserve beta goods/development/slave and unrelated compatibility files. Target Goods profiles (JTG goods, memberships, quantities, schema) are unrelated to retired identity profiles and remain required.
+
+Old saved diet containers/variables may remain inert; do not add repeated world/location scans just to erase them. No active consumer reads them. Beta refresh still subtracts own prior cached auto scale before rebuilding external demand and invalidates the spending-owner cache so stale profile-adjusted totals are not reused after refresh. Old AI may wait until its existing anniversary update. No GUI Execute, immediate world recalculation or new pulse.
+
+## Current diagnostic and acceptance
+
+R9 Engel display statistics stay disabled; R10 PP dynamic consumers stay removed. PP raw reference baskets/funds and curve production remain. After deployment a full restart is required to stop old compiled definitions; this task does not itself authorize deployment or game launch. Record one month of native profiling after the normal economic refresh, distinguishing warm and old-save repair work.
+
+Tests: `scripts/test_sol_beta_engel_diagnostic.py` uses frozen beta source plus actual generated five-target effects, neutral/price/supply/external/refresh/switch cases, independent non-neutral group equations, same-market population weighting and real curve preparation. Historical fixed-budget and location-profile tests are different contracts; do not rewrite their economic expectations to masquerade as unchanged behavior. Offline passing does not prove native fixed-point, demand timing, multiplayer or stutter resolution.
+
+References: `docs/analysis/beta_engel_no_identity_20261118/`; `docs/knowledge/risk_cards/sol_market_cache_scope.md`; `docs/knowledge/risk_cards/sol_performance_analysis.md` (retain the three performance categories and actual-save cadence).

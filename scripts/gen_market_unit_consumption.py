@@ -27,6 +27,7 @@ from sol_substitution import market_details, map_write
 REPO_ROOT = Path(__file__).resolve().parent.parent
 INPUT_CSV = REPO_ROOT / "data" / "demand_price_table.csv"
 TARGET_NAMES = ("stable", "sol_standalone")
+COMPATIBILITY_TARGET_DEMAND = REPO_ROOT / "data" / "compatibility_target_demand.csv"
 
 POP_TYPES: List[str] = ["nobles", "clergy", "burghers", "laborers", "peasants", "soldiers", "tribesmen"]
 EPSILON = 1e-9
@@ -140,7 +141,29 @@ def _consuming_pop_types(quantities: Dict[str, float]) -> List[str]:
     return [pop_type for pop_type in POP_TYPES if quantities[pop_type] > EPSILON and _format_float(quantities[pop_type]) != "0"]
 
 
-def _generate_refresh_block(good_rows: List[Tuple[str, float, Dict[str, float]]], *, profile=None) -> str:
+def _load_compatibility_good_rows() -> List[Tuple[str, float, Dict[str, float]]]:
+    """Keep the compatibility baskets anchored to their original base quantities."""
+    with COMPATIBILITY_TARGET_DEMAND.open(encoding="utf-8-sig", newline="") as handle:
+        old = {
+            row["good"]: {pop: float(row[pop]) for pop in POP_TYPES}
+            for row in csv.DictReader(handle)
+        }
+    from gen_pop_goods import _compute_vanilla_net
+
+    native = _compute_vanilla_net()
+    rows = []
+    for good, price, _ in _load_good_rows():
+        quantities = {}
+        for pop in POP_TYPES:
+            base = native[good][pop]
+            quantities[pop] = base + round(old[good][pop] - base, 5)
+        rows.append((good, price, quantities))
+    return rows
+
+
+def _generate_refresh_block(
+    good_rows: List[Tuple[str, float, Dict[str, float]]], *, profile=None, calibrated_base=True
+) -> str:
     local_names = [f"sol_market_{pop_type}_unit_spending" for pop_type in POP_TYPES]
     lines: List[str] = [
         "sol_refresh_market_pop_demand_maps = {",
@@ -229,7 +252,7 @@ def _generate_refresh_block(good_rows: List[Tuple[str, float, Dict[str, float]]]
         [
             "\t}",
             "\tset_global_variable = { name = sol_market_pop_demand_maps_initialized value = 1 }",
-            "\tset_global_variable = { name = sol_market_substitution_initialized value = 1 }",
+            f"\tset_global_variable = {{ name = sol_market_substitution_initialized value = {2 if calibrated_base and profile is None else 1} }}",
             "}",
         ]
     )
