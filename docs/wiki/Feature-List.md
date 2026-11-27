@@ -1,278 +1,87 @@
-# Standard of Living - Feature List
+# Standard of Living — Feature Summary
 
-## Current Status
+> 🌐 **Language / 语言**: **English** · [简体中文](mod特性列表) · [Wiki Home](Home) · [Changelog](Changelog-en)
+>
+> **Target**: Europa Universalis V `1.4.*` beta (`v261118`) · **Dependency**: [Community Mod Framework (CMF) 2.x](https://steamcommunity.com/sharedfiles/filedetails/?id=3692202776) *(not required for `SOL Standalone`)* · **Campaign Advice**: New campaign recommended after major updates.
 
-**Game target:** Europa Universalis V 1.4.*
-**Dependency:** Community Mod Framework 2.* (in-game settings)
-**Recommended:** start a new campaign after updating.
+Standard of Living (SOL) is an economy and balance overhaul for EU5 1.4. It replaces vanilla's static pop demand with income-closed purchasing power, restores price-driven goods substitution across 20 groups, separates a building-aware Living Standard score from purchasing power, and adds an anti-snowballing and harsher-war balance layer.
 
-Standard of Living (SOL) is an economy and balance overhaul. It replaces vanilla's fixed pop demand with demand that follows what each estate can actually afford. It adds goods substitution and a living-standard score that includes things money cannot buy, and ships an anti-snowballing and harsher-war balance layer.
+> For deep breakdowns, formulas, load orders, and FAQs, see the 8 full chapters linked in each section or via [Wiki Home](Home).
 
-Release targets:
+## Release Targets
 
-| Target | What it is |
+| Target | What It Is |
 |---|---|
-| Standard of Living | The full mod: demand system, substitution, living standard, UI and the balance layer. |
-| SOL Standalone | Only the demand, substitution, living-standard and UI systems, without the balance layer and without CMF. Do not enable it together with the full mod. |
-| SOL-PP / SOL-M&T / SOL-JTG | Compatibility submods for Prosper or Perish, MEIOU and Taxes, and Just Goods. Load them below both main mods. |
+| **Standard of Living** | Full mod: purchasing-power demand, country solver, goods substitution, living standard, HUD/map modes, balance layer, and CMF controls |
+| **SOL Standalone** | Core demand, solver, substitution, living standard, HUD, and map modes only — no economic/food/war balance changes and no CMF dependency (do not enable alongside the full mod) |
+| **SOL-PP / SOL-M&T / SOL-JTG** | Official compatibility submods for Prosper or Perish (`0.10.0`), MEIOU and Taxes (`0.2.13`), and Just Goods (`1.1`) — always load below both main mods |
 
-### A short history
+→ *Deep dive: [Overview](Overview-en)*
 
-SOL 1.1 (EU5 1.1) had substitute groups and per-estate Engel curves. An engine change in EU5 1.2 broke the interface that design relied on, so later versions shipped only income-based demand. The current version restores goods substitution on a new country-level design. Engel curves, cultural/religious preferences and market-hub scarcity corrections stay retired.
-
-## Design Goal
-
-Vanilla pop demand is fixed and low. Estates cannot spend their income, so they hoard enormous savings, while the market only works because the state builds end-consumer buildings and buys goods itself. SOL aims for:
-
-- Pops that spend what they actually earn, so money flows back into the market.
-- Demand that reacts to prices, with substitution inside a category of goods.
-- A living standard that reflects more than money: health, clean water, pollution and culture.
-- A balance layer that keeps a richer economy from snowballing too early.
+---
 
 ## 1. Income-Based Demand (Purchasing Power)
 
-### Calibrated baseline basket
+- **Calibrated 56-good basket**: Recalibrated to 1340 country medians (`nobles ×1`, `clergy ×2`, `commoners ×4`, `burghers ≈ ×0.66`), including EU5 1.4 `camels`. Development scaling (`DEVELOPMENT_SCALE_ON_DEMAND = 0`) and vanilla wealth/development gates are negated; `POP_NEEDS_INCOME_SCALE = 1` removes vanilla's 33% purchase surcharge; slaves have zero commodity demand.
+- **Market base spending**: Refreshed annually per market using `quantity × min(market_price, default_price)`.
+- **Estate liquid funds**: Reads `location_potential_tax_base` directly minus `location_tax_base × estate_tax_rate`, adds capacity-weighted non-crown **trade income** split by local estate political power, subtracts estate building upkeep (`1` gold/building yearly, or M&T EPBM in `SOL-M&T`), and applies national estate savings pressure (`−25%` to `+50%`).
+- **Country-level solver**: Monthly `local_pop_demand` is scaled by `liquid_funds / base_spending` (`−100%` at `0` funds, `0%` at baseline, `+200%` at `3×`). Countries with `5+` locations run a 4-class `4×4` exact solve followed by a strict no-worsen 209-vertex sweep.
+- **OOS-safe scheduling**: Players solve monthly; AI solves yearly on anniversary by default (switchable in CMF `Performance`). Save loads reuse cached data without triggering a world recalculation; new acquisitions hold a neutral `0` until the next scheduled solve.
 
-SOL recalibrates the baseline pop demand for 56 goods. The baskets are based on 1340 country medians: nobles ×1, clergy ×2, commoners (laborers, peasants and soldiers) ×4, and burghers about ×0.66 of the earlier calibration. Each quantity is rounded to one or two significant digits.
+→ *Deep dive: [Purchasing Power & Demand](Purchasing-Power-and-Demand-en)*
 
-- The engine-wide development demand multiplier is set to zero, and every vanilla per-good development threshold is negated. Development no longer scales or gates demand.
-- Pops pay the nominal price of the goods they buy; vanilla's purchase-side surcharge is removed so income accounting matches spending.
-
-### Market base spending
-
-Once a year, SOL scans every market and caches what one unit of each pop type's basket costs there, using `quantity × min(market price, default price)`. Cheap goods lower base spending; expensive goods never push it above the default price.
-
-### Liquid funds
-
-For each estate in each location, SOL computes the money it can actually spend:
-
-- Its share of the location's income.
-- Minus estate-building maintenance: each building of an estate costs that estate 1 gold of local income, counted yearly.
-- Adjusted by national savings pressure: savings above the estate's target raise spending, and savings below it lower spending (capped at +50%).
-
-### Purchasing power and the demand coefficient
-
-```text
-purchasing power = liquid funds / base spending
-```
-
-Purchasing power is the only input to demand. Zero funds means −100%; three times the baseline means +200%. Every month, a one-month `local_pop_demand` modifier is applied to each owned land location.
-
-A country-level solver then adjusts the per-location coefficients so that each estate's national total matches its national purchasing power, while preserving local differences. It tries an exact solve first and falls back to a strict "never worse than raw" approximation. Countries with fewer than five locations skip the solver.
-
-### Calculation frequency
-
-Players are recalculated monthly. By default, AI countries are recalculated once a year on their own anniversary, which greatly reduces late-game cost. New countries, newly acquired locations, game start/load and settings changes are handled immediately. You can switch AI back to monthly in the CMF Performance tab.
+---
 
 ## 2. Goods Substitution
 
-### Substitute groups
+- **20 substitute groups across 3 tiers** (`Required`, `Daily`, `Luxury`; 56 goods / 67 memberships). Each pop type subscribes to whole groups and shifts spending according to **7 market-price tiers** (`< 0.40` `×2.0` up to `> 2.30` `×0.25`), dropping zero-supply goods automatically.
+- Evaluated per country on the demand schedule and applied via lightweight **`Goods substitution (<good>)`** country auto-modifiers that preserve and multiply external demand modifiers. Can be toggled off in CMF.
 
-56 goods belong to 20 groups. Some goods belong to more than one group (67 memberships in total).
+→ *Deep dive: [Goods Substitution](Goods-Substitution-en)*
 
-| Tier | Group | Goods |
-|---|---|---|
-| Required | Staple | wheat, rice, millet, maize, potato, legumes |
-| Required | Protein | fish, wild game, livestock |
-| Required | Clothing | cloth, leather |
-| Required | Heating | lumber, coal, beeswax |
-| Required | Crude goods | lumber, masonry, tools, pottery |
-| Daily | Seasoning | sugar, salt, olives |
-| Daily | Household | furniture, pottery, glass, paper, beeswax |
-| Daily | Fine cloth | cloth, fine cloth |
-| Daily | Drink | wine, beer, liquor, tobacco |
-| Daily | Medicine | medicaments, mercury |
-| Daily | Ritual | incense, mercury |
-| Daily | Knowledge | paper, books |
-| Luxury | Delicacy | fish, wild game, fruit |
-| Luxury | Fine drink | tea, coffee, wine, cocoa |
-| Luxury | Luxury | fine cloth, fur, porcelain, lacquerware, marble, glass |
-| Luxury | Spice | saffron, pepper, cloves, chili |
-| Luxury | Precious | gold, silver, jewelry |
-| Luxury | Treasure | amber, gems, ivory, pearls |
-| Luxury | Weapons | weaponry, firearms |
-| Luxury | Mounts | horses, camels, elephants |
-
-### Whole-group consumption
-
-Each pop type subscribes to whole groups. An estate either needs a whole category or none of it; it never needs only part of a group.
-
-| Group | Nobles | Clergy | Burghers | Laborers | Peasants | Soldiers |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|
-| Staple, Protein, Crude goods, Heating, Household, Seasoning, Drink, Medicine, Delicacy | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Clothing, Weapons | ✓ | | | ✓ | ✓ | ✓ |
-| Fine cloth, Luxury, Spice, Knowledge | ✓ | ✓ | ✓ | | | |
-| Fine drink | ✓ | ✓ | ✓ | | | ✓ |
-| Precious, Treasure | ✓ | | ✓ | | | |
-| Ritual | | ✓ | | | | |
-| Mounts | ✓ | | | | | |
-
-Tribesmen have no baseline basket.
-
-### Price preferences
-
-Each good gets a preference weight from its market price relative to its base price:
-
-| Price / base price | Weight |
-|---|---:|
-| below 0.40 | ×2 |
-| 0.40 – 0.65 | ×1.5 |
-| 0.65 – 0.85 | ×1.25 |
-| 0.85 – 1.30 | ×1 |
-| 1.30 – 1.70 | ×0.75 |
-| 1.70 – 2.30 | ×0.5 |
-| above 2.30 | ×0.25 |
-
-Inside each subscribed group, demand moves from expensive members toward cheap ones. Goods without supply drop out of the group, and the rest share its demand. Results from overlapping groups are combined.
-
-### How it applies
-
-Substitution is calculated per country, after aggregating the country's population by market and pop type, on the same schedule as the demand system. The result is applied as **"Goods substitution (good)"** country modifiers and also feeds the purchasing-power calculation, so base spending reflects what people actually buy. Demand modifiers from other sources are respected and multiplied, not overwritten.
-
-The feature has its own CMF switch (on by default). Turning it off restores a neutral basket.
+---
 
 ## 3. Living Standard
 
-### Living standard vs purchasing power
+- **Separate from Purchasing Power**: Living Standard (`SOL`) does not create spendable gold or change commodity demand.
+  ```text
+  SOL = flat_bonuses + max(0, 1 + percent_bonuses) × annual_liquid_funds_per_1,000_pops
+  ```
+- **17 building sources**: Healthcare & aqueducts add flat bonuses (`Hospital +0.05`, `Darüşşifa +0.08`, `Charité` / `Magistrato alla Sanità +0.06`, `Lazaretto` / `Pest House +0.03`, `Aqueduct System +0.02`); polluting industry subtracts (`Tanning` `−0.01/0.02/0.03`, `Putrefaction` `−0.02/0.03`, `Iron/Steel Mill −0.02`); culture adds percentage bonuses (`Opera House +3%`, `Theater +2%`, `Library +1%`), scaling natively with building level and goods access.
+- **Demographic & ranking effects**: Local migration attraction `+0.02` per SOL (capped at `+0.50` at SOL `25`); population growth `−0.1` percentage points when `SOL < 0.1` and `+0.1` when `SOL > 10`. Multi-location countries receive annual `1 January` national and 5-estate world rankings; all countries receive Low / Medium / High tiers vs. world average.
 
-- **Purchasing power** answers "how much of the basic basket can people afford?" It is the only input to demand.
-- **Living standard (SOL)** answers "how well do people live?" It is an amount, not a percentage:
+→ *Deep dive: [Living Standard](Living-Standard-en)*
 
-```text
-SOL = flat bonuses + (1 + summed percentage bonuses) × annual liquid funds per 1,000 people
-```
+---
 
-Percentages add together and multiply only the money part. Each estate's SOL is floored at zero, and country SOL is population-weighted. Living-standard bonuses never create spendable money and never change demand.
+## 4. Interface & Map Modes
 
-### Living-standard sources
+- **Four-section SOL bar** below the left-panel buttons (Glorp UI compatible): Living Standard + YoY, Purchasing Power, Goods Substitution (showing up to 6 positively weighted substitute good icons on the bar and all 20 group cards on hover), and World Ranking. Hover to preview, left-click to open.
+- **Four map modes**: `SOL Living Standard`, `SOL Purchasing Power`, `SOL Goods Substitution` (country colors with hovered-country substitution tooltip), and `SOL Rankings` (unranked single-location countries striped).
+- **Tooltips & Location Window**: Enriched goods and live market-price tooltips; Glorp UI `1.4`-based location window with the SOL button and native **Great Projects** wonder integration.
 
-SOL adds two location modifier types: **Local Living Standard** (flat) and **Local Living Standard Modifier** (percentage). The first batch is applied to 17 buildings and scales with building level like any native building modifier:
+→ *Deep dive: [Interface & Map Modes](Interface-and-Map-Modes-en)*
 
-| Building | Effect |
-|---|---|
-| Hospital | +0.05 |
-| Lazaretto, Pest House | +0.03 |
-| Aqueduct System | +0.02 |
-| Darüşşifa | +0.08 |
-| Charité, Magistrato alla Sanità | +0.06 |
-| Tanning Workshop / Tanning Manufactory / Tannery Mill | −0.01 / −0.02 / −0.03 |
-| Putrefaction Works / Putrefaction Mill | −0.02 / −0.03 |
-| Iron Mill, Steel Mill | −0.02 |
-| Theater | +2% |
-| Opera House | +3% |
-| Library | +1% |
+---
 
-The rule of thumb: survival-level things (health, water, pollution) are flat values that matter most to the poor; quality-of-life things (culture) are percentages that matter most to the rich. More sources (war, disease, institutions) are planned.
+## 5. Economic, Food & War Balance
 
-### Effects of living standard
+*(Full `Standard of Living` only; excluded from `SOL Standalone`; off by default in `SOL-PP` / `SOL-M&T`.)*
 
-| Effect | Rule |
-|---|---|
-| Migration attraction | +0.02 per point of local SOL, up to +0.5 (reached at SOL 25) |
-| Population growth | −0.1 percentage points when local SOL is below 0.1; +0.1 percentage points when it is above 10 |
-| Tier | Low / Medium / High against the population-weighted world average (below 75% / above 133%) |
-| World ranking | Countries and each estate are ranked by living standard every 1 January. Single-location countries are not ranked. |
+- **Age economic escalation**: By Age 6 reaches `−100%` global building efficiency, `+100%` RGO expansion cost, and `+50%` city/town upgrade cost; monthly prosperity scales from `−0.25%` in Age 1 to `0%` in Age 6. **Does not** raise pop food consumption.
+- **Anti-snowballing & prices**: Base max RGO size `1`, reduced total-pop RGO scaling, `−50%` construction efficiency penalty at `0%` control, road prices raised (`×2/×2/×3/×5`), default `−15%` base tax efficiency, halved difficulty tax bonuses, capacity-scaled diplomatic spending, cultural-tradition stability discount, yearly GDP-to-development, AI devastation recovery (`+0.5%`), rebalanced gold/advisor/commander/diplomatic costs (`30` favors to call allies to war).
+- **Food & prosperity feedback** (`stable` & `SOL-JTG`): `±40%` food consumption at `100%` prosperity / devastation, `0.9` subsistence agriculture (`SUBSISTENCE_AGRICULTURE`), food-price monthly prosperity feedback, `−1` pp/month starvation prosperity penalty, `raised_levies` `−30%` raw/food, softened Little Ice Age penalties, and unchanged vanilla normal winters.
+- **Harsher wars**: Higher war exhaustion (`+1.6/mo` total occupation, `+0.2/mo` capital occupation), stronger WE penalties, optional peacetime-only war exhaustion reduction, harsher blockades/sieges/occupation/looting/raids. *(Legacy AI colonial charter restrictions are awaiting migration to EU5 `1.4` beta's new colonization path.)*
 
-## 4. Interface
+→ *Deep dive: [Economic & War Balance](Economic-and-War-Balance-en)*
 
-### Four-section SOL bar
+---
 
-A row under the country buttons on the left panel:
+## 6. Compatibility, CMF & Feedback
 
-1. **Living standard**: country SOL, tier medallion and year-on-year change. The tooltip lists the nation and each estate with population, SOL and change.
-2. **Purchasing power**: national purchasing power. The tooltip shows a bar per estate from −100% to +200%.
-3. **Goods substitution**: the tooltip shows every substitute group as a card, with supplied members and a seven-level substitution indicator under each good.
-4. **World ranking**: rank and percentile. The tooltip shows neighbors in the ranking and each estate's world rank, percentile and the world's best.
+- **UI & Submods**: Built-in Glorp UI `1.4` location window and [Great Projects](https://github.com/HLJSXK/eu5-towards-victory/wiki) hooks. Dedicated patches adapt **`SOL-PP`** (`PP 0.10.0`: PP balance default, `silk` in `Luxury`, zero `victuals`/`lumber` pop demand), **`SOL-M&T`** (`M&T 0.2.13`: `×2` noble calibration, EPBM integration), and **`SOL-JTG`** (`Just Goods 1.1`: all 30 direct-demand goods integrated into 86-good substitution & UI).
+- **CMF**: Two tabs (`Features` and `Performance`), including AI yearly anniversary frequency (`Reduce AI calculation frequency` ON by default) and per-side exact/approximation solver toggles.
 
-Hover a section to preview its map mode; left-click to open it. The bar works with Glorp UI.
+→ *Deep dive: [Compatibility & Submods](Compatibility-and-Submods-en) · [CMF Settings & FAQ](CMF-and-FAQ-en)*
 
-### Map modes
-
-| Map mode | Colors |
-|---|---|
-| SOL Living Standard | Local living standard: red at 0, yellow at the world average, green at 3× the world average |
-| SOL Purchasing Power | Local raw purchasing power, −100% to +200% |
-| SOL Goods Substitution | Country colors; hover a country to see its substitution overview |
-| SOL Rankings | Overall rank, greener is better; unranked countries are striped |
-
-### Goods tooltips and the location window
-
-- Goods tooltips list the good's substitute groups with every member, plus the seven price tiers. Market goods tooltips also show the current price ratio and highlight the current tier.
-- The SOL button in the location window shows each estate's purchasing power and the goods consumed there. It is hidden on unowned locations.
-
-## 5. Economic Balance
-
-Based on Anti Snowballing by Ethereal. All parts can be configured through CMF.
-
-### Age economic escalation
-
-| Effect | Age 6 total |
-|---|---:|
-| Global building efficiency | −100% |
-| RGO expansion cost | +100% |
-| City upgrade cost | +50% |
-| Town upgrade cost | +50% |
-| Pop food consumption | +50% |
-| Global monthly prosperity | +0.001 |
-
-### Anti-snowball construction
-
-- Base RGO size is reduced to 1, and total-population RGO scaling is reduced.
-- Low-control locations get a construction-efficiency penalty.
-- Road prices: gravel ×2, paved ×2, modern ×3, railroad ×5.
-
-### Taxes, diplomacy and development
-
-- Base tax efficiency defaults to **−15%** (adjustable in CMF).
-- AI Hard/Very Hard and Player Easy/Very Easy tax bonuses are halved.
-- Diplomatic spending scales with used diplomatic capacity.
-- Cultural tradition can reduce stability investment cost.
-- GDP-to-development: locations gain yearly development scaled by local GDP.
-- Optional AI devastation recovery helps AI regions with negative prosperity recover.
-
-## 6. War and Expansion
-
-- War exhaustion further reduces levy size, control, stability, legitimacy and defensive capability.
-- Total occupation adds +1.6 monthly war exhaustion and capital occupation +0.2, on top of vanilla.
-- The Reduce War Exhaustion cabinet action can be restricted to peacetime.
-- Blockades, sieges, occupation, hostile troops, looting, horde raiding and razing hit prosperity, control, construction, migration attraction, development, raw materials and food harder.
-- AI generally needs more than 500 tax base to create colonial charters; historical colonizers are exempt, colonial nations colonize only in their capital region, and players are not restricted.
-- Asking another country to join a war costs more favors.
-
-## 7. Food, Climate and Prices
-
-- Normal winters and raised levies create stronger local food pressure.
-- Extreme Little Ice Age food and output penalties are softened to avoid pure disaster spirals.
-- Generals, admirals, advisors and artists cost gold; several religious and diplomatic actions and gold transfers are rebalanced.
-
-## 8. CMF Settings
-
-| Tab | Settings |
-|---|---|
-| Features | SOL pop demand master switch, map coloring, goods substitution; economic balance master switch, base tax efficiency, age escalation, stability discount, diplomatic cost adjustment, difficulty tax nerf, GDP-to-development, AI prosperity recovery; war acceleration master switch, higher war exhaustion, more severe war exhaustion, wartime restriction on reducing war exhaustion |
-| Performance | Reduce AI calculation frequency (yearly AI, default on); player/AI exact and approximation solves for the country-level solver (all default on) |
-
-## 9. Compatibility
-
-- A new campaign is recommended. Older saves load, but caches need time to rebuild and prices need time to settle.
-- Prosper or Perish, MEIOU and Taxes and Just Goods each need their SOL compatibility submod, loaded below both main mods. Only one compatibility submod can be active at a time.
-- Other mods that change pop demand or goods conflict with SOL's calibration unless a submod exists. Compatibility requests are welcome.
-- SOL ships a unified location window based on Glorp UI with the SOL button inserted. Glorp UI and Construction Manager are not required; Construction Manager adds its controls when enabled. Other full location-window overrides conflict.
-- Modders can make their own buildings affect living standard with `local_sol_living_standard` and `local_sol_living_standard_modifier`, in a submod that depends on SOL.
-
-## Acknowledgements
-
-SOL builds on two discontinued mods:
-
-- [SoL Based Pop Demands](https://steamcommunity.com/sharedfiles/filedetails/?id=3618308174) by 1onepower
-- [Anti Snowballing](https://steamcommunity.com/sharedfiles/filedetails/?id=3644897537) by Ethereal
-
-## Feedback
-
-Please report in the [Discord](https://discord.gg/Yy87G2hBHz), the QQ group (1070041687) or the Workshop comments, and include:
-
-- Game version and SOL version.
-- New campaign or old save.
-- Country and year.
-- Other enabled mods and changed CMF settings.
-- Screenshots or `error.log` if available.
+- **Feedback**: [Discord](https://discord.gg/Yy87G2hBHz) · QQ Group `1070041687` · [Compatibility Submod Collection](https://steamcommunity.com/workshop/filedetails/?id=3769554515) · [Bilibili Video Guide](https://www.bilibili.com/video/BV17uDKBuEXX/)

@@ -706,3 +706,13 @@
   correction: Use the total modifier:trade_income coefficient, subtract actual crown income once, allocate by local capacity times one plus local capacity modifier, then normalize five non-crown local estate powers. Multiply pool by local weight before division; add cached shares after local taxes and before maintenance/savings. Guard cache ownership and clear zero paths on refresh.
   source: User-confirmed accounting contract 2026-11-14; scripts/sol_trade_income_source.py; scripts/test_sol_trade_income.py; .eu5-base/reference_official_defines/docs/triggers.log monthly_trade_income and local_relative_estate_power; vanilla common/parliament_agendas/03_buildings.txt:1051
   notes: SOL allocation policy, not a claim about native geographic profit routing. Five-decimal intermediate truncation remains; zero capacity or zero eligible power leaves that share undistributed. No GUI script execution or additional monthly AI solve is introduced.
+
+- id: price_max_scale_does_not_cap_action_price_modifier
+  pattern: null
+  detectability: advisory
+  category: script
+  scope: country
+  bad: Replacing a vanilla common/prices entry that is scaled inside its generic_action (marked "#scaled in the action", e.g. rtr_rein_in_area_price or pilgrimage_action) with scaled_gold + max_scale, or assuming max_scale caps the final action cost after price_modifier.
+  correction: Before overriding a price key, check both common/prices and every referencing generic_action's price_modifier. max_scale in common/prices only bounds the base scaled_* resource before price_modifier multiplies the price; when vanilla switches an action to a small flat gold base with a large dynamic price_modifier (such as target area population in thousands), remove legacy scaled_gold overrides instead of carrying them forward.
+  source: .eu5-base/reference_game_files/game/in_game/common/prices/00_hardcoded.txt:717,847-849; .eu5-base/reference_game_files/game/in_game/common/generic_actions/red_turban_rebellions.txt:541-550; .eu5-base/reference_game_files/game/in_game/common/generic_actions/pilgrimage.txt:44-70
+  notes: Legacy TRY_REPLACE:rtr_rein_in_area_price with scaled_gold = 12.0 and max_scale = 1200 multiplied up to 1,200 gold by Chinese area population in thousands (3,000-10,000), producing multi-million-gold action costs in the Red Turban Rebellions situation.

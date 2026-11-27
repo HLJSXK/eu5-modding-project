@@ -1,7 +1,7 @@
 # EU5 Mod - Project Overview
 
 > This document is maintained by AI. Update it whenever mod features or directory structure change.
-> Last updated: 2026-11-16
+> Last updated: 2026-11-19
 
 ## Project Identity
 
@@ -47,7 +47,7 @@ performance boundary.
 
 5. **Food, Climate & Prosperity** - Stable and JTG apply prosperity food-consumption feedback through local_pop_food_consumption = 0.40: all population types, including slaves and tribesmen, receive +40% food consumption at full prosperity and -40% at full devastation. Both native modifiers use positive 0.40, scaled respectively by prosperity (0 to 1) and devastation (0 to -1). The coefficient follows PP, but SOL uses the universal modifier instead of PP's six per-population fields. Standalone excludes this feedback. This static injection has no CMF toggle; PP cancels SOL's delta to preserve its own values, and M&T restores its own prosperity and devastation definitions. Raised levies create harsher local food pressure; normal winter modifiers retain vanilla values (or the active overhaul's values in compatibility stacks). Little Ice Age event penalties are softened to avoid runaway food-crisis spirals. Age escalation applies monthly prosperity penalties of 0.25%, 0.20%, 0.15%, 0.10%, 0.05%, and 0% across the six ages.
 
-**Subsistence agriculture** - Stable/JTG set NLocation.SUBSISTENCE_AGRICULTURE to 1 food per month per 1,000 subsistence population (vanilla 0.8). Standalone excludes this change. Generated PP and M&T compatibility files shadow stable's dedicated SOL_food_defines.txt with comments only, preserving each overhaul's own coefficient without hardcoding its value. This follows the other food changes' scope and has no CMF toggle.
+**Subsistence agriculture** - Stable/JTG set NLocation.SUBSISTENCE_AGRICULTURE to 0.9 food per month per 1,000 subsistence population (vanilla 0.8). Standalone excludes this change. Generated PP and M&T compatibility files shadow stable's dedicated SOL_food_defines.txt with comments only, preserving each overhaul's own coefficient without hardcoding its value. This follows the other food changes' scope and has no CMF toggle.
 
 **Food-price prosperity calibration** - Stable/JTG extend the native cheap_food_in_location and expensive_food_in_location modifiers with +0.005 / -0.004 local_monthly_prosperity. There is no pulse application or CMF toggle. At the vanilla 0.05 baseline, the provisional half-strength capped scaling model predicts +0.20 percentage points/month at price 0.01, zero at 0.05, and -0.20 at 0.10 and above. This bounds the food-price contribution over the assumed 0.01-0.20 price range, not total prosperity growth; exact native scaling remains pending in-game verification. Standalone excludes the feature; PP cancels the deltas and M&T restores its own food-price objects.
 
@@ -178,6 +178,8 @@ SOL OOS diagnostics are disabled in normal builds. `scripts/sol_oos_trace_source
 
 | Script | When to run | Output |
 |---|---|---|
+| `workshop_manager.py` | Complete SOL Workshop manager wrapper over `.eu5-base/scripts/workshop_manager.py` using `workshop-targets.json` + `.workshop/<target>.json`; supports `validate`, `status`, `pull`, `diff`, `update`, `sync-desc`, `sync-tags`, `--target`/`--all-targets`, `--lang`, `--check`, `--apply` | Offline UTF-8 byte (`<=7999`) / BBCode / tag / thumbnail validation, Web API multilingual inspection & unified diff, and granular Steamworks DLL updates (e.g. description-only without re-uploading mod files); see `docs/guides/Workshop_Manager.md` |
+| `fetch_workshop_item.py` | SOL launcher for `.eu5-base/scripts/fetch_workshop_item.py`; defaults to target `sol`, accepts `--target` (`sol`, `sol-standalone`, `sol-pp`, `sol-mnt`, `sol-jtg`) or `--item-id`, and `--lang` (`zh`, `en`, etc.) | Read-only Steam Workshop item fetch (raw BBCode description, title, UTF-8 byte count vs 8000-byte limit); authenticated multilingual fetch reads `STEAM_WEB_API_KEY` from env or Windows User registry without echoing it |
 | `update_workshop_tags.py` | SOL launcher for `.eu5-base/scripts/update_workshop_tags.py`; explicit `--item-id`, default stable metadata, optional `--metadata` override | Shared implementation owns Steam tag updates and verification; offline preview by default, `--check` reads Steam, `--apply` replaces tags; local usage in `docs/guides/Workshop_Tags.md` |
 | `update_mod_version.py` | Automatically before every `build.bat` deployment; may also be run manually with `--target` and `--date` | Selected target metadata `version` fields in `YYMMDD` form; stable also stamps every migration marker read/write and both English/Chinese update notification versions from that same date; `--check` verifies all three without writing |
 | `gen_sol_chain.py` | Preferred one-shot SOL generation entry; `build.bat` runs it automatically for the selected target | Active SOL generated files for all five deploy targets |
