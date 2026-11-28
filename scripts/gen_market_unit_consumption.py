@@ -216,27 +216,10 @@ def _generate_refresh_block(
             ]
         )
         lines.extend(market_details(good, pop_types))
-        lines.extend(
-            [
-                "\t\tif = {",
-                f"\t\t\tlimit = {{ local_var:sol_market_consumes_{good}_count > 0 }}",
-            ]
-        )
-        for pop_type in pop_types:
-            lines.extend(
-                [
-                    "\t\t\tchange_local_variable = {",
-                    f"\t\t\t\tname = sol_market_{pop_type}_unit_spending",
-                    "\t\t\t\tadd = {",
-                    f"\t\t\t\t\tvalue = sol_unit_consumption_{pop_type}_{good}",
-                    f"\t\t\t\t\tmultiply = local_var:sol_market_effective_price_{good}",
-                    "\t\t\t\t}",
-                    "\t\t\t}",
-                ]
-            )
-        lines.extend(["\t\t}", ""])
+        lines.append("")
 
     for pop_type in POP_TYPES:
+        lines.extend(map_write(f"sol_market_base_spending_{pop_type}", f"local_var:sol_market_{pop_type}_unit_spending"))
         lines.extend(
             [
                 f"\t\tremove_from_global_variable_map = {{ name = sol_market_unit_spending_{pop_type} key = scope:sol_market_cache }}",

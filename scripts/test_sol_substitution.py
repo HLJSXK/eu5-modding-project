@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'ai_gui_assessment/renderer'))
 from pdx import parse
 from gen_market_unit_consumption import _load_good_rows
-from sol_engel_runtime import fmt
+from sol_engel_runtime import ACTIVE_POOLS, fmt
 from sol_substitution import CORE, GROUPS, CONFIG, POPS, HUD_GOODS, HUD_ICON_PREFIX, price_weight, response, aggregate, render_country_runtime, render_location_spending, render_modifiers, render_values, market_details
 from gen_whole_group_baskets import validate_baskets, read_quantities, load_subscriptions, round_component
 
@@ -140,6 +140,7 @@ class Runtime:
             return self.maps[(name, id(self.value(key, scope)))]
         if node.startswith('market_price(goods:'): return getattr(scope, 'prices', self.prices)[node[len('market_price(goods:'):-1]]
         if node.startswith('default_price(goods:'): return self.prices[node[len('default_price(goods:'):-1]]
+        if node == 'local_commoner_population': return sum(scope.pops.get(p, 0.) for p in ('laborers', 'peasants', 'soldiers'))
         if node == 'num_locations': return len(scope.locations)
         if node == 'current_year': return 1337
         if node == 'market': return scope.market
@@ -200,7 +201,7 @@ class Runtime:
 
     def run(self, effect, scope):
         if effect == 'sol_engel_prepare_location' and self.neutral_engel:
-            for p in POPS:
+            for p in ACTIVE_POOLS:
                 for c in ('need','daily','luxury'): scope.variables[f'sol_engel_factor_{p}_{c}']=1.
             return
         if effect == 'sol_prepare_location_funds' and not self.engel:
@@ -467,6 +468,7 @@ class SubstitutionTests(unittest.TestCase):
         rt, country, loc = self.fixture({'cloth': 1})
         rt.effects['tier'] = parse('\n'.join(market_details('cloth', ['nobles'])))
         rt.saved['sol_market_cache'] = loc.market
+        rt.local_context['sol_market_nobles_unit_spending'] = 0
         for ratio in (2.3, 1.7, 1.3, .85, .65, .4, 2.30001, 1.70001, 1.30001, .84999, .64999, .39999):
             rt.local_context.update(sol_market_actual_price_cloth=ratio * rt.prices['cloth'], sol_market_effective_price_cloth=min(ratio, 1) * rt.prices['cloth'], sol_market_consumes_cloth_count=1)
             rt.run('tier', loc.market)
@@ -593,14 +595,13 @@ class SubstitutionTests(unittest.TestCase):
         def writes(node, name):
             return node.key == 'set_variable' and any(n.key == 'name' and n.value == name for n in node.value)
         start = next(i for i, n in enumerate(refresh) if writes(n, 'sol_sub_size_cloth'))
-        stop = next(i for i in range(start, len(refresh)) if refresh[i].key == 'remove_variable' and refresh[i].value == 'sol_sub_base_cloth')
+        stop = next(i for i in range(start, len(refresh)) if refresh[i].key == 'remove_local_variable' and refresh[i].value == 'sol_sub_base_cloth')
         rt.maps[('sol_market_good_spending_nobles_cloth', id(loc.market))] = 10
         for magnitude in (.01999, .02, .02001):
             for sign in (-1, 1):
                 with self.subTest(magnitude=magnitude, sign=sign):
                     country.variables.update(sol_sub_size_cloth=.4, sol_sub_external_cloth=magnitude,
-                                             sol_sub_multiplier_cloth=1+sign, sol_substitute_max_size=0,
-                                             sol_sub_target_cloth=1+sign)
+                                             sol_sub_multiplier_cloth=1+sign, sol_substitute_max_size=0)
                     rt.execute(refresh[start:stop], country)
                     size = sign*magnitude if magnitude >= .02 else 0
                     self.assertEqual('sol_sub_size_cloth' in country.variables, magnitude >= .02)

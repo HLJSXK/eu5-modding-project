@@ -11,8 +11,7 @@ import gen_sol_jtg_compat as jtg
 from sol_substitution import render_country_runtime, render_location_spending, render_values, render_modifiers, POPS
 from sol_substitution_profile import load_jtg_profile
 from test_sol_substitution import Runtime, Scope, parse
-from test_sol_jtg_profile import APPROVED
-from test_sol_substitution_budget import oracle
+from test_sol_beta_engel_diagnostic import BETA
 
 
 class JtgRuntime(Runtime):
@@ -98,10 +97,9 @@ class JtgExecution(unittest.TestCase):
         rt.maps[("sol_market_consumes_whaleoil", id(loc.market))] = 0
         rt.run("sol_refresh_country_substitution", country)
         p = load_jtg_profile()
-        q = {g: qs["nobles"] for g, _, qs in rt.rows}
-        groups={name:[g for g in p.groups[name] if q[g]>0] for name in p.subscriptions['nobles']}
-        expected=oracle(groups,{g:v for g,v in q.items() if v>0},rt.prices,
-                        {g:1+country.external.get(g,0) for g in rt.prices},weights,set(rt.prices)-{'whaleoil'})
+        # Frozen beta Algorithm A with neutral Engel. Native external demand
+        # controls eligibility and the final delta, never the group weights.
+        expected = BETA['response'](weights, set(weights) - {'whaleoil'}, pop='nobles', profile=p)
         for good in jtg.EXPECTED_DEMAND_GOODS:
             self.assertAlmostEqual(country.variables['sol_sub_multiplier_'+good],expected.get(good,1),msg=good)
         economic = lambda c: {k: v for k, v in c.variables.items() if not k.startswith("sol_sub_perf_")}
@@ -142,9 +140,7 @@ class JtgExecution(unittest.TestCase):
         country.locations.append(second)
         rt.run("sol_refresh_country_substitution", country)
         p = load_jtg_profile()
-        q={g:rt.quantities['sol_unit_consumption_nobles_'+g] for g in rt.prices if rt.quantities['sol_unit_consumption_nobles_'+g]>0}
-        groups={name:[g for g in p.groups[name] if g in q] for name in p.subscriptions['nobles']}
-        response=oracle(groups,q,rt.prices,dict.fromkeys(rt.prices,1),second_weights,set(rt.prices))
+        response = BETA['response'](second_weights, set(second_weights), pop='nobles', profile=p)
         expected=(100+300*response['candles'])/400
         self.assertAlmostEqual(country.variables["sol_sub_multiplier_candles"], expected)
 
