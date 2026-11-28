@@ -22,6 +22,8 @@ class EngelRuntime(Runtime):
     def __init__(self, rows=None):
         super().__init__(rows or _load_good_rows(),engel=True)
         self.calls=Counter()
+        pop_values = ROOT / 'src/stable/in_game/common/script_values/SOL_pop_values.txt'
+        self.script_values.update({n.key: n.value for n in parse(pop_values.read_text(encoding='utf-8-sig'))})
         economy={n.key:n.value for n in parse((ROOT/'src/stable/in_game/common/scripted_effects/A_SOL_economy_effects.txt').read_text(encoding='utf-8-sig'))}
         self.effects['sol_prepare_location_funds']=economy['sol_prepare_location_funds']
         self.effects['sol_compute_location_pop_demand']=economy['sol_compute_location_pop_demand']
@@ -43,10 +45,14 @@ class EngelRuntime(Runtime):
 
     def value(self,node,scope,initial=0.):
         if isinstance(node,str):
+            # Inject the fixture income through trade with a zero wealth/tax base.
+            if node in ('location_potential_tax_base', 'location_tax_base', 'modifier:local_peasant_enfranchisment',
+                        'owner.modifier:global_peasant_enfranchisment') or node.startswith('owner.estate_tax_percentage:'):
+                return 0.
             if node.startswith('owner.'):
                 return self.value(node[6:],scope.owner)
             for estate in POOLS:
-                if node==f'local_sol_{estate}_income_display': return scope.variables.get('input_'+estate,0.)
+                if node==f'local_sol_trade_income_{estate}': return scope.variables.get('input_'+estate,0.)
                 if node==f'local_sol_{estate}_building_maintenance': return scope.variables.get('maintenance_'+estate,0.)
         return super().value(node,scope,initial)
 

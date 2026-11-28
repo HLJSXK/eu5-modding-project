@@ -1010,19 +1010,50 @@ def emit_section_10_standard_of_living_prelude(writer: ScriptWriter) -> None:
     ])
 
 def emit_section_20_location_pop_demand(writer: ScriptWriter) -> None:
+    estates = ("nobles", "clergy", "burghers", "commoners", "tribesmen")
+    # Keep the arithmetic order of SOL_pop_values. Only the numerator uses the
+    # commoner-to-noble transfer; it cancels out of the total base shares.
+    cached = {
+        "commoner_pop": "local_commoner_population",
+        "enfranchisment": "local_peasant_enfranchisment_clamped",
+        "oppression": "{ value = 1 subtract = local_var:sol_funds_enfranchisment min = 0 max = 1 }",
+        "transfer": "{ value = local_var:sol_funds_commoner_pop multiply = local_var:sol_funds_oppression }",
+        "nobles_share": "local_nobles_tax_share",
+        "clergy_share": "local_clergy_tax_share",
+        "burghers_share": "local_burghers_tax_share",
+        "tribesmen_share": "local_tribesmen_tax_share",
+        "total_tax_share": (
+            "{ value = local_var:sol_funds_nobles_share add = local_var:sol_funds_clergy_share "
+            "add = local_var:sol_funds_burghers_share add = local_var:sol_funds_commoner_pop "
+            "add = local_var:sol_funds_tribesmen_share min = 0.01 min = 0.001 }"
+        ),
+        "wealth": "location_potential_tax_base",
+        "tax_base": "location_tax_base",
+    }
+    writer.extend(["sol_prepare_location_funds = {", "\tsol_compute_location_trade_income = yes"])
+    for name, value in cached.items():
+        writer.line(f"\tset_local_variable = {{ name = sol_funds_{name} value = {value} }}")
+    for estate in estates:
+        share = f"local_var:sol_funds_{estate}_share"
+        rate = f"local_{estate}_tax_rate"
+        if estate == "nobles":
+            share = "{ value = local_var:sol_funds_nobles_share add = local_var:sol_funds_transfer }"
+        elif estate == "commoners":
+            share = "{ value = local_var:sol_funds_commoner_pop subtract = local_var:sol_funds_transfer }"
+            rate = "local_commoner_tax_rate"
+        writer.extend([
+            f"\tset_variable = {{ name = sol_location_{estate}_income value = {{",
+            "\t\tvalue = local_var:sol_funds_wealth",
+            f"\t\tsubtract = {{ value = local_var:sol_funds_tax_base multiply = {rate} }}",
+            f"\t\tmultiply = {share}",
+            "\t\tdivide = local_var:sol_funds_total_tax_share",
+            "\t\tmin = 0",
+            f"\t\tadd = local_sol_trade_income_{estate}",
+            "\t} }",
+            f"\tset_variable = {{ name = sol_location_{estate}_net_income value = {{ "
+            f"value = var:sol_location_{estate}_income subtract = local_sol_{estate}_building_maintenance min = 0 }} }}",
+        ])
     writer.extend([
-        "sol_prepare_location_funds = {",
-        "\tsol_compute_location_trade_income = yes",
-        "\tset_variable = { name = sol_location_nobles_income value = { add = local_sol_nobles_income_display } }",
-        "\tset_variable = { name = sol_location_clergy_income value = { add = local_sol_clergy_income_display } }",
-        "\tset_variable = { name = sol_location_burghers_income value = { add = local_sol_burghers_income_display } }",
-        "\tset_variable = { name = sol_location_commoners_income value = { add = local_sol_commoners_income_display } }",
-        "\tset_variable = { name = sol_location_tribesmen_income value = { add = local_sol_tribesmen_income_display } }",
-        "\tset_variable = { name = sol_location_nobles_net_income value = { value = var:sol_location_nobles_income subtract = local_sol_nobles_building_maintenance min = 0 } }",
-        "\tset_variable = { name = sol_location_clergy_net_income value = { value = var:sol_location_clergy_income subtract = local_sol_clergy_building_maintenance min = 0 } }",
-        "\tset_variable = { name = sol_location_burghers_net_income value = { value = var:sol_location_burghers_income subtract = local_sol_burghers_building_maintenance min = 0 } }",
-        "\tset_variable = { name = sol_location_commoners_net_income value = { value = var:sol_location_commoners_income subtract = local_sol_commoners_building_maintenance min = 0 } }",
-        "\tset_variable = { name = sol_location_tribesmen_net_income value = { value = var:sol_location_tribesmen_income subtract = local_sol_tribesmen_building_maintenance min = 0 } }",
         "\tset_variable = {",
         "\t\tname = sol_location_total_income",
         "\t\tvalue = {",
@@ -1048,6 +1079,7 @@ def emit_section_20_location_pop_demand(writer: ScriptWriter) -> None:
         "\tset_variable = { name = sol_location_commoners_liquid_funds value = { value = var:sol_location_commoners_net_income multiply = var:sol_location_liquid_funds_multiplier } }",
         "\tset_variable = { name = sol_location_tribesmen_liquid_funds value = { value = var:sol_location_tribesmen_net_income multiply = var:sol_location_liquid_funds_multiplier } }",
         "\tsol_pp_prepare_location = yes",
+        *(f"\tremove_local_variable = sol_funds_{name}" for name in cached),
         "}",
         "",
     ])

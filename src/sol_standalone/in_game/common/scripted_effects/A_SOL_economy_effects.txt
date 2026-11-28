@@ -5011,15 +5011,61 @@ sol_refresh_market_pop_demand_maps = {
 
 sol_prepare_location_funds = {
 	sol_compute_location_trade_income = yes
-	set_variable = { name = sol_location_nobles_income value = { add = local_sol_nobles_income_display } }
-	set_variable = { name = sol_location_clergy_income value = { add = local_sol_clergy_income_display } }
-	set_variable = { name = sol_location_burghers_income value = { add = local_sol_burghers_income_display } }
-	set_variable = { name = sol_location_commoners_income value = { add = local_sol_commoners_income_display } }
-	set_variable = { name = sol_location_tribesmen_income value = { add = local_sol_tribesmen_income_display } }
+	set_local_variable = { name = sol_funds_commoner_pop value = local_commoner_population }
+	set_local_variable = { name = sol_funds_enfranchisment value = local_peasant_enfranchisment_clamped }
+	set_local_variable = { name = sol_funds_oppression value = { value = 1 subtract = local_var:sol_funds_enfranchisment min = 0 max = 1 } }
+	set_local_variable = { name = sol_funds_transfer value = { value = local_var:sol_funds_commoner_pop multiply = local_var:sol_funds_oppression } }
+	set_local_variable = { name = sol_funds_nobles_share value = local_nobles_tax_share }
+	set_local_variable = { name = sol_funds_clergy_share value = local_clergy_tax_share }
+	set_local_variable = { name = sol_funds_burghers_share value = local_burghers_tax_share }
+	set_local_variable = { name = sol_funds_tribesmen_share value = local_tribesmen_tax_share }
+	set_local_variable = { name = sol_funds_total_tax_share value = { value = local_var:sol_funds_nobles_share add = local_var:sol_funds_clergy_share add = local_var:sol_funds_burghers_share add = local_var:sol_funds_commoner_pop add = local_var:sol_funds_tribesmen_share min = 0.01 min = 0.001 } }
+	set_local_variable = { name = sol_funds_wealth value = location_potential_tax_base }
+	set_local_variable = { name = sol_funds_tax_base value = location_tax_base }
+	set_variable = { name = sol_location_nobles_income value = {
+		value = local_var:sol_funds_wealth
+		subtract = { value = local_var:sol_funds_tax_base multiply = local_nobles_tax_rate }
+		multiply = { value = local_var:sol_funds_nobles_share add = local_var:sol_funds_transfer }
+		divide = local_var:sol_funds_total_tax_share
+		min = 0
+		add = local_sol_trade_income_nobles
+	} }
 	set_variable = { name = sol_location_nobles_net_income value = { value = var:sol_location_nobles_income subtract = local_sol_nobles_building_maintenance min = 0 } }
+	set_variable = { name = sol_location_clergy_income value = {
+		value = local_var:sol_funds_wealth
+		subtract = { value = local_var:sol_funds_tax_base multiply = local_clergy_tax_rate }
+		multiply = local_var:sol_funds_clergy_share
+		divide = local_var:sol_funds_total_tax_share
+		min = 0
+		add = local_sol_trade_income_clergy
+	} }
 	set_variable = { name = sol_location_clergy_net_income value = { value = var:sol_location_clergy_income subtract = local_sol_clergy_building_maintenance min = 0 } }
+	set_variable = { name = sol_location_burghers_income value = {
+		value = local_var:sol_funds_wealth
+		subtract = { value = local_var:sol_funds_tax_base multiply = local_burghers_tax_rate }
+		multiply = local_var:sol_funds_burghers_share
+		divide = local_var:sol_funds_total_tax_share
+		min = 0
+		add = local_sol_trade_income_burghers
+	} }
 	set_variable = { name = sol_location_burghers_net_income value = { value = var:sol_location_burghers_income subtract = local_sol_burghers_building_maintenance min = 0 } }
+	set_variable = { name = sol_location_commoners_income value = {
+		value = local_var:sol_funds_wealth
+		subtract = { value = local_var:sol_funds_tax_base multiply = local_commoner_tax_rate }
+		multiply = { value = local_var:sol_funds_commoner_pop subtract = local_var:sol_funds_transfer }
+		divide = local_var:sol_funds_total_tax_share
+		min = 0
+		add = local_sol_trade_income_commoners
+	} }
 	set_variable = { name = sol_location_commoners_net_income value = { value = var:sol_location_commoners_income subtract = local_sol_commoners_building_maintenance min = 0 } }
+	set_variable = { name = sol_location_tribesmen_income value = {
+		value = local_var:sol_funds_wealth
+		subtract = { value = local_var:sol_funds_tax_base multiply = local_tribesmen_tax_rate }
+		multiply = local_var:sol_funds_tribesmen_share
+		divide = local_var:sol_funds_total_tax_share
+		min = 0
+		add = local_sol_trade_income_tribesmen
+	} }
 	set_variable = { name = sol_location_tribesmen_net_income value = { value = var:sol_location_tribesmen_income subtract = local_sol_tribesmen_building_maintenance min = 0 } }
 	set_variable = {
 		name = sol_location_total_income
@@ -5046,6 +5092,17 @@ sol_prepare_location_funds = {
 	set_variable = { name = sol_location_commoners_liquid_funds value = { value = var:sol_location_commoners_net_income multiply = var:sol_location_liquid_funds_multiplier } }
 	set_variable = { name = sol_location_tribesmen_liquid_funds value = { value = var:sol_location_tribesmen_net_income multiply = var:sol_location_liquid_funds_multiplier } }
 	sol_pp_prepare_location = yes
+	remove_local_variable = sol_funds_commoner_pop
+	remove_local_variable = sol_funds_enfranchisment
+	remove_local_variable = sol_funds_oppression
+	remove_local_variable = sol_funds_transfer
+	remove_local_variable = sol_funds_nobles_share
+	remove_local_variable = sol_funds_clergy_share
+	remove_local_variable = sol_funds_burghers_share
+	remove_local_variable = sol_funds_tribesmen_share
+	remove_local_variable = sol_funds_total_tax_share
+	remove_local_variable = sol_funds_wealth
+	remove_local_variable = sol_funds_tax_base
 }
 
 sol_compute_location_pop_demand = {

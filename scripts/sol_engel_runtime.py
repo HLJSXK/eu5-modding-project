@@ -111,7 +111,7 @@ def render_ui_ready(goods, *, profile=None, target='stable'):
 
 def purchasing_power_effects(rows, schema):
     """Prepare final display values only at the existing location/country refresh."""
-    out=['sol_pp_prepare_location = {','sol_pp_clear = yes',
+    out=['sol_pp_prepare_location = {',
          'if = { limit = { is_land = yes exists = owner exists = market }',
          setv('sol_pp_ready','1'),setv('sol_pp_total_funds','0'),setv('sol_pp_total_basket','0')]
     for estate in POOLS:
@@ -119,7 +119,7 @@ def purchasing_power_effects(rows, schema):
                 setv(f'sol_pp_{estate}_basket',calc('value = 0 '+reference_terms(rows,estate)))]
         for field in ('funds','basket'):
             out += [f'change_variable = {{ name = sol_pp_total_{field} add = var:sol_pp_{estate}_{field} }}']
-    out += ['sol_pp_finalize_display = yes','}', '}', 'sol_pp_reset_country = {','remove_variable = sol_pp_ui_schema',setv('sol_pp_ready','1')]
+    out += ['sol_pp_finalize_display = yes','}', 'else = { sol_pp_clear = yes }', '}', 'sol_pp_reset_country = {','remove_variable = sol_pp_ui_schema',setv('sol_pp_ready','1')]
     for estate in (*POOLS,'total'):
         for field in ('funds','basket'): out += [setv(f'sol_pp_{estate}_{field}','0')]
     out += ['}', 'sol_pp_accumulate_country = {','if = { limit = { has_variable = sol_pp_ready }','save_scope_as = sol_pp_location','owner = {']
@@ -130,16 +130,20 @@ def purchasing_power_effects(rows, schema):
             'if = { limit = { has_variable = sol_pp_ready }']
     for estate in (*POOLS,'total'):
         prefix=f'sol_pp_{estate}'
-        for field in PP_UI_FIELDS: out += [setv(prefix+'_'+field, '5000' if field.startswith('cursor_') else '0')]
         out += [f'if = {{ limit = {{ var:{prefix}_basket > 0 }}',
                 setv(prefix+'_y',calc(f'value = var:{prefix}_funds divide = var:{prefix}_basket')),
                 setv(prefix+'_balance',calc(f'value = var:{prefix}_y subtract = 1')),
                 setv(prefix+'_negative',calc(f'value = var:{prefix}_y min = 0 max = 1 multiply = -1 add = 1')),
                 setv(prefix+'_positive',calc(f'value = var:{prefix}_balance min = 0 max = 2 divide = 2')),
-                setv(prefix+'_cursor_left',calc(f'value = var:{prefix}_y min = 0 max = 1 divide = 2')),
-                f'if = {{ limit = {{ var:{prefix}_balance > 0 }} '+setv(prefix+'_cursor_left',calc(f'value = var:{prefix}_positive divide = 2 add = 0.5'))+' }',
-                setv(prefix+'_cursor_left',calc(f'value = var:{prefix}_cursor_left min = 0 max = 1 multiply = 10000 floor = yes')),
-                setv(prefix+'_cursor_right',calc(f'value = 10000 subtract = var:{prefix}_cursor_left')),'}']
+                setv(prefix+'_cursor_left',calc(
+                    f'value = var:{prefix}_y min = 0 max = 1 divide = 2 '
+                    f'if = {{ limit = {{ var:{prefix}_balance > 0 }} value = var:{prefix}_positive divide = 2 add = 0.5 }} '
+                    'min = 0 max = 1 multiply = 10000 floor = yes')),
+                setv(prefix+'_cursor_right',calc(f'value = 10000 subtract = var:{prefix}_cursor_left')),
+                '}', 'else = {']
+        for field in PP_UI_FIELDS:
+            out.append(setv(prefix+'_'+field, '5000' if field.startswith('cursor_') else '0'))
+        out.append('}')
     out += [setv('sol_pp_ui_schema',str(schema)),'}','}', 'sol_pp_clear = {','remove_variable = sol_pp_ready','remove_variable = sol_pp_ui_schema']
     for estate in (*POOLS,'total'):
         for field in ('funds','basket',*PP_UI_FIELDS): out += [f'remove_variable = sol_pp_{estate}_{field}']

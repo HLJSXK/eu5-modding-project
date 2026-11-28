@@ -99,7 +99,14 @@ class PPCompatibilityTests(unittest.TestCase):
 
     def test_silk_is_compat_only_luxury_member(self) -> None:
         outputs = pp._render_outputs()
-        self.assertIn("sol_substitute_silk", outputs[pp.EFFECTS_OUTPUT])
+        effects = outputs[pp.EFFECTS_OUTPUT]
+        self.assertIn("potential_trigger = { has_variable = sol_sub_size_silk }", outputs[pp.AUTO_MODIFIERS_OUTPUT])
+        self.assertIn("limit = { has_variable = sol_sub_size_silk } value = var:sol_sub_size_silk", outputs[pp.VALUES_OUTPUT])
+        self.assertIn("subtract = sol_substitute_silk_scale", effects)
+        for effect in ("sol_refresh_country_substitution", "sol_clear_country_substitution"):
+            body = pp._find_named_block_in_text(effects, "REPLACE:" + effect, str(pp.EFFECTS_OUTPUT))
+            self.assertIn("remove_variable = sol_sub_size_lumber", body)
+            self.assertIn("remove_variable = sol_sub_size_silk", body)
         self.assertNotIn("silk", (ROOT / "data/goods_weights.csv").read_text(encoding="utf-8"))
         for target in ("stable", "sol_standalone"):
             for path in (ROOT / "src" / target).rglob("*.txt"):

@@ -64,8 +64,10 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
             if target=='sol_jtg_compatibility_submod':text+='\n'+(ROOT/'src'/target/'in_game/common/scripted_effects/zz_A_SOL_economy_effects.txt').read_text(encoding='utf-8-sig')
         rt.effects={n.key.removeprefix('REPLACE:'):n.value for n in parse(text)}
         rt.prices={g:price for g,price,q in rows};rt.quantities={f'sol_unit_consumption_{p}_{g}':q[p] for g,price,q in rows for p in POPS}
-        rt.script_values={n.key:n.value for n in parse(render_values(extra_goods=spend.get('extra_goods',()),profile=profile))}
-        rt.auto_modifiers={n.key:n.value for n in parse(BETA['render_modifiers'](extra_goods=spend.get('extra_goods',()),profile=profile))}
+        values = BETA['render_values'] if beta else render_values
+        modifiers = BETA['render_modifiers'] if beta else render_modifiers
+        rt.script_values={n.key:n.value for n in parse(values(extra_goods=spend.get('extra_goods',()),profile=profile))}
+        rt.auto_modifiers={n.key:n.value for n in parse(modifiers(extra_goods=spend.get('extra_goods',()),profile=profile))}
         return rt
 
     def scenario(self,rt,rows,shortage=False):
@@ -92,6 +94,13 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
                     for enabled in (True,True,False,True):
                         current.enabled=old.enabled=enabled
                         current.run('sol_refresh_country_substitution',a);old.run('sol_refresh_country_substitution',b)
+                        # Apply only the new publication threshold to beta's independent
+                        # result. Its next refresh and its spending engine see the same delta.
+                        for good, _, _ in rows:
+                            size_key = 'sol_sub_size_' + good
+                            if size_key in b.variables and abs(b.variables[size_key]) < .02:
+                                del b.variables[size_key]
+                                b.variables['sol_good_effective_' + good] = b.variables['sol_sub_external_' + good]
                         self.assertEqual(self.economic(a),self.economic(b))
                         for la,lb in zip(a.locations,b.locations):
                             current.run('sol_compute_substitute_unit_spending',la);old.run('sol_compute_substitute_unit_spending',lb)
