@@ -444,7 +444,7 @@ types LocationWindowTypes {
 							}
 						}
 						blockoverride "flag_estate_building_card_flag_visible" {
-							visible = "[And(LocationBuildingItem.GetBuilding.GetType.IsForeign, Not(And3(LocationBuildingItem.IsPlayerBuilding, LocationBuildingItem.GetBuilding.CanPlayerUpgrade, Not(LocationBuildingItem.GetBuilding.GetType.OnlyEstatesCanBuild))))]"
+							visible = "[And(LocationBuildingItem.GetBuilding.GetType.IsForeign, Not(And3(LocationBuildingItem.IsPlayerBuilding, Or(LocationBuildingItem.GetBuilding.CanPlayerUpgrade, LocationBuildingItem.CanExpandBuilding), Not(LocationBuildingItem.GetBuilding.GetType.OnlyEstatesCanBuild))))]"
 						}
 						blockoverride "flag_estate_building_card_flag_size" {
 							block "tooltip_flag_estate_building_card_flag_size" {
@@ -471,7 +471,7 @@ types LocationWindowTypes {
 						blockoverride "square_icon_size" {
 							size = {10 10}
 						}
-						visible = "[And3(Not(LocationBuildingItem.GetBuilding.CanPlayerUpgrade), Not(LocationBuildingItem.GetBuilding.GetType.IsForeign), Not(Building.GetType.OnlyEstatesCanBuild))]"
+						visible = "[And3(Not(LocationBuildingItem.GetBuilding.CanPlayerUpgrade), Or(Not(LocationBuildingItem.GetBuilding.GetType.IsForeign), LocationBuildingItem.IsPlayerBuilding), Not(Building.GetType.OnlyEstatesCanBuild))]"
 						datacontext = "[LocationBuildingItem.GetBuilding]"
 						datacontext = "[LocationBuildingItem.GetBuilding.GetType]"
 						datacontext = "[LocationBuildingItem.GetBuilding.GetLocation]"
@@ -591,7 +591,78 @@ types LocationWindowTypes {
 		hbox = {
 			using = layoutpolicy_expanding
 
-			block "location_card_rank_slot" {}
+			hbox = {
+				margin_left = 5
+				spacing = 2
+
+				widget = {
+					size = { 45 73 }
+
+					icon = {
+						texture = "[GetGraphicalCultureTexture('bg_speed_button')]"
+						size = { 100% 100% }
+					}
+
+					# UPGRADE RANK
+					button = {
+						visible = "[Or(Location.GetOwner.IsPlayer, Location.GetOwner.GetDiplomacy.IsSubjectOf(GetPlayer))]"
+						size = { 35 35 }
+						parentanchor = center
+						texture = "[Location.GetRankIcon]"
+						action_tooltip = {
+							click_type = left
+							click_mode = confirm
+							enabled = "[Location.CanUpgradeRank]"
+							title = "[Location.GetUpgradeRankName]"
+							cost = "[Location.GetUpgradeRankPrice]"
+							description = "[Location.GetUpgradeRankDescription]"
+							effects = "[Location.GetUpgradeRankEffects]"
+							conditions = "[Location.GetUpgradeRankConditions]"
+							on_action = "[UpgradeLocationRank(Location.Self)]"
+						}
+
+						action_tooltip = {
+							click_type = right
+							click_mode = confirm
+							enabled = "[Location.CanDowngradeRank]"
+							title = "location_downgrade"
+							cost = "[Location.GetDowngradeRankPrice]"
+							description = "[Location.GetDowngradeRankDescription]"
+							effects = "[Location.GetDowngradeRankEffects]"
+							conditions = "[Location.GetDowngradeRankConditions]"
+							on_action = "[DowngradeLocationRank(Location.Self)]"
+						}
+
+						tooltipwidget = {
+							using = location_rank_tooltip
+							blockoverride "location_rank_tooltip_button" {
+								TooltipBlockList = {
+									visible = "[Not(StringIsEmpty(Location.GetUpgradeRankPriceBreakdown))]"
+									textcontext = "[Location.GetUpgradeRankPriceBreakdown]"
+								}
+							}
+						}
+					}
+
+					icon = {
+						visible = "[Not(Or(Location.GetOwner.IsPlayer, Location.GetOwner.GetDiplomacy.IsSubjectOf(GetPlayer)))]"
+						size = { 35 35 }
+						parentanchor = center
+						texture = "[Location.GetRankIcon]"
+						tooltipwidget = {
+							using = location_rank_tooltip
+							blockoverride "location_rank_tooltip_button" {
+								TooltipBlockList = {
+									visible = "[Not(StringIsEmpty(Location.GetUpgradeRankPriceBreakdown))]"
+									textcontext = "[Location.GetUpgradeRankPriceBreakdown]"
+								}
+							}
+						}
+					}
+				}
+
+				block "location_card_town_rights_vertical_slot" {}
+			}
 
 			vbox = {
 				using = layoutpolicy_expanding
@@ -609,60 +680,9 @@ types LocationWindowTypes {
 						spacing = 2
 					}
 
-					block "location_card_rank_button" {
-						# UPGRADE RANK
-						widget = {
-							size = { 33 33 }
-							# visible = "[Or(Location.CanUpgradeRank, Location.CanDowngradeRank)]"
-							button_regular = {
-								size = { 100% 100% }
-								position = {0 1}
-
-								action_tooltip = {
-									click_type = left
-									click_mode = confirm
-									enabled = "[Location.CanUpgradeRank]"
-									title = "[Location.GetUpgradeRankName]"
-									cost = "[Location.GetUpgradeRankPrice]"
-									description = "[Location.GetUpgradeRankDescription]"
-									effects = "[Location.GetUpgradeRankEffects]"
-									conditions = "[Location.GetUpgradeRankConditions]"
-									on_action = "[UpgradeLocationRank(Location.Self)]"
-								}
-
-								action_tooltip = {
-									click_type = right
-									click_mode = confirm
-									enabled = "[Location.CanDowngradeRank]"
-									title = "location_downgrade"
-									cost = "[Location.GetDowngradeRankPrice]"
-									description = "[Location.GetDowngradeRankDescription]"
-									effects = "[Location.GetDowngradeRankEffects]"
-									conditions = "[Location.GetDowngradeRankConditions]"
-									on_action = "[DowngradeLocationRank(Location.Self)]"
-								}
-
-								enabled = "[Or(Location.CanUpgradeRank, Location.CanDowngradeRank)]"
-
-								tooltipwidget = {
-									using = location_rank_tooltip
-									blockoverride "location_rank_tooltip_button" {
-										TooltipBlockList = {
-											visible = "[Not(StringIsEmpty(Location.GetUpgradeRankPriceBreakdown))]"
-											textcontext = "[Location.GetUpgradeRankPriceBreakdown]"
-										}
-									}
-								}
-							}
-
-							icon = {
-								size = { 20 20 }
-								parentanchor = center
-								texture = "[Location.GetRankIcon]"
-							}
-
-							block "location_rank_sort_highlight" {}
-						}
+					# INTEGRATION/CORE
+					widget = {
+						using = location_card_core
 					}
 
 					# Town Rights
@@ -673,17 +693,11 @@ types LocationWindowTypes {
 					}
 
 					hbox = {
-						# INTEGRATION/CORE
-						block "location_card_core_slot" {
-							widget = {
-								using = location_card_core
-							}
-						}
-
 						# HELPFUL ACTIONS HINT (M5) — newly-colonized, player-owned
 						button = {
 							visible = "[And(Location.IsColonized, Location.GetOwner.IsPlayer)]"
 							size = { 22 22 }
+							tooltipwidget = { BasicFunctionalTooltip = {} }
 							action_tooltip = {
 								click_type = left
 								click_mode = single
@@ -759,13 +773,17 @@ types LocationWindowTypes {
 							}
 
 							hbox = {
-								block "location_card_name_margins" {
-									margin = {5 0}
-								}
-								spacing = 5
+								margin = { 3 0 }
 								using = bg_black_fade_horizontal
 
+								# INTEGRATED
+								widget = {
+									using = location_card_core_integrated
+								}
+
+
 								text_single = {
+									margin = { 5 0}
 									using = layoutpolicy_expanding
 									autoresize = no
 									align = nobaseline
@@ -936,7 +954,7 @@ types LocationWindowTypes {
 							# layoutpolicy_horizontal = expanding
 							# size = { -1 28 }
 
-							size = { 90 28 }
+							size = { 70 28 }
 
 							action_tooltip = {
 								click_type = left

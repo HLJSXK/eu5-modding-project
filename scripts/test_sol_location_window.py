@@ -27,7 +27,10 @@ class LocationWindowGenerationTests(unittest.TestCase):
         stable_outputs = stable.generate_outputs()
         stable_window = stable_outputs[stable.TARGET_PATH]
         stable_types = stable_outputs[stable.TARGET_TYPES_PATH]
-        standalone_window = standalone.generate()
+        stable_vanilla_types = stable_outputs[stable.TARGET_VANILLA_TYPES_PATH]
+        standalone_outputs = standalone.generate_outputs()
+        standalone_window = standalone_outputs[standalone.TARGET_PATH]
+        standalone_vanilla_types = standalone_outputs[standalone.TARGET_VANILLA_TYPES_PATH]
 
         for window in (stable_window, standalone_window):
             self.assertIn("# GlorpUI:", window)
@@ -45,6 +48,18 @@ class LocationWindowGenerationTests(unittest.TestCase):
         self.assertIn("type row_building_card", stable_types)
         self.assertIn("type location_card", stable_types)
         self.assertNotIn("vanilla types extracted", stable_types)
+        for vanilla_types in (stable_vanilla_types, standalone_vanilla_types):
+            for required in (
+                "type location_conditions_item",
+                "template location_background",
+                "template location_side_color",
+                "card_button_alt",
+                "icon_gold_texture_alt",
+                "garrison_sortie_button",
+            ):
+                self.assertIn(required, vanilla_types)
+            for marker in stable.LEGACY_GUI_MARKERS:
+                self.assertNotIn(marker, vanilla_types)
 
     def test_checked_in_location_windows_match_their_generators(self) -> None:
         import generate_sol_location_window as standalone
@@ -53,7 +68,7 @@ class LocationWindowGenerationTests(unittest.TestCase):
 
         for path, generated in (
             *stable.generate_outputs().items(),
-            (standalone.TARGET_PATH, standalone.generate()),
+            *standalone.generate_outputs().items(),
             (pp.LOCATION_WINDOW_OUTPUT, pp._render_location_window()),
         ):
             with self.subTest(path=path):

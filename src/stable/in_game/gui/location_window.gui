@@ -595,69 +595,17 @@ lateralview = {
 						using = bg_cabinet_card_frame
 
 						location_card = {
-							blockoverride "location_card_name_prefix" {
-								vbox = {
-									spacing = 1
-
-									button_square_plus = {
-										visible = "[Or(Location.GetOwner.IsPlayer, Location.GetOwner.GetDiplomacy.IsSubjectOf(GetPlayer))]"
-										size = { 14 14 }
-
-										blockoverride "plusminus_icon" {
-											texture = "gfx/interface/icons/unit_actions/upgrade_army.dds"
-										}
-
-										enabled = "[Location.CanUpgradeRank]"
-										tooltipwidget = { BasicFunctionalTooltip = {} }
-
-										action_tooltip = {
-											click_type = left
-											click_mode = confirm
-											enabled = "[Location.CanUpgradeRank]"
-											title = "[Location.GetUpgradeRankName]"
-											cost = "[Location.GetUpgradeRankPrice]"
-											description = "[Location.GetUpgradeRankDescription]"
-											effects = "[Location.GetUpgradeRankEffects]"
-											conditions = "[Location.GetUpgradeRankConditions]"
-											on_action = "[UpgradeLocationRank(Location.Self)]"
-										}
-									}
-
-									button_square_plus = {
-										visible = "[Or(Location.GetOwner.IsPlayer, Location.GetOwner.GetDiplomacy.IsSubjectOf(GetPlayer))]"
-										size = { 14 14 }
-
-										blockoverride "plusminus_icon" {
-											texture = "gfx/interface/icons/unit_actions/downgrade.dds"
-										}
-
-										enabled = "[Location.CanDowngradeRank]"
-										tooltipwidget = { BasicFunctionalTooltip = {} }
-
-										action_tooltip = {
-											click_type = left
-											click_mode = confirm
-											enabled = "[Location.CanDowngradeRank]"
-											title = "location_downgrade"
-											cost = "[Location.GetDowngradeRankPrice]"
-											description = "[Location.GetDowngradeRankDescription]"
-											effects = "[Location.GetDowngradeRankEffects]"
-											conditions = "[Location.GetDowngradeRankConditions]"
-											on_action = "[DowngradeLocationRank(Location.Self)]"
-										}
-									}
-								}
-							}
-
 							blockoverride "location_card_margins" {
 								margin = {0 5}
 							}
 
-							blockoverride "location_card_rank_button" {}
-
 							blockoverride "location_card_town_rights_slot" {}
 
-							blockoverride "location_card_core_slot" {}
+							blockoverride "location_card_town_rights_vertical_slot" {
+								widget = {
+									using = location_card_town_rights_vertical
+								}
+							}
 
 							blockoverride "location_card_core_icon_size" {
 								size = { 28 28 }
@@ -747,71 +695,6 @@ lateralview = {
 
 							blockoverride "location_card_town_rights_size" {
 								size = { 30 63 }
-							}
-
-							blockoverride "location_card_rank_slot" {
-								hbox = {
-									margin_left = 3
-									margin_top = 5
-									margin_bottom = 5
-									spacing = 1
-
-									widget = {
-										size = { 61 61 }
-
-										tooltipwidget = {
-											using = location_rank_tooltip
-											blockoverride "location_rank_tooltip_button" {
-												TooltipBlockList = {
-													visible = "[Not(StringIsEmpty(Location.GetUpgradeRankPriceBreakdown))]"
-													textcontext = "[Location.GetUpgradeRankPriceBreakdown]"
-												}
-											}
-										}
-
-										icon = {
-											visible = "[EqualTo_int32(Location.GetRank.GetFrameTier, '(int32)1')]"
-											size = { 42 42 }
-											parentanchor = center
-											texture = "[Location.GetRankIcon]"
-										}
-
-										icon = {
-											visible = "[EqualTo_int32(Location.GetRank.GetFrameTier, '(int32)2')]"
-											size = { 46 46 }
-											parentanchor = center
-											texture = "[Location.GetRankIcon]"
-										}
-
-										icon = {
-											visible = "[EqualTo_int32(Location.GetRank.GetFrameTier, '(int32)3')]"
-											size = { 56 56 }
-											parentanchor = center
-											texture = "[Location.GetRankIcon]"
-										}
-
-										icon = {
-											visible = "[EqualTo_int32(Location.GetRank.GetFrameTier, '(int32)4')]"
-											size = { 56 56 }
-											parentanchor = center
-											texture = "[Location.GetRankIcon]"
-										}
-
-										widget = {
-											parentanchor = bottom|right
-											using = location_card_core
-										}
-									}
-
-									widget = {
-										using = location_card_town_rights
-									}
-								}
-							}
-
-							blockoverride "location_card_name_margins" {
-								margin_left = 7
-								margin_right = 5
 							}
 
 							blockoverride "location_fort_status_label_format" {
@@ -934,6 +817,7 @@ lateralview = {
 										blockoverride "market_contextmenu_post_entries" {
 											ContextMenuEntry = {
 												visible = "[And(Not(IsLobbyOpen), Not(Location.IsMarketCenter))]"
+												enabled = "[Location.CanCreateMarket]"
 
 												blockoverride "entry_button" {
 													button = {
@@ -3777,9 +3661,7 @@ lateralview = {
 													action_tooltip = {
 														click_type = left
 														click_mode = single
-														on_action = "[OpenLateralViewWithParams('location_production', 'display = lists')]"
-														on_action = "[OpenLateralViewWithFilter('location_production', PopType.GetKey)]"
-														on_action = "[ShowLocationProductionView(LocationView.GetLocation.GetId, '(bool)no')]"
+														on_action = "[ShowLocationProductionViewForPopType(LocationView.GetLocation.GetId, PopType.GetKey)]"
 														title = "MANAGE_BUILDINGS_POP_TYPE"
 													}
 
@@ -6247,7 +6129,7 @@ lateralview = {
 										fontsize = 13
 										align = right|nobaseline
 										visible = "[And(HasMigrationIntelOn(Location.Self), Not(StringIsEmpty(LocationView.GetLocation.GetMigrationInformation)))]"
-										raw_text = "[LocationView.GetLocation.GetMigrationChange]@population!   |"
+										raw_text = "[LocationView.GetLocation.GetMigrationChangeCompact]@population!   |"
 									}
 									text_single = {
 										fontsize = 13
@@ -6281,7 +6163,7 @@ lateralview = {
 										fontsize = 13
 										align = right|nobaseline
 										visible = "[And(HasMigrationIntelOn(Location.Self), Not(StringIsEmpty(LocationView.GetLocation.GetMigrationInformation)))]"
-										raw_text = "[LocationView.GetLocation.GetMigrationChange]@population!   |"
+										raw_text = "[LocationView.GetLocation.GetMigrationChangeCompact]@population!   |"
 									}
 									text_single = {
 										fontsize = 13
@@ -6886,10 +6768,10 @@ lateralview = {
 
 													text_single = {
 														size = { 100% 100% }
-														autoresize = yes
+														autoresize = no
 														fontsize = 13
 														using = Font_Type_Standard
-														align = center
+														align = center|nobaseline
 														text = "[LocationView.GetLocation.GetCultureStatusShortLabelForLocation(PopCultureItem.GetCulture)]"
 													}
 												}
@@ -6897,7 +6779,7 @@ lateralview = {
 												widget = {
 													size = { 28 28 }
 													icon = {
-														visible = "[Not(LocationView.GetLocation.CanAssimilate)]"
+														visible = "[And(Not(LocationView.GetLocation.CanAssimilate), Not(LocationView.GetLocation.IsAssimilatingToCulture(PopCultureItem.GetCulture)))]"
 														size = { 28 28 }
 														texture = "gfx/interface/icons/location_icons/new/cannot_assimilate.dds"
 														tooltipwidget = {
@@ -7216,7 +7098,7 @@ lateralview = {
 											widget = {
 												size = { 28 28 }
 												icon = {
-													visible = "[Not(LocationView.GetLocation.CanConvert)]"
+													visible = "[And(Not(LocationView.GetLocation.CanConvert), Not(LocationView.GetLocation.IsConvertingToReligion(PopReligionItem.GetReligion)))]"
 													size = { 28 28 }
 													texture = "gfx/interface/icons/location_icons/new/cannot_convert.dds"
 													tooltipwidget = {
