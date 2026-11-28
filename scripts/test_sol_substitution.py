@@ -337,6 +337,13 @@ class Runtime:
                 limits = next((n.value for n in val if n.key == 'limit'), [])
                 for loc in scope.locations:
                     if self.condition(limits, loc): self.execute(val, loc)
+            elif key == 'ordered_owned_location':
+                fields = {n.key: n.value for n in val}
+                eligible = [loc for loc in scope.locations if self.condition(fields['limit'], loc)]
+                eligible.sort(key=lambda loc: self.value(fields['order_by'], loc), reverse=True)
+                body = [n for n in val if n.key not in ('limit', 'max', 'order_by', 'check_range_bounds')]
+                for loc in eligible[:int(fields['max'])]:
+                    self.execute(body, loc)
             elif key == 'every_market_present_in_country':
                 limits = next((n.value for n in val if n.key == 'limit'), [])
                 markets = dict.fromkeys(loc.market for loc in scope.locations if loc.market is not None)

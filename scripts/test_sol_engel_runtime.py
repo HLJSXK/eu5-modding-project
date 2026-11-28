@@ -1,5 +1,6 @@
 """Execute emitted Engel effects against independent budget and UI-cost oracles."""
 import math
+import subprocess
 import sys
 import unittest
 from collections import Counter
@@ -28,7 +29,7 @@ class EngelRuntime(Runtime):
         self.effects['sol_prepare_location_funds']=economy['sol_prepare_location_funds']
         self.effects['sol_compute_location_pop_demand']=economy['sol_compute_location_pop_demand']
         self.effects['sol_compute_location_living_standard']=[]
-        for name in ('sol_solve_country_pop_demand','sol_solve_country_pop_demand_raw_only'):
+        for name in ('sol_solve_country_pop_demand','sol_solve_country_pop_demand_raw_only','sol_solve_country_pop_demand_solver'):
             self.effects[name]=economy[name]
         # This fixture supplies total income explicitly; trade accounting has its own suite.
         for name in ('sol_ls_reset_country_living_standard','sol_ls_accumulate_country_living_standard','sol_ls_finalize_country_living_standard','sol_ls_finalize_country_living_standard_yoy','gls_compute_savings_pressure','sol_oos_trace_country','sol_prepare_country_trade_income','sol_compute_location_trade_income'):
@@ -529,6 +530,79 @@ class EngelTests(unittest.TestCase):
         self.assertNotIn('sol_engel_funds_prepared',l.variables)
         self.assertFalse(any(name.startswith(('sol_engel_ref_','sol_engel_final_','sol_engel_population_')) for name,_ in rt.maps))
 
+    def test_merged_pass_matches_round_two_on_both_dispatch_paths(self):
+        from test_sol_solver_replay import BASELINE, EFFECTS, load_effects
+        old = {}
+        for file in ('A_SOL_economy_effects.txt', 'C_SOL_substitution.txt'):
+            data = subprocess.check_output(['git', 'show', f'{BASELINE}:{(EFFECTS/file).as_posix()}'], cwd=ROOT)
+            old.update((n.key, n.value) for n in parse(data.decode('utf-8-sig')))
+        # Keep the numerical kernel identical on the two sides of this traversal test.
+        math = {k: v for k, v in load_effects(None).items()
+                if k.startswith(('sol_vertex_', 'sol_country_demand_', 'sol_location_demand_',
+                                 'sol_location_prepare_demand_', 'sol_location_assign_demand_'))}
+        for size, no_base in ((3, False), (5, False), (5, True)):
+            snapshots = []
+            for baseline in (True, False):
+                rt, country, loc, market = self.fixture()
+                rt.effects.update(math)
+                if baseline:
+                    for name in ('sol_solve_country_pop_demand', 'sol_solve_country_pop_demand_raw_only',
+                                 'sol_solve_country_pop_demand_solver', 'sol_engel_finalize_country'):
+                        rt.effects[name] = old[name]
+                if no_base:
+                    for key in rt.maps:
+                        if key[0].startswith('sol_market_good_spending_'):
+                            rt.maps[key] = 0
+                rt.effects['sol_country_demand_log_refresh'] = []
+                for i in range(1, size - 1):
+                    country.locations.append(Scope('location', owner=country, market=market,
+                        pops=loc.pops.copy(), variables={'input_nobles': 1.75 * i}))
+                missing = Scope('location', owner=country, variables={'sol_engel_budget_v2_ready': 1,
+                                'sol_engel_ready': 1, 'sol_engel_total_sum': 99})
+                country.locations.append(missing)
+                funds = Counter()
+                finalize_visits = []
+                run = rt.run
+                def traced(effect, scope):
+                    if effect == 'sol_prepare_location_funds':
+                        funds[scope] += 1
+                    before = rt.operations['every_owned_location']
+                    run(effect, scope)
+                    if effect == 'sol_engel_finalize_country':
+                        finalize_visits.append(rt.operations['every_owned_location'] - before)
+                rt.run = traced
+                rt.run('sol_solve_country_pop_demand', country)
+                if size < 5 or no_base:
+                    self.assertEqual(country.variables['sol_country_demand_solve_status'], -9 if size < 5 else -5)
+                else:
+                    self.assertEqual(rt.calls['sol_country_demand_solve_classes'], 1)
+                    self.assertEqual(rt.operations['ordered_owned_location'], 1)
+                self.assertEqual(finalize_visits, [int(baseline)])
+                self.assertEqual([funds[site] for site in country.locations[:-1]], [1] * (size-1))
+                self.assertEqual(rt.calls['sol_engel_prepare_budget_location'], size)
+                self.assertNotIn('sol_engel_budget_v2_ready', missing.variables)
+                self.assertNotIn('sol_engel_total_sum', missing.variables)
+                self.assertNotIn('sol_engel_country_budget_prepared', country.variables)
+                self.assertFalse(rt.local_context)
+                snapshots.append([scope.variables for scope in [country, *country.locations]])
+            self.assertEqual(*snapshots)
+
+    def test_prepared_marker_clears_on_disabled_and_empty_country(self):
+        rt, country, loc, _ = self.fixture()
+        rt.run('sol_solve_country_pop_demand', country)
+        rt.enabled = False
+        for empty in (False, True):
+            if empty:
+                country.locations.clear()
+                rt.enabled = True
+            country.variables['sol_engel_country_budget_prepared'] = 1
+            rt.run('sol_solve_country_pop_demand', country)
+            self.assertNotIn('sol_engel_country_budget_prepared', country.variables)
+            self.assertNotIn('sol_engel_budget_v2_ready', country.variables)
+            if not empty:
+                self.assertIn('sol_pp_ready', loc.variables)
+                self.assertGreater(country.variables['sol_pp_total_funds'], 0)
+
     def test_packaged_ui_schema_helpers_match_effect_producers(self):
         # Read the final generated packages, not render_values(profile): JTG filters it.
         helpers={'sol_pp_ui_ready_display':'sol_pp_ui_schema','sol_engel_ui_ready_display':'sol_engel_ui_schema'}
@@ -585,7 +659,8 @@ class EngelTests(unittest.TestCase):
                 rt=EngelRuntime()
                 rt.prices={g:p for g,p,_ in rows}
                 rt.quantities={f'sol_unit_consumption_{p}_{g}':round(q[p],5) for g,_,q in rows for p in POPS}
-                paths=[ROOT/'src/stable/in_game/common/scripted_effects/C_SOL_substitution.txt']
+                base = 'sol_standalone' if target == 'sol_standalone' else 'stable'
+                paths=[ROOT/'src'/base/'in_game/common/scripted_effects/C_SOL_substitution.txt']
                 if extra: paths.append(extra)
                 for path in paths:
                     nodes=parse(read(path))
@@ -623,7 +698,12 @@ class EngelTests(unittest.TestCase):
                 self.assertEqual(country.variables['sol_engel_tribesmen_sum'],0)
                 self.assertEqual(rt.value('sol_engel_target_goods_ready_display',country),1)
                 self.assert_sorted_goods(rt,country)
+                visits = rt.calls['sol_engel_begin_country_budget']
+                prepared = rt.calls['sol_prepare_location_funds']
                 rt.run('sol_solve_country_pop_demand',country)
+                self.assertEqual(rt.calls['sol_engel_begin_country_budget'] - visits, 1)
+                self.assertEqual(rt.calls['sol_prepare_location_funds'] - prepared, 1)
+                self.assertNotIn('sol_engel_country_budget_prepared', country.variables)
                 for scope in (loc,country):
                     self.assertEqual(rt.value('sol_pp_ready_display',scope),1,target)
                     self.assertEqual(rt.value('sol_engel_ready_display',scope),1,target)
