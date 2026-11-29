@@ -511,6 +511,9 @@ def _render_values(rows: List[Tuple[str, float, Dict[str, float]]]) -> str:
     from sol_engel_runtime import render_target_goods_ready, render_ui_ready
     text += 'REPLACE:'+render_target_goods_ready([g for g,_,q in rows if g!='lumber'],target='sol_pp_compatibility_submod')
     text += render_ui_ready([g for g,_,q in rows if g!='lumber'],target='sol_pp_compatibility_submod').replace('sol_pp_ui_ready_display =', 'REPLACE:sol_pp_ui_ready_display =').replace('sol_engel_ui_ready_display =', 'REPLACE:sol_engel_ui_ready_display =')
+    from sol_engel_runtime import render_budget_weights
+    text += render_budget_weights([r for r in rows if r[0] != 'lumber'], _sol_substitution.GROUPS,
+                                  _sol_substitution.SUBSCRIBED, replace=True)
     return text
 
 

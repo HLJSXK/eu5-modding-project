@@ -43,6 +43,16 @@ class JtgRuntime(Runtime):
 
 
 class JtgExecution(unittest.TestCase):
+    def test_profile_only_values_match_shipped_lazy_budget_coefficients(self):
+        profile = load_jtg_profile()
+        published = jtg.SUBSTITUTION_VALUES_OUTPUT.read_text(encoding='utf-8-sig').splitlines()
+        coefficients = [line for line in render_values(profile=profile).splitlines()
+                        if line.startswith(('sol_engel_weight_', 'sol_engel_fallback_'))
+                        and not line.split(' = ', 1)[0].endswith('_sum')]
+        self.assertEqual(len(coefficients), 24)
+        for line in coefficients:
+            self.assertIn('REPLACE:' + line, published)
+
     def test_legacy_market_cache_requires_profile_schema(self):
         class LegacyRuntime(JtgRuntime):
             migrated = False

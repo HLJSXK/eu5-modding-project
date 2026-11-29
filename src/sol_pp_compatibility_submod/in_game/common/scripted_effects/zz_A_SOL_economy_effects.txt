@@ -7112,9 +7112,10 @@ REPLACE:sol_clear_country_substitution = {
 	remove_variable = sol_sub_size_lumber
 	sol_engel_clear_country = yes
 	if = { limit = { sol_sol_is_on = no }
-		if = { limit = { OR = { has_variable = sol_pp_ready has_variable = sol_pp_ui_schema } }
+		if = { limit = { OR = { has_variable = sol_pp_locations_prepared has_variable = sol_pp_ready has_variable = sol_pp_ui_schema } }
 			every_owned_location = { sol_pp_clear = yes }
 			sol_pp_clear = yes
+			remove_variable = sol_pp_locations_prepared
 		}
 	}
 	# Empty/inactive countries without SOL state need no repeated cleanup.
@@ -7716,6 +7717,7 @@ REPLACE:sol_refresh_country_substitution = {
 	remove_local_variable = sol_sub_external_read
 	if = { limit = { is_human = no OR = { has_variable = sol_engel_target_goods_v2_ready has_variable = sol_engel_goods_order_v3_ready has_variable = sol_engel_goods_ui_schema } } sol_engel_clear_country_targets = yes }
 	if = { limit = { sol_substitution_is_on = yes num_locations > 0 }
+		set_variable = { name = sol_engel_locations_prepared value = 1 }
 		if = { limit = { is_human = yes } sol_engel_reset_country_targets = yes }
 		# A single present market needs no keyed population scratch storage.
 		if = { limit = { local_var:sol_sub_market_count = 1 }
@@ -8982,6 +8984,7 @@ REPLACE:sol_refresh_country_substitution = {
 	every_market_present_in_country = { save_scope_as = sol_spending_clear_market remove_from_global_variable_map = { name = sol_country_market_spending_owner key = scope:sol_spending_clear_market } }
 }
 REPLACE:sol_pp_prepare_location = {
+	remove_variable = sol_engel_ui_schema
 	if = { limit = { is_land = yes exists = owner exists = market }
 		set_variable = { name = sol_pp_ready value = 1 }
 		set_variable = { name = sol_pp_total_funds value = 0 }
@@ -9008,7 +9011,7 @@ REPLACE:sol_pp_prepare_location = {
 		change_variable = { name = sol_pp_total_basket add = var:sol_pp_tribesmen_basket }
 		sol_pp_finalize_display = yes
 	}
-	else = { sol_pp_clear = yes }
+	else = { sol_pp_clear = yes if = { limit = { OR = { has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_nobles_y } } sol_engel_clear_location = yes } }
 }
 REPLACE:sol_pp_reset_country = {
 	remove_variable = sol_pp_ui_schema
@@ -9046,105 +9049,46 @@ REPLACE:sol_pp_accumulate_country = {
 	}
 }
 REPLACE:sol_pp_finalize_display = {
-	remove_variable = sol_pp_ui_schema
 	if = { limit = { has_variable = sol_pp_ready }
-		if = { limit = { var:sol_pp_nobles_basket > 0 }
-			set_variable = { name = sol_pp_nobles_y value = { value = var:sol_pp_nobles_funds divide = var:sol_pp_nobles_basket } }
-			set_variable = { name = sol_pp_nobles_balance value = { value = var:sol_pp_nobles_y subtract = 1 } }
-			set_variable = { name = sol_pp_nobles_negative value = { value = var:sol_pp_nobles_y min = 0 max = 1 multiply = -1 add = 1 } }
-			set_variable = { name = sol_pp_nobles_positive value = { value = var:sol_pp_nobles_balance min = 0 max = 2 divide = 2 } }
-			set_variable = { name = sol_pp_nobles_cursor_left value = { value = var:sol_pp_nobles_y min = 0 max = 1 divide = 2 if = { limit = { var:sol_pp_nobles_balance > 0 } value = var:sol_pp_nobles_positive divide = 2 add = 0.5 } min = 0 max = 1 multiply = 10000 floor = yes } }
-			set_variable = { name = sol_pp_nobles_cursor_right value = { value = 10000 subtract = var:sol_pp_nobles_cursor_left } }
+		if = { limit = { has_variable = sol_pp_total_y }
+			remove_variable = sol_pp_nobles_y
+			remove_variable = sol_pp_nobles_balance
+			remove_variable = sol_pp_nobles_negative
+			remove_variable = sol_pp_nobles_positive
+			remove_variable = sol_pp_nobles_cursor_left
+			remove_variable = sol_pp_nobles_cursor_right
+			remove_variable = sol_pp_clergy_y
+			remove_variable = sol_pp_clergy_balance
+			remove_variable = sol_pp_clergy_negative
+			remove_variable = sol_pp_clergy_positive
+			remove_variable = sol_pp_clergy_cursor_left
+			remove_variable = sol_pp_clergy_cursor_right
+			remove_variable = sol_pp_burghers_y
+			remove_variable = sol_pp_burghers_balance
+			remove_variable = sol_pp_burghers_negative
+			remove_variable = sol_pp_burghers_positive
+			remove_variable = sol_pp_burghers_cursor_left
+			remove_variable = sol_pp_burghers_cursor_right
+			remove_variable = sol_pp_commoners_y
+			remove_variable = sol_pp_commoners_balance
+			remove_variable = sol_pp_commoners_negative
+			remove_variable = sol_pp_commoners_positive
+			remove_variable = sol_pp_commoners_cursor_left
+			remove_variable = sol_pp_commoners_cursor_right
+			remove_variable = sol_pp_tribesmen_y
+			remove_variable = sol_pp_tribesmen_balance
+			remove_variable = sol_pp_tribesmen_negative
+			remove_variable = sol_pp_tribesmen_positive
+			remove_variable = sol_pp_tribesmen_cursor_left
+			remove_variable = sol_pp_tribesmen_cursor_right
+			remove_variable = sol_pp_total_y
+			remove_variable = sol_pp_total_negative
+			remove_variable = sol_pp_total_positive
+			remove_variable = sol_pp_total_cursor_left
+			remove_variable = sol_pp_total_cursor_right
 		}
-		else = {
-			set_variable = { name = sol_pp_nobles_y value = 0 }
-			set_variable = { name = sol_pp_nobles_balance value = 0 }
-			set_variable = { name = sol_pp_nobles_negative value = 0 }
-			set_variable = { name = sol_pp_nobles_positive value = 0 }
-			set_variable = { name = sol_pp_nobles_cursor_left value = 5000 }
-			set_variable = { name = sol_pp_nobles_cursor_right value = 5000 }
-		}
-		if = { limit = { var:sol_pp_clergy_basket > 0 }
-			set_variable = { name = sol_pp_clergy_y value = { value = var:sol_pp_clergy_funds divide = var:sol_pp_clergy_basket } }
-			set_variable = { name = sol_pp_clergy_balance value = { value = var:sol_pp_clergy_y subtract = 1 } }
-			set_variable = { name = sol_pp_clergy_negative value = { value = var:sol_pp_clergy_y min = 0 max = 1 multiply = -1 add = 1 } }
-			set_variable = { name = sol_pp_clergy_positive value = { value = var:sol_pp_clergy_balance min = 0 max = 2 divide = 2 } }
-			set_variable = { name = sol_pp_clergy_cursor_left value = { value = var:sol_pp_clergy_y min = 0 max = 1 divide = 2 if = { limit = { var:sol_pp_clergy_balance > 0 } value = var:sol_pp_clergy_positive divide = 2 add = 0.5 } min = 0 max = 1 multiply = 10000 floor = yes } }
-			set_variable = { name = sol_pp_clergy_cursor_right value = { value = 10000 subtract = var:sol_pp_clergy_cursor_left } }
-		}
-		else = {
-			set_variable = { name = sol_pp_clergy_y value = 0 }
-			set_variable = { name = sol_pp_clergy_balance value = 0 }
-			set_variable = { name = sol_pp_clergy_negative value = 0 }
-			set_variable = { name = sol_pp_clergy_positive value = 0 }
-			set_variable = { name = sol_pp_clergy_cursor_left value = 5000 }
-			set_variable = { name = sol_pp_clergy_cursor_right value = 5000 }
-		}
-		if = { limit = { var:sol_pp_burghers_basket > 0 }
-			set_variable = { name = sol_pp_burghers_y value = { value = var:sol_pp_burghers_funds divide = var:sol_pp_burghers_basket } }
-			set_variable = { name = sol_pp_burghers_balance value = { value = var:sol_pp_burghers_y subtract = 1 } }
-			set_variable = { name = sol_pp_burghers_negative value = { value = var:sol_pp_burghers_y min = 0 max = 1 multiply = -1 add = 1 } }
-			set_variable = { name = sol_pp_burghers_positive value = { value = var:sol_pp_burghers_balance min = 0 max = 2 divide = 2 } }
-			set_variable = { name = sol_pp_burghers_cursor_left value = { value = var:sol_pp_burghers_y min = 0 max = 1 divide = 2 if = { limit = { var:sol_pp_burghers_balance > 0 } value = var:sol_pp_burghers_positive divide = 2 add = 0.5 } min = 0 max = 1 multiply = 10000 floor = yes } }
-			set_variable = { name = sol_pp_burghers_cursor_right value = { value = 10000 subtract = var:sol_pp_burghers_cursor_left } }
-		}
-		else = {
-			set_variable = { name = sol_pp_burghers_y value = 0 }
-			set_variable = { name = sol_pp_burghers_balance value = 0 }
-			set_variable = { name = sol_pp_burghers_negative value = 0 }
-			set_variable = { name = sol_pp_burghers_positive value = 0 }
-			set_variable = { name = sol_pp_burghers_cursor_left value = 5000 }
-			set_variable = { name = sol_pp_burghers_cursor_right value = 5000 }
-		}
-		if = { limit = { var:sol_pp_commoners_basket > 0 }
-			set_variable = { name = sol_pp_commoners_y value = { value = var:sol_pp_commoners_funds divide = var:sol_pp_commoners_basket } }
-			set_variable = { name = sol_pp_commoners_balance value = { value = var:sol_pp_commoners_y subtract = 1 } }
-			set_variable = { name = sol_pp_commoners_negative value = { value = var:sol_pp_commoners_y min = 0 max = 1 multiply = -1 add = 1 } }
-			set_variable = { name = sol_pp_commoners_positive value = { value = var:sol_pp_commoners_balance min = 0 max = 2 divide = 2 } }
-			set_variable = { name = sol_pp_commoners_cursor_left value = { value = var:sol_pp_commoners_y min = 0 max = 1 divide = 2 if = { limit = { var:sol_pp_commoners_balance > 0 } value = var:sol_pp_commoners_positive divide = 2 add = 0.5 } min = 0 max = 1 multiply = 10000 floor = yes } }
-			set_variable = { name = sol_pp_commoners_cursor_right value = { value = 10000 subtract = var:sol_pp_commoners_cursor_left } }
-		}
-		else = {
-			set_variable = { name = sol_pp_commoners_y value = 0 }
-			set_variable = { name = sol_pp_commoners_balance value = 0 }
-			set_variable = { name = sol_pp_commoners_negative value = 0 }
-			set_variable = { name = sol_pp_commoners_positive value = 0 }
-			set_variable = { name = sol_pp_commoners_cursor_left value = 5000 }
-			set_variable = { name = sol_pp_commoners_cursor_right value = 5000 }
-		}
-		if = { limit = { var:sol_pp_tribesmen_basket > 0 }
-			set_variable = { name = sol_pp_tribesmen_y value = { value = var:sol_pp_tribesmen_funds divide = var:sol_pp_tribesmen_basket } }
-			set_variable = { name = sol_pp_tribesmen_balance value = { value = var:sol_pp_tribesmen_y subtract = 1 } }
-			set_variable = { name = sol_pp_tribesmen_negative value = { value = var:sol_pp_tribesmen_y min = 0 max = 1 multiply = -1 add = 1 } }
-			set_variable = { name = sol_pp_tribesmen_positive value = { value = var:sol_pp_tribesmen_balance min = 0 max = 2 divide = 2 } }
-			set_variable = { name = sol_pp_tribesmen_cursor_left value = { value = var:sol_pp_tribesmen_y min = 0 max = 1 divide = 2 if = { limit = { var:sol_pp_tribesmen_balance > 0 } value = var:sol_pp_tribesmen_positive divide = 2 add = 0.5 } min = 0 max = 1 multiply = 10000 floor = yes } }
-			set_variable = { name = sol_pp_tribesmen_cursor_right value = { value = 10000 subtract = var:sol_pp_tribesmen_cursor_left } }
-		}
-		else = {
-			set_variable = { name = sol_pp_tribesmen_y value = 0 }
-			set_variable = { name = sol_pp_tribesmen_balance value = 0 }
-			set_variable = { name = sol_pp_tribesmen_negative value = 0 }
-			set_variable = { name = sol_pp_tribesmen_positive value = 0 }
-			set_variable = { name = sol_pp_tribesmen_cursor_left value = 5000 }
-			set_variable = { name = sol_pp_tribesmen_cursor_right value = 5000 }
-		}
-		if = { limit = { var:sol_pp_total_basket > 0 }
-			set_variable = { name = sol_pp_total_y value = { value = var:sol_pp_total_funds divide = var:sol_pp_total_basket } }
-			set_variable = { name = sol_pp_total_balance value = { value = var:sol_pp_total_y subtract = 1 } }
-			set_variable = { name = sol_pp_total_negative value = { value = var:sol_pp_total_y min = 0 max = 1 multiply = -1 add = 1 } }
-			set_variable = { name = sol_pp_total_positive value = { value = var:sol_pp_total_balance min = 0 max = 2 divide = 2 } }
-			set_variable = { name = sol_pp_total_cursor_left value = { value = var:sol_pp_total_y min = 0 max = 1 divide = 2 if = { limit = { var:sol_pp_total_balance > 0 } value = var:sol_pp_total_positive divide = 2 add = 0.5 } min = 0 max = 1 multiply = 10000 floor = yes } }
-			set_variable = { name = sol_pp_total_cursor_right value = { value = 10000 subtract = var:sol_pp_total_cursor_left } }
-		}
-		else = {
-			set_variable = { name = sol_pp_total_y value = 0 }
-			set_variable = { name = sol_pp_total_balance value = 0 }
-			set_variable = { name = sol_pp_total_negative value = 0 }
-			set_variable = { name = sol_pp_total_positive value = 0 }
-			set_variable = { name = sol_pp_total_cursor_left value = 5000 }
-			set_variable = { name = sol_pp_total_cursor_right value = 5000 }
-		}
-		set_variable = { name = sol_pp_ui_schema value = 442238817 }
+		set_variable = { name = sol_pp_total_balance value = { value = 0 if = { limit = { var:sol_pp_total_basket > 0 } value = var:sol_pp_total_funds divide = var:sol_pp_total_basket subtract = 1 } } }
+		set_variable = { name = sol_pp_ui_schema value = 442238818 }
 	}
 }
 REPLACE:sol_pp_clear = {
@@ -9816,6 +9760,7 @@ REPLACE:sol_engel_prepare_location = {
 		set_variable = { name = sol_engel_factor_commoners_daily value = 1 }
 		set_variable = { name = sol_engel_factor_commoners_luxury value = 1 }
 	}
+	sol_engel_prepare_budget_location = yes
 }
 REPLACE:sol_engel_clear_budget = {
 	remove_variable = sol_engel_budget_v2_ready
@@ -10255,6 +10200,12 @@ REPLACE:sol_engel_retire_location_goods = {
 REPLACE:sol_engel_clear_location = {
 	sol_engel_clear_budget = yes
 	sol_engel_retire_location_goods = yes
+	remove_variable = sol_engel_snapshot_nobles
+	remove_variable = sol_engel_snapshot_clergy
+	remove_variable = sol_engel_snapshot_burghers
+	remove_variable = sol_engel_snapshot_laborers
+	remove_variable = sol_engel_snapshot_peasants
+	remove_variable = sol_engel_snapshot_soldiers
 	remove_variable = sol_engel_factor_nobles_need
 	remove_variable = sol_engel_factor_nobles_daily
 	remove_variable = sol_engel_factor_nobles_luxury
@@ -10282,7 +10233,7 @@ REPLACE:sol_engel_clear_location = {
 }
 REPLACE:sol_engel_clear_country = {
 	set_local_variable = { name = sol_engel_clear_needed value = 0 }
-	if = { limit = { OR = { has_variable = sol_engel_ready has_variable = sol_engel_active has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_target_goods_v2_ready has_variable = sol_engel_goods_order_v3_ready has_variable = sol_engel_goods_ui_schema has_variable = sol_engel_ui_schema } } set_local_variable = { name = sol_engel_clear_needed value = 1 } }
+	if = { limit = { OR = { has_variable = sol_engel_locations_prepared has_variable = sol_engel_ready has_variable = sol_engel_active has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_target_goods_v2_ready has_variable = sol_engel_goods_order_v3_ready has_variable = sol_engel_goods_ui_schema has_variable = sol_engel_ui_schema } } set_local_variable = { name = sol_engel_clear_needed value = 1 } }
 	if = { limit = { has_variable_map = sol_engel_nobles_goods_amounts }
 		if = { limit = { variable_map_size = { name = sol_engel_nobles_goods_amounts value > 0 } } set_local_variable = { name = sol_engel_clear_needed value = 1 } }
 	}
@@ -10338,6 +10289,7 @@ REPLACE:sol_engel_clear_country = {
 		if = { limit = { variable_map_size = { name = sol_engel_total_goods_bars value > 0 } } set_local_variable = { name = sol_engel_clear_needed value = 1 } }
 	}
 	if = { limit = { local_var:sol_engel_clear_needed = 1 }
+		remove_variable = sol_engel_locations_prepared
 		sol_engel_clear_budget = yes
 		sol_engel_clear_country_targets = yes
 		every_owned_location = { sol_engel_clear_location = yes }
@@ -10790,7 +10742,7 @@ REPLACE:sol_engel_clear_maps = {
 	}
 }
 REPLACE:sol_engel_reset_country_targets = {
-	if = { limit = { NOT = { AND = { has_variable = sol_engel_goods_ui_schema var:sol_engel_goods_ui_schema = 542238818 } } } sol_engel_clear_country_targets = yes }
+	if = { limit = { NOT = { AND = { has_variable = sol_engel_goods_ui_schema var:sol_engel_goods_ui_schema = 542238819 } } } sol_engel_clear_country_targets = yes }
 	remove_variable = sol_engel_target_goods_v2_ready
 	remove_variable = sol_engel_goods_order_v3_ready
 	remove_variable = sol_engel_goods_ui_schema
@@ -12752,7 +12704,7 @@ REPLACE:sol_engel_publish_country_targets = {
 		remove_local_variable = sol_engel_goods_count
 		set_variable = { name = sol_engel_target_goods_v2_ready value = 1 }
 		set_variable = { name = sol_engel_goods_order_v3_ready value = 142238817 }
-		set_variable = { name = sol_engel_goods_ui_schema value = 542238818 }
+		set_variable = { name = sol_engel_goods_ui_schema value = 542238819 }
 	}
 }
 REPLACE:sol_engel_initialize_goods_metadata = {
@@ -12880,150 +12832,103 @@ REPLACE:sol_engel_initialize_goods_metadata = {
 }
 REPLACE:sol_engel_prepare_budget_location = {
 	sol_engel_retire_location_goods = yes
-	remove_variable = sol_engel_budget_v2_ready
 	if = { limit = { exists = market exists = owner has_variable = sol_pp_ready }
-		set_variable = { name = sol_engel_nobles_sum value = 0 }
-		set_variable = { name = sol_engel_nobles_need value = 0 }
-		set_variable = { name = sol_engel_nobles_daily value = 0 }
-		set_variable = { name = sol_engel_nobles_luxury value = 0 }
-		set_variable = { name = sol_engel_nobles_basket value = var:sol_pp_nobles_basket }
-		set_variable = { name = sol_engel_nobles_funds value = var:sol_pp_nobles_funds }
-		set_variable = { name = sol_engel_clergy_sum value = 0 }
-		set_variable = { name = sol_engel_clergy_need value = 0 }
-		set_variable = { name = sol_engel_clergy_daily value = 0 }
-		set_variable = { name = sol_engel_clergy_luxury value = 0 }
-		set_variable = { name = sol_engel_clergy_basket value = var:sol_pp_clergy_basket }
-		set_variable = { name = sol_engel_clergy_funds value = var:sol_pp_clergy_funds }
-		set_variable = { name = sol_engel_burghers_sum value = 0 }
-		set_variable = { name = sol_engel_burghers_need value = 0 }
-		set_variable = { name = sol_engel_burghers_daily value = 0 }
-		set_variable = { name = sol_engel_burghers_luxury value = 0 }
-		set_variable = { name = sol_engel_burghers_basket value = var:sol_pp_burghers_basket }
-		set_variable = { name = sol_engel_burghers_funds value = var:sol_pp_burghers_funds }
-		set_variable = { name = sol_engel_commoners_sum value = 0 }
-		set_variable = { name = sol_engel_commoners_need value = 0 }
-		set_variable = { name = sol_engel_commoners_daily value = 0 }
-		set_variable = { name = sol_engel_commoners_luxury value = 0 }
-		set_variable = { name = sol_engel_commoners_basket value = var:sol_pp_commoners_basket }
-		set_variable = { name = sol_engel_commoners_funds value = var:sol_pp_commoners_funds }
-		set_variable = { name = sol_engel_tribesmen_sum value = 0 }
-		set_variable = { name = sol_engel_tribesmen_need value = 0 }
-		set_variable = { name = sol_engel_tribesmen_daily value = 0 }
-		set_variable = { name = sol_engel_tribesmen_luxury value = 0 }
-		set_variable = { name = sol_engel_tribesmen_basket value = var:sol_pp_tribesmen_basket }
-		set_variable = { name = sol_engel_tribesmen_funds value = var:sol_pp_tribesmen_funds }
-		set_variable = { name = sol_engel_total_sum value = 0 }
-		set_variable = { name = sol_engel_total_need value = 0 }
-		set_variable = { name = sol_engel_total_daily value = 0 }
-		set_variable = { name = sol_engel_total_luxury value = 0 }
-		set_variable = { name = sol_engel_total_basket value = var:sol_pp_total_basket }
-		set_variable = { name = sol_engel_total_funds value = var:sol_pp_total_funds }
-		if = { limit = { var:sol_engel_nobles_basket > 0 var:sol_engel_nobles_funds > 0 }
-			set_local_variable = { name = sol_engel_budget_need value = { value = num_pop_type:nobles multiply = 0.59266 multiply = var:sol_engel_factor_nobles_need  } }
-			set_local_variable = { name = sol_engel_budget_daily value = { value = num_pop_type:nobles multiply = 7.86265 multiply = var:sol_engel_factor_nobles_daily  } }
-			set_local_variable = { name = sol_engel_budget_luxury value = { value = num_pop_type:nobles multiply = 14.05600 multiply = var:sol_engel_factor_nobles_luxury  } }
-			set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
-			if = { limit = { local_var:sol_engel_budget_weight <= 0 }
-				set_local_variable = { name = sol_engel_budget_need value = { value = num_pop_type:nobles multiply = 21845.59912  } }
-				set_local_variable = { name = sol_engel_budget_daily value = { value = num_pop_type:nobles multiply = 64805.56319  } }
-				set_local_variable = { name = sol_engel_budget_luxury value = { value = num_pop_type:nobles multiply = 25905.38768  } }
-				set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
-			}
-			if = { limit = { local_var:sol_engel_budget_weight > 0 }
-				set_variable = { name = sol_engel_nobles_need value = { value = var:sol_engel_nobles_funds multiply = local_var:sol_engel_budget_need divide = local_var:sol_engel_budget_weight min = 0 max = var:sol_engel_nobles_funds } }
-				set_local_variable = { name = sol_engel_budget_remaining value = { value = var:sol_engel_nobles_funds subtract = var:sol_engel_nobles_need min = 0 } }
-				set_variable = { name = sol_engel_nobles_daily value = { value = var:sol_engel_nobles_funds multiply = local_var:sol_engel_budget_daily divide = local_var:sol_engel_budget_weight min = 0 max = local_var:sol_engel_budget_remaining } }
-				set_variable = { name = sol_engel_nobles_luxury value = { value = local_var:sol_engel_budget_remaining subtract = var:sol_engel_nobles_daily min = 0 } }
-				set_variable = { name = sol_engel_nobles_sum value = var:sol_engel_nobles_funds }
-			}
+		if = { limit = { has_variable = sol_engel_total_sum }
+			remove_variable = sol_engel_nobles_sum
+			remove_variable = sol_engel_nobles_funds
+			remove_variable = sol_engel_nobles_need
+			remove_variable = sol_engel_nobles_daily
+			remove_variable = sol_engel_nobles_luxury
+			remove_variable = sol_engel_nobles_need_share
+			remove_variable = sol_engel_nobles_daily_share
+			remove_variable = sol_engel_nobles_luxury_share
+			remove_variable = sol_engel_clergy_sum
+			remove_variable = sol_engel_clergy_funds
+			remove_variable = sol_engel_clergy_need
+			remove_variable = sol_engel_clergy_daily
+			remove_variable = sol_engel_clergy_luxury
+			remove_variable = sol_engel_clergy_need_share
+			remove_variable = sol_engel_clergy_daily_share
+			remove_variable = sol_engel_clergy_luxury_share
+			remove_variable = sol_engel_burghers_sum
+			remove_variable = sol_engel_burghers_funds
+			remove_variable = sol_engel_burghers_need
+			remove_variable = sol_engel_burghers_daily
+			remove_variable = sol_engel_burghers_luxury
+			remove_variable = sol_engel_burghers_need_share
+			remove_variable = sol_engel_burghers_daily_share
+			remove_variable = sol_engel_burghers_luxury_share
+			remove_variable = sol_engel_commoners_sum
+			remove_variable = sol_engel_commoners_funds
+			remove_variable = sol_engel_commoners_need
+			remove_variable = sol_engel_commoners_daily
+			remove_variable = sol_engel_commoners_luxury
+			remove_variable = sol_engel_commoners_need_share
+			remove_variable = sol_engel_commoners_daily_share
+			remove_variable = sol_engel_commoners_luxury_share
+			remove_variable = sol_engel_tribesmen_sum
+			remove_variable = sol_engel_tribesmen_funds
+			remove_variable = sol_engel_tribesmen_need
+			remove_variable = sol_engel_tribesmen_daily
+			remove_variable = sol_engel_tribesmen_luxury
+			remove_variable = sol_engel_tribesmen_need_share
+			remove_variable = sol_engel_tribesmen_daily_share
+			remove_variable = sol_engel_tribesmen_luxury_share
+			remove_variable = sol_engel_total_basket
+			remove_variable = sol_engel_total_sum
+			remove_variable = sol_engel_total_funds
+			remove_variable = sol_engel_total_need
+			remove_variable = sol_engel_total_daily
+			remove_variable = sol_engel_total_luxury
+			remove_variable = sol_engel_total_need_share
+			remove_variable = sol_engel_total_daily_share
+			remove_variable = sol_engel_total_luxury_share
 		}
-		if = { limit = { var:sol_engel_clergy_basket > 0 var:sol_engel_clergy_funds > 0 }
-			set_local_variable = { name = sol_engel_budget_need value = { value = num_pop_type:clergy multiply = 0.18059 multiply = var:sol_engel_factor_clergy_need  } }
-			set_local_variable = { name = sol_engel_budget_daily value = { value = num_pop_type:clergy multiply = 1.43860 multiply = var:sol_engel_factor_clergy_daily  } }
-			set_local_variable = { name = sol_engel_budget_luxury value = { value = num_pop_type:clergy multiply = 0.99530 multiply = var:sol_engel_factor_clergy_luxury  } }
-			set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
-			if = { limit = { local_var:sol_engel_budget_weight <= 0 }
-				set_local_variable = { name = sol_engel_budget_need value = { value = num_pop_type:clergy multiply = 4276.45092  } }
-				set_local_variable = { name = sol_engel_budget_daily value = { value = num_pop_type:clergy multiply = 7617.54191  } }
-				set_local_variable = { name = sol_engel_budget_luxury value = { value = num_pop_type:clergy multiply = 1178.45717  } }
-				set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
-			}
-			if = { limit = { local_var:sol_engel_budget_weight > 0 }
-				set_variable = { name = sol_engel_clergy_need value = { value = var:sol_engel_clergy_funds multiply = local_var:sol_engel_budget_need divide = local_var:sol_engel_budget_weight min = 0 max = var:sol_engel_clergy_funds } }
-				set_local_variable = { name = sol_engel_budget_remaining value = { value = var:sol_engel_clergy_funds subtract = var:sol_engel_clergy_need min = 0 } }
-				set_variable = { name = sol_engel_clergy_daily value = { value = var:sol_engel_clergy_funds multiply = local_var:sol_engel_budget_daily divide = local_var:sol_engel_budget_weight min = 0 max = local_var:sol_engel_budget_remaining } }
-				set_variable = { name = sol_engel_clergy_luxury value = { value = local_var:sol_engel_budget_remaining subtract = var:sol_engel_clergy_daily min = 0 } }
-				set_variable = { name = sol_engel_clergy_sum value = var:sol_engel_clergy_funds }
-			}
-		}
-		if = { limit = { var:sol_engel_burghers_basket > 0 var:sol_engel_burghers_funds > 0 }
-			set_local_variable = { name = sol_engel_budget_need value = { value = num_pop_type:burghers multiply = 0.13481 multiply = var:sol_engel_factor_burghers_need  } }
-			set_local_variable = { name = sol_engel_budget_daily value = { value = num_pop_type:burghers multiply = 0.91365 multiply = var:sol_engel_factor_burghers_daily  } }
-			set_local_variable = { name = sol_engel_budget_luxury value = { value = num_pop_type:burghers multiply = 1.13375 multiply = var:sol_engel_factor_burghers_luxury  } }
-			set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
-			if = { limit = { local_var:sol_engel_budget_weight <= 0 }
-				set_local_variable = { name = sol_engel_budget_need value = { value = num_pop_type:burghers multiply = 3716.35692  } }
-				set_local_variable = { name = sol_engel_budget_daily value = { value = num_pop_type:burghers multiply = 5631.96788  } }
-				set_local_variable = { name = sol_engel_budget_luxury value = { value = num_pop_type:burghers multiply = 1562.72519  } }
-				set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
-			}
-			if = { limit = { local_var:sol_engel_budget_weight > 0 }
-				set_variable = { name = sol_engel_burghers_need value = { value = var:sol_engel_burghers_funds multiply = local_var:sol_engel_budget_need divide = local_var:sol_engel_budget_weight min = 0 max = var:sol_engel_burghers_funds } }
-				set_local_variable = { name = sol_engel_budget_remaining value = { value = var:sol_engel_burghers_funds subtract = var:sol_engel_burghers_need min = 0 } }
-				set_variable = { name = sol_engel_burghers_daily value = { value = var:sol_engel_burghers_funds multiply = local_var:sol_engel_budget_daily divide = local_var:sol_engel_budget_weight min = 0 max = local_var:sol_engel_budget_remaining } }
-				set_variable = { name = sol_engel_burghers_luxury value = { value = local_var:sol_engel_budget_remaining subtract = var:sol_engel_burghers_daily min = 0 } }
-				set_variable = { name = sol_engel_burghers_sum value = var:sol_engel_burghers_funds }
-			}
-		}
-		if = { limit = { var:sol_engel_commoners_basket > 0 var:sol_engel_commoners_funds > 0 }
-			set_local_variable = { name = sol_engel_budget_need value = { value = num_pop_type:laborers multiply = 0.02387 multiply = var:sol_engel_factor_commoners_need add = { value = num_pop_type:peasants multiply = 0.01848 multiply = var:sol_engel_factor_commoners_need } add = { value = num_pop_type:soldiers multiply = 0.01912 multiply = var:sol_engel_factor_commoners_need } } }
-			set_local_variable = { name = sol_engel_budget_daily value = { value = num_pop_type:laborers multiply = 0.00913 multiply = var:sol_engel_factor_commoners_daily add = { value = num_pop_type:peasants multiply = 0.00888 multiply = var:sol_engel_factor_commoners_daily } add = { value = num_pop_type:soldiers multiply = 0.02550 multiply = var:sol_engel_factor_commoners_daily } } }
-			set_local_variable = { name = sol_engel_budget_luxury value = { value = num_pop_type:laborers multiply = 0.00287 multiply = var:sol_engel_factor_commoners_luxury add = { value = num_pop_type:peasants multiply = 0.00287 multiply = var:sol_engel_factor_commoners_luxury } add = { value = num_pop_type:soldiers multiply = 0.00833 multiply = var:sol_engel_factor_commoners_luxury } } }
-			set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
-			if = { limit = { local_var:sol_engel_budget_weight <= 0 }
-				set_local_variable = { name = sol_engel_budget_need value = { value = num_pop_type:laborers multiply = 197.59869 add = { value = num_pop_type:peasants multiply = 152.97963 } add = { value = num_pop_type:soldiers multiply = 158.27763 } } }
-				set_local_variable = { name = sol_engel_budget_daily value = { value = num_pop_type:laborers multiply = 16.89077 add = { value = num_pop_type:peasants multiply = 16.42801 } add = { value = num_pop_type:soldiers multiply = 47.20161 } } }
-				set_local_variable = { name = sol_engel_budget_luxury value = { value = num_pop_type:laborers multiply = 1.18791 add = { value = num_pop_type:peasants multiply = 1.18791 } add = { value = num_pop_type:soldiers multiply = 3.44784 } } }
-				set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
-			}
-			if = { limit = { local_var:sol_engel_budget_weight > 0 }
-				set_variable = { name = sol_engel_commoners_need value = { value = var:sol_engel_commoners_funds multiply = local_var:sol_engel_budget_need divide = local_var:sol_engel_budget_weight min = 0 max = var:sol_engel_commoners_funds } }
-				set_local_variable = { name = sol_engel_budget_remaining value = { value = var:sol_engel_commoners_funds subtract = var:sol_engel_commoners_need min = 0 } }
-				set_variable = { name = sol_engel_commoners_daily value = { value = var:sol_engel_commoners_funds multiply = local_var:sol_engel_budget_daily divide = local_var:sol_engel_budget_weight min = 0 max = local_var:sol_engel_budget_remaining } }
-				set_variable = { name = sol_engel_commoners_luxury value = { value = local_var:sol_engel_budget_remaining subtract = var:sol_engel_commoners_daily min = 0 } }
-				set_variable = { name = sol_engel_commoners_sum value = var:sol_engel_commoners_funds }
-			}
-		}
-		set_variable = { name = sol_engel_total_sum value = var:sol_engel_nobles_sum }
-		set_variable = { name = sol_engel_total_need value = var:sol_engel_nobles_need }
-		set_variable = { name = sol_engel_total_daily value = var:sol_engel_nobles_daily }
-		set_variable = { name = sol_engel_total_luxury value = var:sol_engel_nobles_luxury }
-		change_variable = { name = sol_engel_total_sum add = var:sol_engel_clergy_sum }
-		change_variable = { name = sol_engel_total_need add = var:sol_engel_clergy_need }
-		change_variable = { name = sol_engel_total_daily add = var:sol_engel_clergy_daily }
-		change_variable = { name = sol_engel_total_luxury add = var:sol_engel_clergy_luxury }
-		change_variable = { name = sol_engel_total_sum add = var:sol_engel_burghers_sum }
-		change_variable = { name = sol_engel_total_need add = var:sol_engel_burghers_need }
-		change_variable = { name = sol_engel_total_daily add = var:sol_engel_burghers_daily }
-		change_variable = { name = sol_engel_total_luxury add = var:sol_engel_burghers_luxury }
-		change_variable = { name = sol_engel_total_sum add = var:sol_engel_commoners_sum }
-		change_variable = { name = sol_engel_total_need add = var:sol_engel_commoners_need }
-		change_variable = { name = sol_engel_total_daily add = var:sol_engel_commoners_daily }
-		change_variable = { name = sol_engel_total_luxury add = var:sol_engel_commoners_luxury }
-		remove_local_variable = sol_engel_budget_need
-		remove_local_variable = sol_engel_budget_daily
-		remove_local_variable = sol_engel_budget_luxury
-		remove_local_variable = sol_engel_budget_weight
-		remove_local_variable = sol_engel_budget_remaining
+		set_variable = { name = sol_engel_snapshot_nobles value = num_pop_type:nobles }
+		set_variable = { name = sol_engel_snapshot_clergy value = num_pop_type:clergy }
+		set_variable = { name = sol_engel_snapshot_burghers value = num_pop_type:burghers }
+		set_variable = { name = sol_engel_snapshot_laborers value = num_pop_type:laborers }
+		set_variable = { name = sol_engel_snapshot_peasants value = num_pop_type:peasants }
+		set_variable = { name = sol_engel_snapshot_soldiers value = num_pop_type:soldiers }
 		sol_engel_finalize_display = yes
-		set_variable = { name = sol_engel_budget_v2_ready value = 1 }
-		set_variable = { name = sol_engel_ready value = 1 }
 	}
 	else = { sol_engel_clear_location = yes }
 }
 REPLACE:sol_engel_begin_country_budget = {
-	if = { limit = { sol_substitution_is_on = yes num_locations > 0 }
+	if = { limit = { is_human = yes sol_substitution_is_on = yes num_locations > 0 }
 		remove_variable = sol_engel_budget_v2_ready
+		if = { limit = { has_variable = sol_engel_total_need_share }
+			remove_variable = sol_engel_nobles_basket
+			remove_variable = sol_engel_nobles_funds
+			remove_variable = sol_engel_nobles_need_share
+			remove_variable = sol_engel_nobles_daily_share
+			remove_variable = sol_engel_nobles_luxury_share
+			remove_variable = sol_engel_clergy_basket
+			remove_variable = sol_engel_clergy_funds
+			remove_variable = sol_engel_clergy_need_share
+			remove_variable = sol_engel_clergy_daily_share
+			remove_variable = sol_engel_clergy_luxury_share
+			remove_variable = sol_engel_burghers_basket
+			remove_variable = sol_engel_burghers_funds
+			remove_variable = sol_engel_burghers_need_share
+			remove_variable = sol_engel_burghers_daily_share
+			remove_variable = sol_engel_burghers_luxury_share
+			remove_variable = sol_engel_commoners_basket
+			remove_variable = sol_engel_commoners_funds
+			remove_variable = sol_engel_commoners_need_share
+			remove_variable = sol_engel_commoners_daily_share
+			remove_variable = sol_engel_commoners_luxury_share
+			remove_variable = sol_engel_tribesmen_basket
+			remove_variable = sol_engel_tribesmen_funds
+			remove_variable = sol_engel_tribesmen_need_share
+			remove_variable = sol_engel_tribesmen_daily_share
+			remove_variable = sol_engel_tribesmen_luxury_share
+			remove_variable = sol_engel_total_basket
+			remove_variable = sol_engel_total_funds
+			remove_variable = sol_engel_total_need_share
+			remove_variable = sol_engel_total_daily_share
+			remove_variable = sol_engel_total_luxury_share
+		}
 		set_variable = { name = sol_engel_nobles_sum value = 0 }
 		set_variable = { name = sol_engel_nobles_need value = 0 }
 		set_variable = { name = sol_engel_nobles_daily value = 0 }
@@ -13053,55 +12958,125 @@ REPLACE:sol_engel_begin_country_budget = {
 	else = { remove_variable = sol_engel_country_budget_prepared }
 }
 REPLACE:sol_engel_accumulate_budget_location = {
-	if = { limit = { owner = { has_variable = sol_engel_country_budget_prepared } }
-		remove_variable = sol_engel_funds_prepared
-		sol_engel_prepare_budget_location = yes
-		if = { limit = { has_variable = sol_engel_budget_v2_ready }
-			save_scope_as = sol_engel_budget_location
-			owner = {
-				change_variable = { name = sol_engel_nobles_sum add = scope:sol_engel_budget_location.var:sol_engel_nobles_sum }
-				change_variable = { name = sol_engel_nobles_need add = scope:sol_engel_budget_location.var:sol_engel_nobles_need }
-				change_variable = { name = sol_engel_nobles_daily add = scope:sol_engel_budget_location.var:sol_engel_nobles_daily }
-				change_variable = { name = sol_engel_nobles_luxury add = scope:sol_engel_budget_location.var:sol_engel_nobles_luxury }
-				change_variable = { name = sol_engel_clergy_sum add = scope:sol_engel_budget_location.var:sol_engel_clergy_sum }
-				change_variable = { name = sol_engel_clergy_need add = scope:sol_engel_budget_location.var:sol_engel_clergy_need }
-				change_variable = { name = sol_engel_clergy_daily add = scope:sol_engel_budget_location.var:sol_engel_clergy_daily }
-				change_variable = { name = sol_engel_clergy_luxury add = scope:sol_engel_budget_location.var:sol_engel_clergy_luxury }
-				change_variable = { name = sol_engel_burghers_sum add = scope:sol_engel_budget_location.var:sol_engel_burghers_sum }
-				change_variable = { name = sol_engel_burghers_need add = scope:sol_engel_budget_location.var:sol_engel_burghers_need }
-				change_variable = { name = sol_engel_burghers_daily add = scope:sol_engel_budget_location.var:sol_engel_burghers_daily }
-				change_variable = { name = sol_engel_burghers_luxury add = scope:sol_engel_budget_location.var:sol_engel_burghers_luxury }
-				change_variable = { name = sol_engel_commoners_sum add = scope:sol_engel_budget_location.var:sol_engel_commoners_sum }
-				change_variable = { name = sol_engel_commoners_need add = scope:sol_engel_budget_location.var:sol_engel_commoners_need }
-				change_variable = { name = sol_engel_commoners_daily add = scope:sol_engel_budget_location.var:sol_engel_commoners_daily }
-				change_variable = { name = sol_engel_commoners_luxury add = scope:sol_engel_budget_location.var:sol_engel_commoners_luxury }
+	if = { limit = { sol_engel_ready_display > 0 owner = { is_human = yes has_variable = sol_engel_country_budget_prepared } }
+		save_scope_as = sol_engel_budget_location
+		if = { limit = { var:sol_pp_nobles_basket > 0 var:sol_pp_nobles_funds > 0 }
+			set_local_variable = { name = sol_engel_budget_need value = sol_engel_weight_nobles_need }
+			set_local_variable = { name = sol_engel_budget_daily value = sol_engel_weight_nobles_daily }
+			set_local_variable = { name = sol_engel_budget_luxury value = sol_engel_weight_nobles_luxury }
+			set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
+			if = { limit = { local_var:sol_engel_budget_weight <= 0 }
+				set_local_variable = { name = sol_engel_budget_need value = sol_engel_fallback_nobles_need }
+				set_local_variable = { name = sol_engel_budget_daily value = sol_engel_fallback_nobles_daily }
+				set_local_variable = { name = sol_engel_budget_luxury value = sol_engel_fallback_nobles_luxury }
+				set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
+			}
+			if = { limit = { local_var:sol_engel_budget_weight > 0 }
+				set_local_variable = { name = sol_engel_budget_need value = { value = var:sol_pp_nobles_funds multiply = local_var:sol_engel_budget_need divide = local_var:sol_engel_budget_weight min = 0 max = var:sol_pp_nobles_funds } }
+				set_local_variable = { name = sol_engel_budget_remaining value = { value = var:sol_pp_nobles_funds subtract = local_var:sol_engel_budget_need min = 0 } }
+				set_local_variable = { name = sol_engel_budget_daily value = { value = var:sol_pp_nobles_funds multiply = local_var:sol_engel_budget_daily divide = local_var:sol_engel_budget_weight min = 0 max = local_var:sol_engel_budget_remaining } }
+				set_local_variable = { name = sol_engel_budget_remaining value = { value = local_var:sol_engel_budget_remaining subtract = local_var:sol_engel_budget_daily min = 0 } }
+				owner = {
+					change_variable = { name = sol_engel_nobles_sum add = scope:sol_engel_budget_location.var:sol_pp_nobles_funds }
+					change_variable = { name = sol_engel_nobles_need add = local_var:sol_engel_budget_need }
+					change_variable = { name = sol_engel_nobles_daily add = local_var:sol_engel_budget_daily }
+					change_variable = { name = sol_engel_nobles_luxury add = local_var:sol_engel_budget_remaining }
+				}
 			}
 		}
+		if = { limit = { var:sol_pp_clergy_basket > 0 var:sol_pp_clergy_funds > 0 }
+			set_local_variable = { name = sol_engel_budget_need value = sol_engel_weight_clergy_need }
+			set_local_variable = { name = sol_engel_budget_daily value = sol_engel_weight_clergy_daily }
+			set_local_variable = { name = sol_engel_budget_luxury value = sol_engel_weight_clergy_luxury }
+			set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
+			if = { limit = { local_var:sol_engel_budget_weight <= 0 }
+				set_local_variable = { name = sol_engel_budget_need value = sol_engel_fallback_clergy_need }
+				set_local_variable = { name = sol_engel_budget_daily value = sol_engel_fallback_clergy_daily }
+				set_local_variable = { name = sol_engel_budget_luxury value = sol_engel_fallback_clergy_luxury }
+				set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
+			}
+			if = { limit = { local_var:sol_engel_budget_weight > 0 }
+				set_local_variable = { name = sol_engel_budget_need value = { value = var:sol_pp_clergy_funds multiply = local_var:sol_engel_budget_need divide = local_var:sol_engel_budget_weight min = 0 max = var:sol_pp_clergy_funds } }
+				set_local_variable = { name = sol_engel_budget_remaining value = { value = var:sol_pp_clergy_funds subtract = local_var:sol_engel_budget_need min = 0 } }
+				set_local_variable = { name = sol_engel_budget_daily value = { value = var:sol_pp_clergy_funds multiply = local_var:sol_engel_budget_daily divide = local_var:sol_engel_budget_weight min = 0 max = local_var:sol_engel_budget_remaining } }
+				set_local_variable = { name = sol_engel_budget_remaining value = { value = local_var:sol_engel_budget_remaining subtract = local_var:sol_engel_budget_daily min = 0 } }
+				owner = {
+					change_variable = { name = sol_engel_clergy_sum add = scope:sol_engel_budget_location.var:sol_pp_clergy_funds }
+					change_variable = { name = sol_engel_clergy_need add = local_var:sol_engel_budget_need }
+					change_variable = { name = sol_engel_clergy_daily add = local_var:sol_engel_budget_daily }
+					change_variable = { name = sol_engel_clergy_luxury add = local_var:sol_engel_budget_remaining }
+				}
+			}
+		}
+		if = { limit = { var:sol_pp_burghers_basket > 0 var:sol_pp_burghers_funds > 0 }
+			set_local_variable = { name = sol_engel_budget_need value = sol_engel_weight_burghers_need }
+			set_local_variable = { name = sol_engel_budget_daily value = sol_engel_weight_burghers_daily }
+			set_local_variable = { name = sol_engel_budget_luxury value = sol_engel_weight_burghers_luxury }
+			set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
+			if = { limit = { local_var:sol_engel_budget_weight <= 0 }
+				set_local_variable = { name = sol_engel_budget_need value = sol_engel_fallback_burghers_need }
+				set_local_variable = { name = sol_engel_budget_daily value = sol_engel_fallback_burghers_daily }
+				set_local_variable = { name = sol_engel_budget_luxury value = sol_engel_fallback_burghers_luxury }
+				set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
+			}
+			if = { limit = { local_var:sol_engel_budget_weight > 0 }
+				set_local_variable = { name = sol_engel_budget_need value = { value = var:sol_pp_burghers_funds multiply = local_var:sol_engel_budget_need divide = local_var:sol_engel_budget_weight min = 0 max = var:sol_pp_burghers_funds } }
+				set_local_variable = { name = sol_engel_budget_remaining value = { value = var:sol_pp_burghers_funds subtract = local_var:sol_engel_budget_need min = 0 } }
+				set_local_variable = { name = sol_engel_budget_daily value = { value = var:sol_pp_burghers_funds multiply = local_var:sol_engel_budget_daily divide = local_var:sol_engel_budget_weight min = 0 max = local_var:sol_engel_budget_remaining } }
+				set_local_variable = { name = sol_engel_budget_remaining value = { value = local_var:sol_engel_budget_remaining subtract = local_var:sol_engel_budget_daily min = 0 } }
+				owner = {
+					change_variable = { name = sol_engel_burghers_sum add = scope:sol_engel_budget_location.var:sol_pp_burghers_funds }
+					change_variable = { name = sol_engel_burghers_need add = local_var:sol_engel_budget_need }
+					change_variable = { name = sol_engel_burghers_daily add = local_var:sol_engel_budget_daily }
+					change_variable = { name = sol_engel_burghers_luxury add = local_var:sol_engel_budget_remaining }
+				}
+			}
+		}
+		if = { limit = { var:sol_pp_commoners_basket > 0 var:sol_pp_commoners_funds > 0 }
+			set_local_variable = { name = sol_engel_budget_need value = sol_engel_weight_commoners_need }
+			set_local_variable = { name = sol_engel_budget_daily value = sol_engel_weight_commoners_daily }
+			set_local_variable = { name = sol_engel_budget_luxury value = sol_engel_weight_commoners_luxury }
+			set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
+			if = { limit = { local_var:sol_engel_budget_weight <= 0 }
+				set_local_variable = { name = sol_engel_budget_need value = sol_engel_fallback_commoners_need }
+				set_local_variable = { name = sol_engel_budget_daily value = sol_engel_fallback_commoners_daily }
+				set_local_variable = { name = sol_engel_budget_luxury value = sol_engel_fallback_commoners_luxury }
+				set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }
+			}
+			if = { limit = { local_var:sol_engel_budget_weight > 0 }
+				set_local_variable = { name = sol_engel_budget_need value = { value = var:sol_pp_commoners_funds multiply = local_var:sol_engel_budget_need divide = local_var:sol_engel_budget_weight min = 0 max = var:sol_pp_commoners_funds } }
+				set_local_variable = { name = sol_engel_budget_remaining value = { value = var:sol_pp_commoners_funds subtract = local_var:sol_engel_budget_need min = 0 } }
+				set_local_variable = { name = sol_engel_budget_daily value = { value = var:sol_pp_commoners_funds multiply = local_var:sol_engel_budget_daily divide = local_var:sol_engel_budget_weight min = 0 max = local_var:sol_engel_budget_remaining } }
+				set_local_variable = { name = sol_engel_budget_remaining value = { value = local_var:sol_engel_budget_remaining subtract = local_var:sol_engel_budget_daily min = 0 } }
+				owner = {
+					change_variable = { name = sol_engel_commoners_sum add = scope:sol_engel_budget_location.var:sol_pp_commoners_funds }
+					change_variable = { name = sol_engel_commoners_need add = local_var:sol_engel_budget_need }
+					change_variable = { name = sol_engel_commoners_daily add = local_var:sol_engel_budget_daily }
+					change_variable = { name = sol_engel_commoners_luxury add = local_var:sol_engel_budget_remaining }
+				}
+			}
+		}
+		remove_local_variable = sol_engel_budget_need
+		remove_local_variable = sol_engel_budget_daily
+		remove_local_variable = sol_engel_budget_luxury
+		remove_local_variable = sol_engel_budget_weight
+		remove_local_variable = sol_engel_budget_remaining
 	}
 }
 REPLACE:sol_engel_finalize_country = {
-	if = { limit = { sol_substitution_is_on = yes num_locations > 0 }
+	if = { limit = { is_human = yes sol_substitution_is_on = yes num_locations > 0 }
 		if = { limit = { NOT = { has_variable = sol_engel_country_budget_prepared } }
 			sol_engel_begin_country_budget = yes
-			every_owned_location = { limit = { is_land = yes } sol_engel_accumulate_budget_location = yes }
+			every_owned_location = { limit = { is_land = yes }
+				if = { limit = { exists = market } sol_engel_accumulate_budget_location = yes }
+				else = { sol_engel_clear_location = yes }
+			}
 		}
 		remove_variable = sol_engel_country_budget_prepared
-		set_variable = { name = sol_engel_nobles_basket value = { value = 0 if = { limit = { has_variable = sol_pp_nobles_basket } value = var:sol_pp_nobles_basket } } }
-		set_variable = { name = sol_engel_nobles_funds value = { value = 0 if = { limit = { has_variable = sol_pp_nobles_funds } value = var:sol_pp_nobles_funds } } }
-		set_variable = { name = sol_engel_clergy_basket value = { value = 0 if = { limit = { has_variable = sol_pp_clergy_basket } value = var:sol_pp_clergy_basket } } }
-		set_variable = { name = sol_engel_clergy_funds value = { value = 0 if = { limit = { has_variable = sol_pp_clergy_funds } value = var:sol_pp_clergy_funds } } }
-		set_variable = { name = sol_engel_burghers_basket value = { value = 0 if = { limit = { has_variable = sol_pp_burghers_basket } value = var:sol_pp_burghers_basket } } }
-		set_variable = { name = sol_engel_burghers_funds value = { value = 0 if = { limit = { has_variable = sol_pp_burghers_funds } value = var:sol_pp_burghers_funds } } }
-		set_variable = { name = sol_engel_commoners_basket value = { value = 0 if = { limit = { has_variable = sol_pp_commoners_basket } value = var:sol_pp_commoners_basket } } }
-		set_variable = { name = sol_engel_commoners_funds value = { value = 0 if = { limit = { has_variable = sol_pp_commoners_funds } value = var:sol_pp_commoners_funds } } }
-		set_variable = { name = sol_engel_tribesmen_basket value = { value = 0 if = { limit = { has_variable = sol_pp_tribesmen_basket } value = var:sol_pp_tribesmen_basket } } }
-		set_variable = { name = sol_engel_tribesmen_funds value = { value = 0 if = { limit = { has_variable = sol_pp_tribesmen_funds } value = var:sol_pp_tribesmen_funds } } }
-		set_variable = { name = sol_engel_total_basket value = { value = 0 if = { limit = { has_variable = sol_pp_total_basket } value = var:sol_pp_total_basket } } }
-		set_variable = { name = sol_engel_total_funds value = { value = 0 if = { limit = { has_variable = sol_pp_total_funds } value = var:sol_pp_total_funds } } }
-		set_variable = { name = sol_engel_total_sum value = var:sol_engel_nobles_sum }
-		set_variable = { name = sol_engel_total_need value = var:sol_engel_nobles_need }
-		set_variable = { name = sol_engel_total_daily value = var:sol_engel_nobles_daily }
-		set_variable = { name = sol_engel_total_luxury value = var:sol_engel_nobles_luxury }
+		change_variable = { name = sol_engel_total_sum add = var:sol_engel_nobles_sum }
+		change_variable = { name = sol_engel_total_need add = var:sol_engel_nobles_need }
+		change_variable = { name = sol_engel_total_daily add = var:sol_engel_nobles_daily }
+		change_variable = { name = sol_engel_total_luxury add = var:sol_engel_nobles_luxury }
 		change_variable = { name = sol_engel_total_sum add = var:sol_engel_clergy_sum }
 		change_variable = { name = sol_engel_total_need add = var:sol_engel_clergy_need }
 		change_variable = { name = sol_engel_total_daily add = var:sol_engel_clergy_daily }
@@ -13115,50 +13090,14 @@ REPLACE:sol_engel_finalize_country = {
 		change_variable = { name = sol_engel_total_daily add = var:sol_engel_commoners_daily }
 		change_variable = { name = sol_engel_total_luxury add = var:sol_engel_commoners_luxury }
 		sol_engel_finalize_display = yes
-		set_variable = { name = sol_engel_budget_v2_ready value = 1 }
-		set_variable = { name = sol_engel_ready value = 1 }
 	}
-	else = { remove_variable = sol_engel_country_budget_prepared sol_engel_clear_country = yes }
+	else_if = { limit = { OR = { sol_substitution_is_on = no num_locations <= 0 } } remove_variable = sol_engel_country_budget_prepared sol_engel_clear_country = yes }
+	else_if = { limit = { OR = { has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_ui_schema has_variable = sol_engel_country_budget_prepared } } remove_variable = sol_engel_country_budget_prepared sol_engel_clear_budget = yes }
 }
 REPLACE:sol_engel_finalize_display = {
-	remove_variable = sol_engel_ui_schema
-	set_variable = { name = sol_engel_nobles_need_share value = 0 }
-	if = { limit = { var:sol_engel_nobles_sum > 0 } set_variable = { name = sol_engel_nobles_need_share value = { value = var:sol_engel_nobles_need divide = var:sol_engel_nobles_sum } } }
-	set_variable = { name = sol_engel_nobles_daily_share value = 0 }
-	if = { limit = { var:sol_engel_nobles_sum > 0 } set_variable = { name = sol_engel_nobles_daily_share value = { value = var:sol_engel_nobles_daily divide = var:sol_engel_nobles_sum } } }
-	set_variable = { name = sol_engel_nobles_luxury_share value = 0 }
-	if = { limit = { var:sol_engel_nobles_sum > 0 } set_variable = { name = sol_engel_nobles_luxury_share value = { value = var:sol_engel_nobles_luxury divide = var:sol_engel_nobles_sum } } }
-	set_variable = { name = sol_engel_clergy_need_share value = 0 }
-	if = { limit = { var:sol_engel_clergy_sum > 0 } set_variable = { name = sol_engel_clergy_need_share value = { value = var:sol_engel_clergy_need divide = var:sol_engel_clergy_sum } } }
-	set_variable = { name = sol_engel_clergy_daily_share value = 0 }
-	if = { limit = { var:sol_engel_clergy_sum > 0 } set_variable = { name = sol_engel_clergy_daily_share value = { value = var:sol_engel_clergy_daily divide = var:sol_engel_clergy_sum } } }
-	set_variable = { name = sol_engel_clergy_luxury_share value = 0 }
-	if = { limit = { var:sol_engel_clergy_sum > 0 } set_variable = { name = sol_engel_clergy_luxury_share value = { value = var:sol_engel_clergy_luxury divide = var:sol_engel_clergy_sum } } }
-	set_variable = { name = sol_engel_burghers_need_share value = 0 }
-	if = { limit = { var:sol_engel_burghers_sum > 0 } set_variable = { name = sol_engel_burghers_need_share value = { value = var:sol_engel_burghers_need divide = var:sol_engel_burghers_sum } } }
-	set_variable = { name = sol_engel_burghers_daily_share value = 0 }
-	if = { limit = { var:sol_engel_burghers_sum > 0 } set_variable = { name = sol_engel_burghers_daily_share value = { value = var:sol_engel_burghers_daily divide = var:sol_engel_burghers_sum } } }
-	set_variable = { name = sol_engel_burghers_luxury_share value = 0 }
-	if = { limit = { var:sol_engel_burghers_sum > 0 } set_variable = { name = sol_engel_burghers_luxury_share value = { value = var:sol_engel_burghers_luxury divide = var:sol_engel_burghers_sum } } }
-	set_variable = { name = sol_engel_commoners_need_share value = 0 }
-	if = { limit = { var:sol_engel_commoners_sum > 0 } set_variable = { name = sol_engel_commoners_need_share value = { value = var:sol_engel_commoners_need divide = var:sol_engel_commoners_sum } } }
-	set_variable = { name = sol_engel_commoners_daily_share value = 0 }
-	if = { limit = { var:sol_engel_commoners_sum > 0 } set_variable = { name = sol_engel_commoners_daily_share value = { value = var:sol_engel_commoners_daily divide = var:sol_engel_commoners_sum } } }
-	set_variable = { name = sol_engel_commoners_luxury_share value = 0 }
-	if = { limit = { var:sol_engel_commoners_sum > 0 } set_variable = { name = sol_engel_commoners_luxury_share value = { value = var:sol_engel_commoners_luxury divide = var:sol_engel_commoners_sum } } }
-	set_variable = { name = sol_engel_tribesmen_need_share value = 0 }
-	if = { limit = { var:sol_engel_tribesmen_sum > 0 } set_variable = { name = sol_engel_tribesmen_need_share value = { value = var:sol_engel_tribesmen_need divide = var:sol_engel_tribesmen_sum } } }
-	set_variable = { name = sol_engel_tribesmen_daily_share value = 0 }
-	if = { limit = { var:sol_engel_tribesmen_sum > 0 } set_variable = { name = sol_engel_tribesmen_daily_share value = { value = var:sol_engel_tribesmen_daily divide = var:sol_engel_tribesmen_sum } } }
-	set_variable = { name = sol_engel_tribesmen_luxury_share value = 0 }
-	if = { limit = { var:sol_engel_tribesmen_sum > 0 } set_variable = { name = sol_engel_tribesmen_luxury_share value = { value = var:sol_engel_tribesmen_luxury divide = var:sol_engel_tribesmen_sum } } }
-	set_variable = { name = sol_engel_total_need_share value = 0 }
-	if = { limit = { var:sol_engel_total_sum > 0 } set_variable = { name = sol_engel_total_need_share value = { value = var:sol_engel_total_need divide = var:sol_engel_total_sum } } }
-	set_variable = { name = sol_engel_total_daily_share value = 0 }
-	if = { limit = { var:sol_engel_total_sum > 0 } set_variable = { name = sol_engel_total_daily_share value = { value = var:sol_engel_total_daily divide = var:sol_engel_total_sum } } }
-	set_variable = { name = sol_engel_total_luxury_share value = 0 }
-	if = { limit = { var:sol_engel_total_sum > 0 } set_variable = { name = sol_engel_total_luxury_share value = { value = var:sol_engel_total_luxury divide = var:sol_engel_total_sum } } }
-	set_variable = { name = sol_engel_ui_schema value = 542238818 }
+	set_variable = { name = sol_engel_budget_v2_ready value = 1 }
+	set_variable = { name = sol_engel_ready value = 1 }
+	set_variable = { name = sol_engel_ui_schema value = 542238819 }
 }
 REPLACE:sol_compute_substitute_unit_spending = {
 	# Location scope; reuse country-adjusted unit spending within each market.

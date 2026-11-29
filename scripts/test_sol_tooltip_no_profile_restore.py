@@ -42,12 +42,15 @@ class TooltipRestoreTests(unittest.TestCase):
                             self.assertAlmostEqual(la.variables['sol_unit_spending_'+pop],lb.variables['sol_unit_spending_'+pop])
                     self.assertFalse(current.local_context)
                 # Country row amounts must be the exact observed T sums, not recomputed market-price costs.
+                quantities = {good: q for good, _, q in rows}
                 for good in current.prices:
                     if 'sol_engel_total_good_'+good not in a.variables:
                         self.assertTrue(all(q[p]==0 for g,price,q in rows if g==good for p in q))
                         continue
                     total=a.variables['sol_engel_total_good_'+good]
-                    self.assertAlmostEqual(total,sum(a.variables['sol_engel_'+estate+'_good_'+good] for estate in POOLS))
+                    supported = {pool(pop) for pop, quantity in quantities[good].items() if round(quantity, 5) > 0}
+                    self.assertAlmostEqual(total, sum(a.variables[f'sol_engel_{estate}_good_{good}']
+                                                      for estate in supported))
                 engel_helpers.EngelTests().assert_sorted_goods(current,a)
 
     def test_old_display_schema_is_rejected_but_pp_remains_ready(self):
@@ -98,6 +101,7 @@ class TooltipRestoreTests(unittest.TestCase):
     def test_actual_base_plus_jtg_hud_nested_tooltip(self):
         import gen_sol_jtg_compat as jtg
         rows=jtg._combined_good_rows(jtg._load_rows());rt=EngelRuntime(rows)
+        rt.target = 'sol_jtg_compatibility_submod'
         rt.globals['sol_market_substitution_initialized'] = 1.
         for path in ((ROOT/'src/sol_jtg_compatibility_submod/in_game/common/scripted_effects/zz_SOL_JTG_substitution.txt'),):
             rt.effects.update({n.key.removeprefix('REPLACE:'):n.value for n in parse(path.read_text(encoding='utf-8-sig'))})

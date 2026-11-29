@@ -65,7 +65,8 @@ class SolverRuntime(Runtime):
         assert driver[-1].key == "sol_country_demand_log_refresh"
         assert any(n.key == "every_owned_location" for n in driver[-2].value)
         self.source["replay_matrix"] = driver[start:-2]
-        dispatch = next(n for n in self.source["sol_solve_country_pop_demand"] if n.key == "if")
+        dispatch = next(n for n in self.source["sol_solve_country_pop_demand"] if n.key == "if" and any(
+            child.key == "sol_solve_country_pop_demand_raw_only" for child in n.value))
         self.size_gate = next(n.value for n in dispatch.value if n.key == "limit")
         assert any(n.key == "sol_solve_country_pop_demand_raw_only" for n in dispatch.value)
         raw = self.source["sol_solve_country_pop_demand_raw_only"]

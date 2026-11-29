@@ -814,7 +814,9 @@ def _new_substitution_blocks(text):
     }
     for match in re.finditer(r"(?m)^(sol_\w+)\s*=\s*\{", text):
         key = match.group(1)
-        if key in ready_helpers or any(
+        target_specific = key in ready_helpers or (key.startswith(('sol_engel_weight_', 'sol_engel_fallback_'))
+                                                    and not key.endswith('_sum'))
+        if target_specific or any(
             key == f"sol_substitute_{g}"
             or key.startswith(f"sol_substitute_{g}_")
             or (
@@ -828,14 +830,14 @@ def _new_substitution_blocks(text):
             for g in EXPECTED_DEMAND_GOODS
         ):
             body, _ = _collect_brace_block(text, text.index("{", match.start()))
-            result.append(f"{'REPLACE:' if key in ready_helpers else ''}{key} = {{{body}}}\n")
+            result.append(f"{'REPLACE:' if target_specific else ''}{key} = {{{body}}}\n")
     return "\n".join(result) + "\n"
 
 
 def _render_outputs(rows: List[Dict[str, object]]) -> Dict[Path, str]:
     outputs = {
         SUBSTITUTION_OUTPUT: _render_substitution_runtime(rows),
-        SUBSTITUTION_VALUES_OUTPUT: _new_substitution_blocks(render_values(profile=load_jtg_profile())),
+        SUBSTITUTION_VALUES_OUTPUT: _new_substitution_blocks(render_values(rows=_combined_good_rows(rows), profile=load_jtg_profile())),
         SUBSTITUTION_MODIFIERS_OUTPUT: _new_substitution_blocks(render_modifiers(profile=load_jtg_profile())),
         LAZARETTO_OUTPUT: _render_lazaretto(),
         GOODS_OUTPUT: _render_goods(rows),

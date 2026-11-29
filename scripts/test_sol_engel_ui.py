@@ -168,6 +168,12 @@ class EngelUI(unittest.TestCase):
                 self.assertNotIn('text = \"SOL_ENGEL_BUDGET_HEADER\"', body)
                 self.assertIn(f"sol_engel_{estate}_basket_display", body)
                 self.assertIn('SOL_ENGEL_ZERO_BASKET', body)
+                scope = 'Location.MakeScope' if context == 'local' else 'Player.MakeScope'
+                for tier in ('need', 'daily', 'luxury'):
+                    amount = f"{scope}.ScriptValue('sol_engel_{estate}_{tier}_display')"
+                    share = f"{scope}.ScriptValue('sol_engel_{estate}_{tier}_share_display')"
+                    self.assertIn(f'value = "[FixedPointToFloat({amount})]"', body)
+                    self.assertIn(f'[{share}|1%]', body)
                 if context == 'local':
                     self.assertNotIn('good_', body)
                     self.assertNotIn('TooltipListScrollArea', body)

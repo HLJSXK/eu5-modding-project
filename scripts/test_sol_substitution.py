@@ -98,10 +98,14 @@ class Runtime:
         self.reject_quoted_map_parameters(node)
         if isinstance(node, list):
             value = initial
+            matched = False
             for op in node:
-                if op.key == 'if':
+                if op.key in ('if', 'else_if', 'else'):
+                    if op.key == 'if':
+                        matched = False
                     limits = next((n.value for n in op.value if n.key == 'limit'), [])
-                    if self.condition(limits, scope):
+                    if not matched and self.condition(limits, scope):
+                        matched = True
                         value = self.value([n for n in op.value if n.key != 'limit'], scope, value)
                     continue
                 if op.key.startswith('scope:') and isinstance(op.value,list):
