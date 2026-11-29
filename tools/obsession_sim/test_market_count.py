@@ -1,3 +1,4 @@
+from .retained_history import historical_config, historical_operator_source
 """Market-count inputs use current hot nodes without broadcasting a market frontier."""
 from copy import deepcopy
 from pathlib import Path
@@ -11,13 +12,13 @@ from .structural import StructuralRun, RuleSimulation
 from .local_excitable import LocalExcitableSimulation
 
 ROOT = Path(__file__).resolve().parents[2]
-PARENT = ROOT / 'tmp/obsession_coffee_hot_duration_full_20261113'
+PARENT='obsession_coffee_hot_duration_full_20261113'
 
 def make(mode='count', months=6, fixed=None):
     graph, state = chain_world(6)
     state['markets']['other'] = dict(center='n5', merchants={'A': 1.})
     state['locations']['n5']['market'] = 'other'
-    cfg = deepcopy(json.loads((PARENT/'run_started.json').read_text(encoding='utf-8'))['config'])
+    cfg = deepcopy(historical_config(PARENT))
     if mode is not None: cfg['fixed']['market_internal_mode'] = mode
     cfg['fixed'].update(market_count_threshold=20., market_count_per_location=.001)
     cfg['fixed'].update(fixed or {})
@@ -139,9 +140,8 @@ def legacy_trace():
 
 def test_legacy_exact_against_real_archived_market_methods(monkeypatch):
     current = legacy_trace()
-    bundle = json.loads((PARENT/'source_bundle.json').read_text(encoding='utf-8'))['files']
     ns = {'__name__':'tools.obsession_sim._archived_market', '__package__':'tools.obsession_sim'}
-    exec(compile(bundle['tools/obsession_sim/structural.py']['source'], '<archived market>', 'exec'), ns)
+    exec(compile(historical_operator_source(PARENT,'structural.py'), '<archived market>', 'exec'), ns)
     with monkeypatch.context() as patch:
         for method in ('local_terms', 'refresh_aggregates'):
             patch.setattr(RuleSimulation, method, getattr(ns['RuleSimulation'], method))

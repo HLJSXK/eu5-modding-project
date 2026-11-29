@@ -1,0 +1,81 @@
+"""Market-only T: inherited raw compatibility, low-state response and true queue isolation."""
+from pathlib import Path
+import json,sys,types
+import numpy as np
+import pytest
+from .test_market_count import make
+from .structural import RuleSimulation,StructuralRun
+from .local_excitable import LocalExcitableSimulation
+from .core import Simulation
+ROOT=Path(__file__).resolve().parents[2];PARENT=ROOT/'tmp/obsession_market_half_contact_full_20261115'
+
+def cfg(T=.03):return dict(market_time_scale=.5,market_count_per_location=.005,market_output_curve='phase_late_blend',market_phase_gain=.2,market_cooling_coefficient=96.,market_cooling_delta_scale=.01,market_excitable_T=T)
+
+@pytest.mark.parametrize('T',[0.,1.,-.1,float('nan'),float('inf')])
+def test_invalid_threshold_rejected(T):
+    with pytest.raises(ValueError,match='threshold'):make('dynamic',fixed=cfg(T))
+
+
+def test_market_location_thresholds_are_separate():
+    a,sa=make('dynamic',fixed=cfg());b,sb=make('dynamic',fixed=cfg(.06))
+    for s in (sa,sb):s.x[:]=[28,10,0,0,0,0];s.market_x[:]=2.
+    sa.snapshot_market_strength();sb.snapshot_market_strength();assert np.all(sa.market_x>sb.market_x)
+    assert a.config['fixed']['local_excitable_T']==b.config['fixed']['local_excitable_T']==.06
+    sa.snapshot_any_hot_senders();sb.snapshot_any_hot_senders();sa.local_reaction();sb.local_reaction();np.testing.assert_array_equal(sa.x,sb.x);np.testing.assert_array_equal(sa.fatigue,sb.fatigue)
+
+@pytest.mark.parametrize('N',[0,1,5])
+def test_sparse_constant_count_does_not_force_ignition(N):
+    r,s=make('dynamic',fixed=cfg());peak=0.;first=None
+    # Explicit external constant location count; no imposed market intensity.
+    for t in range(2000):
+        s.t=t;s.x[:]=0;s.x[:N]=20;s.snapshot_market_strength();peak=max(peak,float(s.market_x[0]))
+        if s.market_x[0]>=20:first=t;break
+    assert first is None and peak<2
+    if N==0:assert np.all(s.market_x==0) and np.all(s.market_fatigue==0)
+    else:assert s.market_fatigue[0]>0
+
+
+def test_actual_frontier_fifo_and_no_market_broadcast():
+    r,s=make('dynamic',months=600,fixed=cfg());r.prepare_good=lambda sim:None;r.process_events=lambda t:None
+    for sim in r.sims.values():
+        sim.g.incoming=[tuple(u for u in us if u!=4) if v!=4 else () for v,us in enumerate(sim.g.incoming)]
+        sim.g.outgoing=[tuple(u for u in us if u!=4) if v!=4 else () for v,us in enumerate(sim.g.outgoing)]
+    s.open_wave();s.inject(0,28,'event',{});seen=[];observe=r.metrics.observe
+    def record(t,run,d):observe(t,run,d);seen.append((t,4 in s._calendar_served,float(s.market_x[0])))
+    r.metrics.observe=record;r.run();assert [v[0] for v in seen]==list(range(600)) and s.t==600
+    assert not any(v[1] for v in seen) and s.x[4]==0 and max(v[2] for v in seen)>0
+
+@pytest.mark.parametrize('mode,curve,explicit',[('legacy','level',False),('count','level',False),('dynamic','level',False),('dynamic','phase_delta',False),('dynamic','phase_bounded',False),('dynamic','phase_late_blend',False),('dynamic','phase_late_blend',True)])
+def test_old_full_operators_exact_to_real_half_archive(mode,curve,explicit,monkeypatch):
+    bundle=json.loads((PARENT/'source_bundle.json').read_text())['files']
+    def cls(file,name):
+        m=types.ModuleType('tools.obsession_sim._threshold_'+file.replace('.','_'));m.__package__='tools.obsession_sim';monkeypatch.setitem(sys.modules,m.__name__,m);exec(compile(bundle['tools/obsession_sim/'+file]['source'],'<real half archive>','exec'),m.__dict__);return getattr(m,name)
+    oldrule=cls('structural.py','RuleSimulation');oldrun=cls('structural.py','StructuralRun');oldlocal=cls('local_excitable.py','LocalExcitableSimulation');oldcore=cls('core.py','Simulation')
+    def trace():
+        fixed={'market_output_curve':curve}
+        if curve=='phase_late_blend':fixed.update(market_time_scale=.5,contact_market_readers={'coffee':'market_x','tea':'shared_market','tobacco':'market_x'})
+        if explicit:fixed['market_excitable_T']=.06
+        r,_=make(mode,months=80,fixed=fixed)
+        for s in r.sims.values():s.open_wave();s.inject(0,28,'event',{})
+        rows=[];months=[];observe=r.metrics.observe
+        def record(t,run,d):observe(t,run,d);months.append(t);rows.append(np.concatenate([np.r_[s.x,s.fatigue,s.market_x,s.market_fatigue,s.market_strength,s.U,s.length,s.head] for s in run.sims.values()]))
+        r.metrics.observe=record;r.run();assert months==list(range(80)) and all(s.t==80 for s in r.sims.values());return np.array(rows)
+    expected=trace()
+    with monkeypatch.context() as patch:
+        for name in ('snapshot_market_strength','local_terms','shared_input_requires_write'):patch.setattr(RuleSimulation,name,getattr(oldrule,name))
+        patch.setattr(StructuralRun,'prepare_good',oldrun.prepare_good);patch.setattr(LocalExcitableSimulation,'local_reaction',oldlocal.local_reaction);patch.setattr(Simulation,'_serve',oldcore._serve)
+        np.testing.assert_array_equal(expected,trace())
+
+
+def test_sustained_count20_can_excitate_without_setting_market_intensity():
+    from .test_structural import chain_world,SPEC
+    from .worlds import Timeline
+    from copy import deepcopy
+    g,state=chain_world(20);config=deepcopy(json.loads((PARENT/'run_started.json').read_text())['config']);config['fixed']['market_excitable_T']=.03
+    r=StructuralRun(g,Timeline(g,[state],kind='R',faith_groups={'sunni':'muslim'}),config,SPEC,end_month=600);s=r.sims['coffee'];first=None
+    assert np.all(s.market_x==0)
+    for t in range(600):
+        s.t=t;s.x[:]=20.;s.snapshot_market_strength()
+        assert s.market_hot_count[0]==20
+        if first is None and s.market_x[0]>=20:first=t
+    assert first is not None and first>0 and s.market_fatigue[0]>0

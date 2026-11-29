@@ -6,6 +6,7 @@ if hasattr(sys.stdout,"reconfigure"):sys.stdout.reconfigure(encoding="utf-8",err
 from .fatigue_screen import case
 ROOT=Path(__file__).resolve().parents[2]
 def main():
+    raise RuntimeError('Historical epsilon_screen retired after retention cleanup; original config/source in working_baseline_archive/20261115_pre_retention. Do not run it against mutable latest config.')
     baseline=json.loads((ROOT/'docs/design/obsession/experiments/current_working_config.json').read_text());out=ROOT/'docs/design/obsession/experiments/epsilon_slowdown';rows=[];begin=time.perf_counter()
     for eps in (.002,.00175,.0015):
         cfg=deepcopy(baseline);cfg['fixed']['local_excitable_eps']=eps

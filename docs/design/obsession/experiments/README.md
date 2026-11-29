@@ -1,19 +1,12 @@
-# 痴迷离线实验索引
+# 实验入口与保留边界
 
-[用户选定检查点59](../59_User_Selected_Checkpoint_20261114.md)记录本次选定版本、Git恢复范围与必须保留的本地输入依赖。
+**新 session 先读 [交接 104](../104_Session_Handoff_B2_1_PlanC_And_InGame_Spec_20261124.md)**。 **当前默认工作基线**为方案 B2.1 · 洲际海外属地回流。 [当前选择器](current_working_baseline.json) · [B2.1 审计](intercontinental_enclave_relay_20261122/audit_report.md) · [默认回放](http://127.0.0.1:8778/)
 
-当前为[市场计数完整试验58](../58_Market_Count_Full_Trial.md)，[机制定义57](../57_Market_Hot_Count_Input.md)；[56](../56_Session_Handoff_20261113.md)保留之前清理/输入交接背景。正确工作树`codex/obsession`，保留全部未提交成果，历史任务不自动提交Git（本次用户明确授权checkpoint提交，见59）。
+**最新完成简化候选**为方案 C · 国家先发锁与茶贸易转向。 [方案 C 审计](country_incumbency_cap_20261124/audit_report.md) · [方案 C 回放](http://127.0.0.1:8778/country_incumbency_cap/)
 
-- [本轮动画](http://127.0.0.1:8778/?v=4738d6f2f4b5fdf8-market-count&autoplay=1)＋[完整35＋8＋7表](market_hot_count/benchmarks.md)；[当前发布指针](current_published_run.json)。
-- [直接H=.7旧均值输入对照](http://127.0.0.1:8778/hot_h07/)及其完整表、原始结果完整保留；更早[H1修复v2](http://127.0.0.1:8778/any_hot_v2/)也保留。
-- 当前run：`tmp/obsession_market_count_full_20261114_retry1`；R/S/seed0、6000月、fit-only，三商品各501帧全显示。
-- 21/24到达，严格tol3→6，累计2tol14→14；互斥6严格/8仅2tol/7超2tol/3未达。仍缺Italy coffee7、北欧tea11、Guinea tobacco9，两negative和K1/K2/K5仍失败，不是历史/多种子/实机验收通过。
+**独立历史对照**为 Best Reference 2。 **EU5 游戏内实装与持续维护**随科学机制同轮更新存储、增量维护和峰值操作量账本。 [best_reference2.json](best_reference2.json) · [参考 2 回放](http://127.0.0.1:8778/reference_2/) · [103](../103_EU5_InGame_Implementation_and_Maintenance_20261124.md)
 
-三商品每市场月初当前effective≥20的有主非习俗地点绝对数×.001，替代旧均值internal；只在原正常服务节点接收，含排队冷点；保留亲和/政策/B。count停旧market_wake并保留正subdelta剂量，其他country/节点/邻接调度保留。咖啡H=.7/J=.18、茶烟草p=.003不改。当前结果属于上述组合变化，没有单独计数公式因果归因。
-
-首轮导出int64失败已保留其result/身份；修复observer后独立重试完整导出，科学字段与首轮精确相同。实际run与验证证据以58/full_validation为准。默认代码配置仍legacy；current_working是冻结旧p375参考，不能当最新试验。
-
-当前执行协议：[full_protocol_retry1](market_hot_count/full_protocol_retry1.json)；完整验证：[full_validation](market_hot_count/full_validation.json)。原短检协议、首轮导出失败结果及独立重试分别保留身份，不互相覆盖。
+[交接 102](../102_Session_Handoff_Current_And_Best_20261117.md)、[交接 88](../88_Session_Handoff_Retained_Current_Best_20261116.md)、[结果 86](../86_Merchant_World_Repair_Results.md) 和 [cleanup_20261116](../cleanup_20261116/report.md) 记录各自时点的运行与清理沿革。
 
 ## 历史研究与fixture索引
 

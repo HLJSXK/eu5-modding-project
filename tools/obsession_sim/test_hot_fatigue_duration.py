@@ -1,3 +1,4 @@
+from .retained_history import historical_config, historical_operator_source
 """Hot-only low-affinity duration contracts, with exact cold/default controls."""
 from pathlib import Path
 import json
@@ -8,7 +9,7 @@ from .test_remote_neighbor_contract import remote_case
 ROOT=Path(__file__).resolve().parents[2]
 
 def archived_v2_reaction():
-    source=json.loads((ROOT/'tmp/obsession_coffee_any_hot_fix_full_20261113/source_bundle.json').read_text(encoding='utf-8'))['files']['tools/obsession_sim/local_excitable.py']['source']
+    source=historical_operator_source('obsession_coffee_any_hot_fix_full_20261113','local_excitable.py')
     namespace={'__name__':'tools.obsession_sim._archived_v2_hot','__package__':'tools.obsession_sim'}
     exec(compile(source,'<actual v2 archived local reaction>','exec'),namespace)
     return namespace['LocalExcitableSimulation'].local_reaction

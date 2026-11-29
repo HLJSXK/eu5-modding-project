@@ -30,7 +30,7 @@ from tools.eu5_save_parser.world_export import atomic_json, json_scalar
 HERE = Path(__file__).resolve().parent
 FROZEN = ("acceptance_spec.json", "regional_targets.json", "world_facts.json", "structural_config.json", "world_priors.json")
 MODES = {"S":"none", "H":"historical", "G":"generic", "F":"mixed"}
-RUNTIME_NAMES=("__init__.py","acceptance.py","conditional.py","core.py","eu5_map.py","experiment.py","export.py","graph.py","measurement.py","metrics.py","presets.py","structural.py","worlds.py")
+RUNTIME_NAMES=("__init__.py","acceptance.py","conditional.py","core.py","eu5_map.py","experiment.py","export.py","graph.py","measurement.py","metrics.py","presets.py","regional_merchant_archive.py","structural.py","worlds.py")
 _WORKER = None
 _WORKER_CANCEL = None
 
@@ -135,14 +135,26 @@ class Experiment:
                 atomic_json(cached, {"build_signature":signature, "snapshot":self.base})
 
     def timeline(self, world, seed, omit_wc=False, share_quantile=None):
+        fixed = getattr(self, "config", {}).get("fixed", {}) if world == "R" else {}
+        archive_rel = fixed.get("regional_merchant_archive")
+        archive_sha = fixed.get("regional_merchant_archive_sha256")
         cache = getattr(self, "_timeline_cache", None)
-        key = (world, seed if world == "R" else 0, omit_wc, share_quantile)
+        key = (world, seed if world == "R" else 0, omit_wc, share_quantile, archive_rel, archive_sha)
         if cache is not None and key in cache:
             return cache[key]
         if world == "R":
             share = self.priors["foreign_share_quantiles"][share_quantile or self.priors["r_common_share_quantile"]]
+            merchant_archive = None
+            if archive_rel:
+                from .regional_merchant_archive import load_regional_merchant_archive
+                local_archive = self.out / "inputs/regional_merchant_archive.json.gz"
+                archive_path = local_archive if local_archive.exists() else Path(archive_rel)
+                if not archive_path.is_absolute():
+                    archive_path = HERE.parents[1] / archive_path
+                merchant_archive = load_regional_merchant_archive(archive_path, expected_sha256=archive_sha)
             timeline = Timeline(self.graph, [self.base], kind="R", facts=self.facts, seed=seed,
-                                faith_groups=self.faiths, omit_wc=omit_wc,residency_power=share)
+                                faith_groups=self.faiths, omit_wc=omit_wc, residency_power=share,
+                                merchant_archive=merchant_archive)
             path = self.out / "inputs/world_bindings" / (bindings_key(timeline, seed, omit_wc) + ".json")
             if path.exists():
                 import numpy as np
@@ -197,6 +209,13 @@ class Experiment:
                             end_month=round((end_year-1337)*12) if end_year else None, cancel=cancel, mechanics_only=mechanics_only)
         run.run(progress)
         result = run.mechanics_report() if mechanics_only else run.metrics.report(run)
+        if hasattr(run, "tea_pivot_log"):
+            result["tea_pivots"] = run.tea_pivot_log
+            result["tea_pivot_summary"] = {
+                "countries": len(run.tea_pivot_done),
+                "affected_coffee_nodes": sum(row["affected_coffee_nodes"] for row in run.tea_pivot_log),
+                "boosted_tea_nodes": sum(row["boosted_tea_nodes"] for row in run.tea_pivot_log),
+            }
         result.update(identity=identity, world_id=timeline.id, world_kind=timeline.kind, mode=mode, seed=seed,
                       elapsed_seconds=time.perf_counter()-start, end_month=run.end, world_hash=timeline.hash,
                       world_dates=[s["metadata"]["date"] for s in timeline.snapshots],

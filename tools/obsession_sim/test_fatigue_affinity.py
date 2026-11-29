@@ -1,3 +1,4 @@
+from .retained_history import historical_config, historical_operator_source
 """Exact archived-default compatibility and isolated fatigue lifetime checks."""
 from copy import deepcopy
 from pathlib import Path
@@ -7,16 +8,16 @@ import numpy as np
 from .local_excitable import LocalExcitableSimulation
 
 ROOT=Path(__file__).resolve().parents[2]
-PARENT=ROOT/'tmp/obsession_p003_full_20261113'
+PARENT='obsession_p003_full_20261113'
 
 def archived_reaction():
-    source=json.loads((PARENT/'source_bundle.json').read_text(encoding='utf-8'))['files']['tools/obsession_sim/local_excitable.py']['source']
+    source=historical_operator_source(PARENT,'local_excitable.py')
     namespace={'__name__':'tools.obsession_sim._archived_local','__package__':'tools.obsession_sim'}
     exec(compile(source,'<p003 archived reaction>','exec'),namespace)
     return namespace['LocalExcitableSimulation'].local_reaction
 
 def trajectory(group='christian',enabled=False,good='coffee',initial=28.,monthly_input=0.,months=1200,reaction=None,religion=None,barrier=0.,policy=1.,hot_multiplier=1.):
-    cfg=deepcopy(json.loads((PARENT/'run_started.json').read_text(encoding='utf-8'))['config'])
+    cfg=deepcopy(historical_config(PARENT))
     religion=religion or {'christian':'catholic','muslim':'sunni','dharmic':'hindu','buddhist':'tibetan_buddhism'}.get(group,'test')
     state=S(owner=np.array([0]),religion_group=[group],religion=[religion],culture=['test'])
     controller=S(config=cfg,state=state,effects={},preemption_load=lambda *args:barrier,multiplier=lambda *args:policy)

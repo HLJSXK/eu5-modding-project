@@ -1,3 +1,4 @@
+from .retained_history import historical_config, historical_operator_source
 """Threshold snapshot semantics and archived continuous-mode compatibility."""
 from copy import deepcopy
 from pathlib import Path
@@ -10,9 +11,9 @@ from .structural import StructuralRun
 from .core import Simulation
 
 ROOT=Path(__file__).resolve().parents[2]
-PARENT=ROOT/'tmp/obsession_coffee_fatigue_norm_full_20261113'
+PARENT='obsession_coffee_fatigue_norm_full_20261113'
 def make(enabled=True):
-    g,state=chain_world(5);cfg=deepcopy(json.loads((PARENT/'run_started.json').read_text(encoding='utf-8'))['config'])
+    g,state=chain_world(5);cfg=deepcopy(historical_config(PARENT))
     cfg['fixed'].update(coffee_any_hot_adjacency=enabled,coffee_any_hot_J=.18)
     run=StructuralRun(g,Timeline(g,[state],kind='R',faith_groups={'sunni':'muslim'}),cfg,SPEC,end_month=80,seed=0)
     return run,run.sims['coffee']
@@ -66,8 +67,8 @@ def trace():
     run.metrics.observe=observe;run.run();assert len(rows)==80 and run.sims['coffee'].t==80;return np.array(rows)
 
 def test_default_full_multineighbor_run_exact_to_archived_core(monkeypatch):
-    current=trace();bundle=json.loads((PARENT/'source_bundle.json').read_text(encoding='utf-8'))
-    source=bundle['files']['tools/obsession_sim/core.py']['source'];module=types.ModuleType('tools.obsession_sim._archived_continuous_core');sys.modules[module.__name__]=module
+    current=trace()
+    source=historical_operator_source(PARENT,'core.py');module=types.ModuleType('tools.obsession_sim._archived_continuous_core');sys.modules[module.__name__]=module
     exec(compile(source,'<archived continuous core>','exec'),module.__dict__)
     with monkeypatch.context() as patch:
         patch.setattr(Simulation,'_serve',module.Simulation._serve);patch.setattr(Simulation,'_note',module.Simulation._note)

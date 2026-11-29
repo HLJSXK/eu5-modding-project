@@ -696,3 +696,43 @@
   correction: Use location_potential_tax_base minus location_tax_base times the estate tax rate. Keep tax-base displays and taxed components on actual tax base, then retain existing estate shares and maintenance deductions. Preserve legacy display aliases without control division.
   source: src/stable/in_game/common/script_values/SOL_pop_values.txt; scripts/test_sol_wealth.py; docs/technical/SOL_Direct_Wealth_20261109.md
   notes: All five deploy targets inherit the base income values. Offline regressions cover zero/low control, zero tax base with positive wealth, zero wealth, distinct tax rates and maintenance. See shared location_wealth_inferred_from_tax_base_control for the engine interface evidence.
+
+- id: mapmode_economy_index_out_of_range
+  pattern: null
+  detectability: advisory
+  category: gui
+  scope: global
+  bad: Assigning an Economy map mode an index outside 0 through 3.
+  correction: Set the index to 0, 1, 2, or 3. Use 3 for the Markets/Trade column.
+  source: .eu5-base/reference_game_files/game/in_game/gui/hud_bot.gui:1829-1832
+  notes: EU5 1.4 M1 runtime testing found all three trial map modes missing with indices 10, 11, and 12. Each Economy column requests its corresponding index.
+
+- id: global_variable_list_remove_during_iteration
+  pattern: null
+  detectability: needs_parser
+  category: scope
+  scope: global
+  bad: Calling remove_list_global_variable on the list currently being walked by every_in_global_list, including through a scripted effect.
+  correction: Clear the item's state and queue it in a local retirement list. After the walk, remove queued items whose state is still absent, clear the queue, and apply deferred appends.
+  source: EU5 1.4 M1 debug.log:23955-23957 (single_list_coffee, single_list_tea, single_list_tobacco)
+  notes: In-place removal shifts the live array and skips the next element. Recheck the retirement condition before flushing in case a later item reactivated the candidate during the same pass.
+
+- id: global_variable_list_size_target_key
+  pattern: null
+  detectability: needs_parser
+  category: script
+  scope: global
+  bad: Using target as the comparison key inside global_variable_list_size.
+  correction: Use value for the comparison, for example global_variable_list_size = { name = eligible_beylik_list value < 1 }.
+  source: .eu5-base/reference_game_files/game/in_game/common/situations/rise_of_the_ottomans.txt:94-97; EU5 1.4.9 error.log (jomini_trigger.cpp:804)
+  notes: The target example in triggers.log:4580 is a documentation typo. The EU5 1.4.9 parser rejects that spelling in this trigger.
+
+- id: merchant_power_in_market_dotted_country_scope
+  pattern: null
+  detectability: advisory
+  category: scope
+  scope: market
+  bad: Calling "scope:trade_market.merchant_power_in_market(this)" from the merchant country inside every_merchant_in_market.
+  correction: Enter the saved market with an explicit scope block and evaluate "merchant_power_in_market(prev)" there. Inside that block, prev is the merchant country. Divide by the market's total_merchant_power after checking it is positive.
+  source: EU5 1.4 M1 game.log (merchant_power_in_market trigger [ country ]), debug.log:23961 (merchant_power probe); .eu5-base/reference_official_defines/docs/triggers.log:9193-9197; .eu5-base/reference_game_files/game/in_game/common/scripted_relations/deny_market_access.txt:86-103
+  notes: The dotted form evaluated the trigger in country scope during the trial. Vanilla uses the explicit market block for the trigger and script-value read.

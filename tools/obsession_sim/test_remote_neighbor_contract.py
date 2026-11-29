@@ -1,3 +1,4 @@
+from .retained_history import historical_config, historical_operator_source
 """Accepted remote arrivals must drive real scheduled neighbor propagation."""
 from copy import deepcopy
 from pathlib import Path
@@ -14,9 +15,9 @@ _ARCHIVED_EXPOSURE=None
 def archived_exposure():
     global _ARCHIVED_EXPOSURE
     if _ARCHIVED_EXPOSURE is None:
-        bundle=json.loads((ROOT/'tmp/obsession_coffee_any_hot_full_20261113/source_bundle.json').read_text(encoding='utf-8'))
+        source=historical_operator_source('obsession_coffee_any_hot_full_20261113','structural.py')
         module=types.ModuleType('tools.obsession_sim._archived_v1_structural');module.__package__='tools.obsession_sim';sys.modules[module.__name__]=module
-        exec(compile(bundle['files']['tools/obsession_sim/structural.py']['source'],'<actual archived v1 exposure>','exec'),module.__dict__)
+        exec(compile(source,'<actual archived v1 exposure>','exec'),module.__dict__)
         _ARCHIVED_EXPOSURE=module.RuleSimulation.any_hot_adjacency_input
     return _ARCHIVED_EXPOSURE
 
@@ -24,7 +25,7 @@ def remote_case(kind='contact',wine=False,legacy_exposure=False,months=360,pump_
     graph,snapshot=chain_world(n)
     for name,location in snapshot['locations'].items():location['religion']=faith;location['population']=.05 if name=='n0' else 1.
     if wine:graph.attrs['region']=['france_region']*n
-    cfg=deepcopy(json.loads((ROOT/'tmp/obsession_coffee_any_hot_full_20261113/run_started.json').read_text(encoding='utf-8'))['config'])
+    cfg=deepcopy(historical_config('obsession_coffee_any_hot_full_20261113'))
     if hot_multiplier is not None:cfg['fixed']['coffee_hot_fatigue_multiplier']=hot_multiplier
     if blocked=='unowned' or birth_month is not None:snapshot['locations']['n1']['owner']=None
     if blocked=='custom':

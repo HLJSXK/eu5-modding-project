@@ -1,21 +1,19 @@
 # obsession_sim：痴迷扩散离线模拟核心
 
-[用户选定检查点59](../../docs/design/obsession/59_User_Selected_Checkpoint_20261114.md)记录本次选定版本、Git恢复范围与必须保留的本地输入依赖。
+**新session先读[交接76](../../docs/design/obsession/76_Session_Handoff_Retained_Best_Latest_20261115.md)：只在现有obsession绝对路径只读接手；HEAD7bee不等于最新未提交工作树，禁止checkout/reset/clean/新worktree/自动实验。**
 
-## 当前完整试验
 
-当前为[市场计数完整试验58](../../docs/design/obsession/58_Market_Count_Full_Trial.md)，[机制定义57](../../docs/design/obsession/57_Market_Hot_Count_Input.md)；[56](../../docs/design/obsession/56_Session_Handoff_20261113.md)保留之前清理/输入交接背景。正确工作树`codex/obsession`，保留全部未提交成果，历史任务不自动提交Git（本次用户明确授权checkpoint提交，见59）。
+当前展示[正确自然冷却c=.5完整试验75](../../docs/design/obsession/75_Market_Cooling050_Results.md)，方法[74](../../docs/design/obsession/74_Market_Natural_Cooling050.md)。**阈值x6保持，只把市场自然负g减半**：g=z(1−z)(z−.06)，dz=max(g,0)+.5min(g,0)−fz。正g、疲劳抑制/积累规则、地点以及s.5/D005/late/readers（含茶shared TODO）/20资格/概率28/ownership/调度不变；f轨迹可因x改变而不同。
 
-- [本轮动画](http://127.0.0.1:8778/?v=4738d6f2f4b5fdf8-market-count&autoplay=1)＋[完整35＋8＋7表](../../docs/design/obsession/experiments/market_hot_count/benchmarks.md)；[当前发布指针](../../docs/design/obsession/experiments/current_published_run.json)。
-- [直接H=.7旧均值输入对照](http://127.0.0.1:8778/hot_h07/)及其完整表、原始结果完整保留；更早[H1修复v2](http://127.0.0.1:8778/any_hot_v2/)也保留。
-- 当前run：`tmp/obsession_market_count_full_20261114_retry1`；R/S/seed0、6000月、fit-only，三商品各501帧全显示。
-- 21/24到达，严格tol3→6，累计2tol14→14；互斥6严格/8仅2tol/7超2tol/3未达。仍缺Italy coffee7、北欧tea11、Guinea tobacco9，两negative和K1/K2/K5仍失败，不是历史/多种子/实机验收通过。
+T003误解自然冷却需求，作废且不作为父版/成绩对照；身份/source/result字节已迁薄档，旧大数组/播放按授权清理，[撤回记录](../../docs/design/obsession/experiments/market_threshold003/withdrawal.json)/[作废历史记录](../../docs/design/obsession/73_Market_Threshold003_Results.md)可查。开始本轮前先恢复18物理文件到511e、九播放资产/指针到790b原字节，之后从正确790b仅增c=.5。
 
-三商品每市场月初当前effective≥20的有主非习俗地点绝对数×.001，替代旧均值internal；只在原正常服务节点接收，含排队冷点；保留亲和/政策/B。count停旧market_wake并保留正subdelta剂量，其他country/节点/邻接调度保留。咖啡H=.7/J=.18、茶烟草p=.003不改。当前结果属于上述组合变化，没有单独计数公式因果归因。
+- [当前动画](http://127.0.0.1:8778/?v=433327a0b740aec9-market-cooling050&autoplay=1) · [原790b研究父：身份薄档及历史对照见交接76](../../docs/design/obsession/76_Session_Handoff_Retained_Best_Latest_20261115.md) · [bestcount](http://127.0.0.1:8778/count_checkpoint/) · [完整35＋8＋7三方表](../../docs/design/obsession/experiments/market_cooling050/benchmarks.md)。
+- M20市场coffee93→100、tea74→78、tobacco99→102，新增7/4/3、旧M20无丢失，共同x<6停滞减少；N10→M20观察中位242→210、173.5→151.5、139→127月（未达/负lag/删失另列）。
+- M20后120月N上升coffee83/93→94/100、tobacco74/99→80/102；tea49/74→48/78，不称三商品地点响应全面增强。[机制图](../../docs/design/obsession/experiments/market_cooling050/market_activation.png)/[m10](../../docs/design/obsession/experiments/market_cooling050/tarnovo_drive_monthly.png)/[实际桥](../../docs/design/obsession/experiments/market_cooling050/bridge_monthly.png)。
 
-首轮导出int64失败已保留其result/身份；修复observer后独立重试完整导出，科学字段与首轮精确相同。实际run与验证证据以58/full_validation为准。默认代码配置仍legacy；current_working是冻结旧p375参考，不能当最新试验。
+m10 M20=1572-01（父1581-11），Balkan1565-07先达50%、峰88.10%；不能单归后来m10自激。三城暖覆盖上升但退潮仍慢，原首负120月hot119/119、23/34、90/90。历史22/4/12→22/3/10、negative仍3；coffee_1稍过早丢失strict。机制目的与拟合代价同时保留，不称全面验收或新最佳。best7bee0159/tag保持，未commit。
 
-独立短复现：`epsilon_experiment --reproduce-run tmp/obsession_market_count_full_20261114_retry1 --months 2 --out <全新目录>`，只证明输入/初始化，不等于完整长期验收。`market_count_probe`仍只允许1–24个月；正规full入口为`epsilon_experiment --current --unmasked-playback --candidate-protocol docs/design/obsession/experiments/market_hot_count/full_protocol_retry1.json --months 6000 --out <全新目录>`，仅在明确需要新full时执行。每轮full交可见动画＋完整50表。
+run `tmp/obsession_market_cooling050_full_20261115`已完成6000月R/S/seed0；runtimeaf416299。19项针对门禁（18核心+1冷态负g/热商人/正负/桥完整出口）、5知识测试原全试验27HTTP/SHA已过；清理后仅两版18HTTP/导航已过，独立终审全部PASS。61目标共2197.04MiB已按两批literal清理，失败0；只保两版完整raw，236薄档与71去重小收据保原字节。当前代码复现读本run自有保存输入；旧790b精确复现需原511e源码，不用新runtime冒充。主审已实际看新PNG/完整表，open_in_codex返回queued，未确认可见播放，未做桌面操作。
 
 ## 历史实现与接口参考
 

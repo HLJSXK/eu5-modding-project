@@ -1,0 +1,88 @@
+"""Retired: this export test reproduces old j1517 s1 runtime; current merchant kernel has a different runtime identity. Kept as source-only history, not collected or passed by skip/xfail."""
+"""Registered marker-model full candidate through every real export."""
+from pathlib import Path
+import json,gzip,sys
+import numpy as np
+from . import epsilon_experiment as observer
+from . import experiment as runtime
+from .retained_history import unit_config
+ROOT=Path(__file__).resolve().parents[2]
+
+def test_tradition_full_export(tmp_path,monkeypatch):
+    out=tmp_path/'p';actual=runtime.StructuralRun;cold_markets=[]
+    retained_source=ROOT/'tmp/j1517_play_20261116'
+    def seeded(*args,**kwargs):
+        run=actual(*args,**kwargs);sim=run.sims['coffee'];sim.open_wave()
+        for node in (7348,381,2708,run.timeline.names['madrid']):assert sim.inject(node,28,'event',{})
+        sim.origin_node=7348;sim.origin_month=0
+        negative=int(run.state.market[7348]);positive=int(run.state.market[381])
+        assert negative!=positive
+        sim.market_x[negative]=28;sim.market_fatigue[negative]=.5
+        sim.market_x[positive]=28
+        bridge=run.timeline.names['elhovo'];assert sim.inject(bridge,28,'event',{})
+        sim.market_x[int(run.state.market[bridge])]=28;sim.market_fatigue[int(run.state.market[bridge])]=.5
+        from .worlds import foreign_merchants
+        class AlwaysContact:
+            def random(self):return 0.
+        # Explicit fixture-only hot merchant source and deterministic trial draw.
+        merchant=next(m for m,rec in enumerate(run.state.markets) if m not in {int(run.state.market[n]) for n in (7348,381,2708,run.timeline.names['madrid'],bridge)} and rec['center']>=0
+                      and any(c in run.state.capitals and run.state.market[run.state.capitals[c]]!=m
+                              for c in foreign_merchants(run.state,m)))
+        sim.market_marker[merchant]=True;sim.market_x[merchant]=0.;sim.market_fatigue[merchant]=0.;sim.contact_rng=AlwaysContact()
+        cold=next(m for m in range(len(run.state.markets)) if m not in (negative,positive,merchant,int(run.state.market[bridge])))
+        sim.market_x[cold]=3.;sim.market_fatigue[cold]=.002;cold_markets.append(cold)
+        prepare=run.prepare_good
+        def prepare_bridge(s):
+            prepare(s)
+            if s is sim and s.t==1:s.inject(bridge,28,'event',{'fixture_number':np.int64(7)})
+        run.prepare_good=prepare_bridge
+        return run
+    monkeypatch.setattr(runtime,'StructuralRun',seeded)
+    monkeypatch.setattr(sys,'argv',['epsilon_experiment','--reproduce-run',str(retained_source),'--unmasked-playback','--months','2','--out',str(out)])
+    original_write=observer.write
+    def fixture_write(path,value):
+        if path.name=='run_started.json':value.update(fixture_only=True,scope='Latest retained marker-model export fixture; synthetic initialization/draw, not a historical run')
+        return original_write(path,value)
+    monkeypatch.setattr(observer,'write',fixture_write)
+    observer.main()
+    state=np.load(out/'market_state_monthly.npz');sync=np.load(out/'market_sync_monthly.npz')
+    params=json.loads((out/'market_state_metadata.json').read_text())['numeric_parameters'];assert params['market_reaction_T']==.06 and params['location_excitable_T']==.06 and params['market_natural_cooling_scale']==.5 and params['market_time_scale']==.5 and params['calendar_drive_per_hot']==.0025 and params['drive_per_hot']==.005 and params['output_curve']=='phase_late_blend' and params['cooling_coefficient']==96. and params['cooling_delta_scale']==.01
+    assert state['coffee_N'][0,cold_markets[0]]==0
+    np.testing.assert_allclose(state['coffee_x'][0,cold_markets[0]],2.975175,rtol=0,atol=1e-14)
+    np.testing.assert_allclose(state['coffee_f'][0,cold_markets[0]],.0020245,rtol=0,atol=1e-16)
+    stats=json.loads((out/'market_count_diagnostics.json').read_text())['goods']['coffee']
+    assert sum(r['positive_services'] for r in stats)>0 and sum(r['negative_services'] for r in stats)>0
+    assert sum(r['negative_offer_cooling_writes'] for r in stats)>0
+    for good in ('coffee','tea','tobacco'):
+        np.testing.assert_array_equal(state[good+'_D'],.0025*state[good+'_N']);z=state[good+'_x']/100.;d=state[good+'_delta_x'];e0=96*z*z*(1-z);L=29524.5*z**4*(1-z)**8;t=np.clip((z-.2)/.1,0,1);w=t*t*(3-2*t);expected=.16*np.maximum(d,0)-.5*((1-w)*np.minimum(e0,L)+w*L)*np.minimum(1,np.maximum(-d/.5,0)/.01)
+        np.testing.assert_array_equal(state[good+'_I'],expected)
+    for city in ('London','Lisbon','Venice'):
+        assert sync[city+'_x'].shape[0]==2 and sync[city+'_f'].shape==sync[city+'_x'].shape
+        for field in ('owner','market','eligible'):assert sync[city+'_'+field].shape==sync[city+'_x'].shape
+    # Original candidate-only origin_front artifact remains in retained full run.
+    manifest=json.loads((out/'run_started.json').read_text())
+    assert manifest['fixture_only'] and manifest['reproduction_of']==str(retained_source)
+    assert manifest['parent_manifest_sha256']==__import__('hashlib').sha256((retained_source/'run_started.json').read_bytes()).hexdigest()
+    assert (out/'inputs/graph/eu5_1337.json').read_bytes()==(ROOT/'tmp/j1517_play_20261116/inputs/graph/eu5_1337.json').read_bytes()
+    contact=json.loads((out/'contact_signal_diagnostics.json').read_text())
+    assert set(contact['readers'].values())=={'market_marker'}
+    rows=[r for r in contact['records'] if r['good']=='coffee']
+    assert rows and any(r['accepted'] and r['actual_delta']>0 and r['source_market_x']==[0.] for r in rows)
+    assert all(r['reader']=='market_marker' and all(r['source_markers']) and r['offered_amount']==28 for r in rows)
+    assert json.loads((out/'completed.json').read_text())['service_complete']
+    for good in ('coffee','tea','tobacco'):assert len(json.loads(gzip.decompress((out/f'annual_{good}.json.gz').read_bytes()))['frames'])==2
+    bridge=np.load(out/'bridge_monthly.npz');bm=json.loads((out/'bridge_metadata.json').read_text());j=bm['names'].index('hiambouli');assert np.any(bridge['served'][:,j]) and np.any(bridge['adj_offer'][:,j]>0);assert np.any(bridge['adj_witness'][:,j]>=0)
+    assert bridge['x_pre_reaction'].shape==(2,len(bm['nodes'])) and len(bm['events'])>0
+    assert np.any(bridge['accepted_external_delta']>0)
+    observer.write(out/'fixture_receipt.json',dict(fixture_only=True,meaning='Explicit positive and negative bounded markets, full candidate export; not scientific run',positive_services=sum(r['positive_services'] for r in stats),negative_services=sum(r['negative_services'] for r in stats),cooling_writes=sum(r['negative_offer_cooling_writes'] for r in stats)))
+
+    markers=np.load(out/'tradition_monthly.npz');receiver=np.load(out/'coffee_receiver_monthly.npz');meta=json.loads((out/'tradition_metadata.json').read_text())
+    assert set(markers.files)=={g+'_marker' for g in ('coffee','tea','tobacco')} and any(markers['coffee_marker'][0])
+    assert np.any(receiver['served']) and np.any(receiver['adj_received_offer']>0)
+    for good in ('tea','tobacco'):
+        origins=meta['initial'][good]['initial_origin_nodes'];payload=json.loads(gzip.decompress((out/f'annual_{good}.json.gz').read_bytes()));f=np.frombuffer(__import__('base64').b64decode(payload['fatigue_frames'][0]['values_b64']),dtype='u1')
+        assert origins and np.all(f[origins]==255) and payload['custom_nodes']==[]
+    assert 'tea_5' in json.loads((out/'region_monthly.json').read_text())
+    assert set(json.loads((out/'any_hot_audit.json').read_text())['goods'])=={'coffee','tea','tobacco'}
+
+

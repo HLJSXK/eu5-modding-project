@@ -210,7 +210,7 @@ class Simulation:
             if y >= threshold and arrivals[v] < 0:
                 arrivals[v] = t
                 if threshold == 1:
-                    if getattr(self,'coffee_any_hot_adjacency',False):
+                    if getattr(self,'any_hot_adjacency',getattr(self,'coffee_any_hot_adjacency',False)):
                         sample=getattr(self,'adjacency_sample',None)
                         if sample and sample[0]==v and sample[1]>0 and sample[2] is not None:self.arrival_parent[v]=sample[2]
                     else:
@@ -408,24 +408,28 @@ class Simulation:
         old = self.x[v]
         p = self.pp[v]
         p, retention, shared_input = self.local_terms(v, p, self.rho[v],old)
+        accepting = not getattr(self,'full_fatigue_blocked',lambda v:False)(v)
+        if not accepting:shared_input=min(0.,shared_input)
         y = retention * old + shared_input
         if self.sources:
-            y += self.sources.get(v, 0.0)
+            source_offer=self.sources.get(v,0.0)
+            y += source_offer if accepting else min(0.,source_offer)
             self.U += 2
-        if getattr(self,'coffee_any_hot_adjacency',False):
-            y += self.any_hot_adjacency_input(v,p)
-        elif self.w is None:
-            if self.clock:
-                for u in inc:
-                    if self.edge_allowed(u,v): y += p * self.eff(u)
+        if accepting:
+            if getattr(self,'any_hot_adjacency',getattr(self,'coffee_any_hot_adjacency',False)):
+                y += self.any_hot_adjacency_input(v,p)
+            elif self.w is None:
+                if self.clock:
+                    for u in inc:
+                        if self.edge_allowed(u,v): y += p * self.eff(u)
+                else:
+                    xx = self.x
+                    for u in inc:
+                        if self.edge_allowed(u,v): y += p * xx[u]
             else:
-                xx = self.x
-                for u in inc:
-                    if self.edge_allowed(u,v): y += p * xx[u]
-        else:
-            ws = self.w[v]
-            for k, u in enumerate(inc):
-                if self.edge_allowed(u,v): y += p * ws[k] * self.eff(u)
+                ws = self.w[v]
+                for k, u in enumerate(inc):
+                    if self.edge_allowed(u,v): y += p * ws[k] * self.eff(u)
         if y > 100:
             y = 100.0
         if y < self.P.eps:

@@ -1,0 +1,807 @@
+"""Execute the generated M0 math against the frozen simulator operators."""
+
+import codecs
+from decimal import Decimal
+import json
+import operator
+import re
+import struct
+import subprocess
+import sys
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+import numpy as np
+import pytest
+
+import gen_sol_obsession_trial as trial
+from tools.obsession_sim.local_excitable import excitable_substep
+from tools.obsession_sim.structural import StructuralRun
+from tools.obsession_sim.test_structural import SPEC, chain_world
+from tools.obsession_sim.worlds import Timeline
+
+
+TOKEN = re.compile(r'"[^"\n]*"|#[^\n]*|[?<>!]?=|[<>{}]|[^\s{}?<>!=]+')
+ARITHMETIC = {
+    "add": operator.add, "subtract": operator.sub, "multiply": operator.mul,
+    "divide": operator.truediv, "min": max, "max": min,
+}
+COMPARE = {
+    "=": operator.eq, "?=": operator.eq, "!=": operator.ne, "<": operator.lt,
+    ">": operator.gt, "<=": operator.le, ">=": operator.ge,
+}
+TOLERANCE = 0.00001
+COMMON = "in_game/common"
+
+
+def parse(text):
+    """Retain operator order and repeated keys in the generated subset of Jomini."""
+    tokens = [token for token in TOKEN.findall(text) if not token.startswith("#")]
+    position = 0
+
+    def statements(nested):
+        nonlocal position
+        result = []
+        while position < len(tokens):
+            key = tokens[position]
+            position += 1
+            if key == "}" and nested:
+                return tuple(result)
+            assert key not in ("{", "}") and key not in COMPARE
+            if tokens[position] not in COMPARE:
+                assert nested, key
+                result.append((key, "", ""))
+                continue
+            op, rhs = tokens[position:position + 2]
+            position += 2
+            result.append((key, op, statements(True) if rhs == "{" else rhs))
+        assert not nested, "Unclosed block"
+        return tuple(result)
+
+    return statements(False)
+
+
+def definitions(path):
+    return {key: rhs for key, _, rhs in parse((trial.TRIAL / path).read_text(encoding="utf-8-sig"))}
+
+
+class Scope:
+    def __init__(self, **links):
+        self.links = links
+        self.variables = {}
+
+
+class Mirror:
+    """Evaluate ordered numeric instructions and the trial's scope and list operations."""
+
+    def __init__(self, *, fixed_point=False):
+        self.values = definitions(f"{COMMON}/script_values/SOL_obs_values.txt")
+        self.triggers = definitions(f"{COMMON}/scripted_triggers/SOL_obs_triggers.txt")
+        self.effects = definitions(f"{COMMON}/scripted_effects/SOL_obs_effects.txt")
+        self.local = {}
+        self.globals = {"sol_obs_month": 0, "sol_obs_tea_pivot_total": 0}
+        self.scopes = {}
+        self.lists = {}
+        self.parameters = {}
+        self.fixed_point = fixed_point
+
+    def arithmetic(self, operation, left, right):
+        apply = ARITHMETIC[operation]
+        if self.fixed_point:
+            # Decimal avoids binary-float errors at exact five-decimal boundaries.
+            result = apply(Decimal(str(left)), Decimal(str(right)))
+            return int(result * 100_000) / 100_000
+        return apply(left, right)
+
+    def resolve(self, token, scope, prev):
+        if token in self.parameters:
+            return self.resolve(self.parameters[token], scope, prev)
+        if "." in token:
+            try:
+                return float(token)
+            except ValueError:
+                first, rest = token.split(".", 1)
+                next_scope = self.resolve(first, scope, prev)
+                return None if next_scope is None else self.resolve(rest, next_scope, scope)
+        if token == "this":
+            return scope
+        if token == "prev":
+            return prev
+        if token in self.values:
+            return self.value(self.values[token], scope, prev)
+        for prefix, table in (("local_var:", self.local), ("global_var:", self.globals),
+                              ("var:", scope.variables), ("scope:", self.scopes)):
+            if token.startswith(prefix):
+                return table.get(token.removeprefix(prefix))
+        if token in scope.links:
+            return scope.links[token]
+        try:
+            return float(token)
+        except ValueError:
+            if ":" in token:
+                return token
+            return None
+
+    def value(self, expr, scope, prev, current=0):
+        if isinstance(expr, str):
+            result = self.resolve(expr, scope, prev)
+            if result is None:
+                raise AssertionError(f"Missing numeric value {expr}")
+            return result
+        matched = False
+        for key, _, rhs in expr:
+            if key == "value":
+                current = self.value(rhs, scope, prev)
+            elif key in ARITHMETIC:
+                current = self.arithmetic(key, current, self.value(rhs, scope, prev))
+            elif key in ("if", "else_if", "else"):
+                matched, body = self.branch(key, rhs, scope, prev, matched)
+                if body is not None:
+                    current = self.value(body, scope, prev, current)
+            else:
+                target = self.resolve(key, scope, prev)
+                assert isinstance(target, Scope), key
+                current = self.value(rhs, target, scope, current)
+        return current
+
+    def branch(self, key, rhs, scope, prev, matched):
+        if key == "else":
+            return True, None if matched else rhs
+        if key == "if":
+            matched = False
+        assert rhs[0][0] == "limit"
+        if not matched and self.conditions(rhs[0][2], scope, prev):
+            return True, rhs[1:]
+        return matched, None
+
+    def conditions(self, items, scope, prev):
+        return all(self.condition(item, scope, prev) for item in items)
+
+    def condition(self, item, scope, prev):
+        key, op, rhs = item
+        if key == "OR":
+            return any(self.condition(child, scope, prev) for child in rhs)
+        if key == "AND":
+            return self.conditions(rhs, scope, prev)
+        if key in ("NOT", "NOR"):
+            return not any(self.condition(child, scope, prev) for child in rhs)
+        if key == "exists":
+            return self.resolve(rhs, scope, prev) is not None
+        if key == "has_variable":
+            return rhs in scope.variables
+        if key == "has_owner":
+            return ("owner" in scope.links) == (rhs == "yes")
+        if key == "has_global_variable":
+            return rhs in self.globals
+        if key in ("has_local_variable_list", "has_global_variable_list"):
+            return bool(self.lists.get(rhs))
+        if key == "is_target_in_global_variable_list":
+            arguments = {arg: expr for arg, _, expr in rhs}
+            target = self.resolve(arguments["target"], scope, prev)
+            return target in self.lists.get(arguments["name"], [])
+        if key in self.triggers:
+            return self.conditions(self.triggers[key], scope, prev) == (rhs == "yes")
+        if key.startswith("any_"):
+            targets = scope.links.get(key, scope.links.get(key.replace("any_", "every_", 1), []))
+            return any(self.conditions(rhs, target, scope) for target in targets)
+        lhs = self.resolve(key, scope, prev)
+        if isinstance(rhs, tuple):
+            return lhs is not None and self.conditions(rhs, lhs, scope)
+        return COMPARE[op](lhs, self.resolve(rhs, scope, prev))
+
+    def effect(self, name, scope, prev=None):
+        self.run(self.effects[name], scope, prev)
+
+    def run(self, statements, scope, prev):
+        matched = False
+        for key, op, rhs in statements:
+            if key in ("if", "else_if", "else"):
+                matched, body = self.branch(key, rhs, scope, prev, matched)
+                if body is not None:
+                    self.run(body, scope, prev)
+            elif (key.startswith(("set_", "change_", "remove_")) and key.endswith("variable")
+                  and key != "remove_list_global_variable"):
+                target = self.local if "_local_" in key else self.globals if "_global_" in key else scope.variables
+                if key.startswith("remove_"):
+                    target.pop(rhs, None)
+                else:
+                    arguments = {arg: expr for arg, _, expr in rhs}
+                    name = arguments.pop("name")
+                    operation, expression = arguments.popitem()
+                    val = self.value(expression, scope, prev)
+                    target[name] = val if operation == "value" else self.arithmetic(operation, target[name], val)
+            elif key in self.effects:
+                prior = self.parameters
+                if isinstance(rhs, tuple):
+                    self.parameters = {f"${k}$": v for k, _, v in rhs}
+                self.effect(key, scope, prev)
+                self.parameters = prior
+            elif key.startswith("every_"):
+                body = rhs
+                targets = scope.links.get(key, [])
+                if key in ("every_in_global_list", "every_in_local_list"):
+                    assert body[0][0] == "variable"
+                    targets = self.lists.get(body[0][2], [])
+                    body = body[1:]
+                limit = ()
+                if body and body[0][0] == "limit":
+                    limit, body = body[0][2], body[1:]
+                # Global-list iteration reads the live list, so removing the current item skips its successor.
+                for target in targets if key == "every_in_global_list" else list(targets):
+                    if self.conditions(limit, target, scope):
+                        self.run(body, target, scope)
+            elif key in ("add_to_local_variable_list", "add_to_global_variable_list", "remove_list_global_variable"):
+                arguments = {arg: expr for arg, _, expr in rhs}
+                targets = self.lists.setdefault(arguments["name"], [])
+                target = self.resolve(arguments["target"], scope, prev)
+                if key.startswith("add_") and target not in targets:
+                    targets.append(target)
+                if key.startswith("remove_") and target in targets:
+                    targets.remove(target)
+            elif key == "clear_local_variable_list":
+                del self.lists[rhs]
+            elif key == "save_temporary_scope_as":
+                self.scopes[rhs] = scope
+            elif key not in ("debug_log", "debug_log_scopes"):
+                target = self.resolve(key, scope, prev)
+                if target is not None:
+                    self.run(rhs, target, scope)
+                else:
+                    assert op == "?=", key
+
+
+def test_generated_files_and_check_are_idempotent():
+    expected = trial.generated_files()
+    before = {path: (trial.TRIAL / path).read_bytes() for path in expected}
+    paths = {path.relative_to(trial.TRIAL).as_posix() for path in trial.TRIAL.rglob("*") if path.is_file()}
+    assert paths == set(expected)
+    check = subprocess.run([sys.executable, str(trial.ROOT / "scripts/gen_sol_obsession_trial.py"), "--check"],
+                           cwd=trial.ROOT, capture_output=True, text=True, check=True)
+    assert check.stdout.strip() == f"Verified {len(expected)} SOL Obsession Trial files."
+    assert check.stderr == ""
+    assert {path: (trial.TRIAL / path).read_bytes() for path in paths} == before == expected
+
+
+def test_encoding_and_generated_contract():
+    all_text = []
+    for filename, content in trial.generated_files().items():
+        if filename.endswith(".dds"):
+            assert content[:4] == b"DDS " and content[84:88] == b"DXT5"
+            height, width, _, depth, mips = struct.unpack_from("<5I", content, 12)
+            assert depth == 1 and width == height and mips == width.bit_length()
+            assert len(content) == 128 + sum(16 * max(1, (width >> i) // 4) ** 2 for i in range(mips))
+            continue
+        assert content.startswith(codecs.BOM_UTF8), filename
+        source = content.decode("utf-8-sig")
+        assert not re.search(r"[“”‘’]", source), filename
+        assert not re.search(r"\b\d+\.\d{6,}\b", source), filename
+        assert not re.search(r"\bchange_variable\s*=\s*\{[^{}]*\bdivide\s*=", source), filename
+        assert not re.search(r"\b(?:birth_idx|bucket\w*)\b", source, re.I), filename
+        assert not re.search(r"\?=\s*=", source), filename
+        if filename.endswith(".txt"):
+            all_text.append(source)
+    metadata = json.loads((trial.TRIAL / ".metadata/metadata.json").read_text(encoding="utf-8-sig"))
+    assert metadata["short_description"].strip()
+    assert metadata["tags"] == ["Balance", "Trade and Economics"]
+    assert metadata["relationships"] == []
+    assert metadata["game_custom_data"] == {"multiplayer_synchronized": True}
+    actions = definitions(f"{COMMON}/on_action/SOL_obs_on_actions.txt")
+    for hook in ("on_game_start", "on_location_changed_owner", "weather_monthly_pulse"):
+        assert len(actions[hook]) == 1 and actions[hook][0][0] == "on_actions"
+    text = "\n".join(all_text)
+    assert not re.search(r"\.merchant_power_in_market\s*\(", text)
+    registered = set(re.findall(r"set_local_variable\s*=\s*\{\s*name\s*=\s*(\w+)", text))
+    cleaned = set(re.findall(r"remove_local_variable\s*=\s*(\w+)", text))
+    used = set(re.findall(r"local_var:(\w+)", text))
+    assert used <= registered == cleaned
+    assert set(re.findall(r"^\s*variable = (sol_obs_active_\w+)", text, re.M)) == {
+        f"sol_obs_active_{good}" for good in trial.GOODS
+    }
+    effects = Mirror().effects
+    for good in trial.GOODS:
+        service = repr(effects[f"sol_obs_service_node_{good}"])
+        assert service.count("'sol_obs_node_substep'") == 2
+
+
+def test_global_variable_list_size_uses_value_key():
+    checked = 0
+    for path in trial.TRIAL.rglob("*.txt"):
+        tokens = [token for token in TOKEN.findall(path.read_text(encoding="utf-8-sig"))
+                  if not token.startswith("#")]
+        for i, token in enumerate(tokens):
+            if token != "global_variable_list_size" or tokens[i + 1:i + 3] != ["=", "{"]:
+                continue
+            depth = 1
+            keys = set()
+            for j in range(i + 3, len(tokens)):
+                if tokens[j] == "{":
+                    depth += 1
+                elif tokens[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif depth == 1 and j + 1 < len(tokens) and tokens[j + 1] in COMPARE:
+                    keys.add(tokens[j])
+            assert "target" not in keys and "value" in keys, path
+            checked += 1
+    assert checked >= len(trial.GOODS)
+
+
+def test_merchant_probe_rechecks_read_flag_inside_iterator():
+    probe = definitions(f"{COMMON}/scripted_effects/Z_SOL_obs_p0_probe.txt")["sol_obs_probe_merchant"]
+    market, = (body for key, _, body in probe if key == "random_market_in_world")
+    merchants, = (body for key, _, body in market if key == "every_merchant_in_market")
+    guard, = (body for key, _, body in merchants if key == "if")
+    assert guard[0] == ("limit", "=", (("local_var:sol_obs_p0_merchant_read", "=", "0"),))
+    assert ("set_local_variable", "=", (
+        ("name", "=", "sol_obs_p0_merchant_read"), ("value", "=", "1"),
+    )) in guard
+
+
+def test_generated_scripts_have_no_territorial_relay():
+    for filename in (f"{COMMON}/scripted_effects/SOL_obs_effects.txt",
+                     f"{COMMON}/script_values/SOL_obs_values.txt"):
+        source = (trial.TRIAL / filename).read_text(encoding="utf-8-sig")
+        for prefix in ("sol_obs_outbound_", "sol_obs_inbound_", "sol_obs_inb_buf_", "sol_obs_inb_caps_"):
+            assert prefix not in source, filename
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_merchant_contact_uses_uncapped_share_and_scaled_rate_in_both_directions(good):
+    assert trial.MERCHANT_CONTACT_RATE_SCALE == 0.35
+    effects = definitions(f"{COMMON}/scripted_effects/SOL_obs_effects.txt")
+    effect = f"sol_obs_merchant_contact_{good}"
+    assert effects["sol_obs_month_step"].count((effect, "=", "yes")) == 1
+    assert "any_market_present_in_country" not in repr(effects[effect])
+
+    market = "scope:sol_obs_trade_market"
+    contact = f"{market}.location.sol_obs_mkt_contact_{good}"
+    power = '"merchant_power_in_market(prev)"'
+    (_, _, markets), = effects[effect]
+    merchants, = (body for key, _, body in markets if key == "every_merchant_in_market")
+    body = {key: rhs for key, _, rhs in merchants}
+    assert body["limit"] == (
+        (market, "=", ((power, ">", "0"),)),
+        ("NOT", "=", ((f"{market}.location.owner", "?=", "this"),)),
+    )
+    assert body[market] == (("set_local_variable", "=", (
+        ("name", "=", "sol_obs_merchant_share"),
+        ("value", "=", (("value", "=", power), ("divide", "=", "total_merchant_power"))),
+    )),)
+    assert body["if"][0] == ("limit", "=", ((contact, ">=", "20"),))
+    assert body["else_if"][0] == ("limit", "=", (
+        ("has_variable", "=", f"sol_obs_owns_hot_mkt_{good}"), (contact, "<", "20"),
+    ))
+    assert body["if"][1][:2] == ("capital", "?=")
+    assert body["else_if"][1][:2] == (f"{market}.location", "=")
+    forward = body["if"][1][2][0][2]
+    reverse = body["else_if"][1][2][0][2]
+    assert ("market", "!=", market) in forward[0][2]
+    for branch in (forward, reverse):
+        assert branch[1] == ("set_local_variable", "=", (
+            ("name", "=", "sol_obs_effort"),
+            ("value", "=", (
+                ("value", "=", "local_var:sol_obs_merchant_share"),
+                ("multiply", "=", "0.65756"),
+                ("multiply", "=", f"sol_obs_remote_affinity_{good}"),
+                ("divide", "=", f"sol_obs_denominator_{good}"),
+            )),
+        ))
+        assert branch[2][:2] == ("random", "=")
+        assert (f"sol_obs_pulse_{good}", "=", "yes") in branch[2][2]
+
+
+def test_economy_map_mode_columns():
+    path = trial.TRIAL / "in_game/gfx/map/map_modes/SOL_obs_map_modes.txt"
+    source = path.read_text(encoding="utf-8-sig")
+    modes = re.split(r"^(sol_obs_\w+)\s*=\s*\{", source, flags=re.M)
+    assert modes[1::2] == [f"sol_obs_{good}" for good in trial.GOODS]
+    for mode in modes[2::2]:
+        assert re.findall(r"^\s*category\s*=\s*(\w+)\s*$", mode, re.M) == ["economy"]
+        index, = map(int, re.findall(r"^\s*index\s*=\s*(\d+)\s*$", mode, re.M))
+        assert index in (0, 1, 2, 3)
+        assert index == 3
+
+
+def test_location_owner_comparisons_are_guarded():
+    def check_block(statements, path):
+        has_owner = False
+        for key, op, rhs in statements:
+            if key == "has_owner" and op == "=" and rhs == "yes":
+                has_owner = True
+            if key == "owner" and isinstance(rhs, str) and op in ("=", "!="):
+                assert has_owner, path
+            if isinstance(rhs, tuple):
+                check_block(rhs, (*path, key))
+
+    for path in (f"{COMMON}/scripted_effects/SOL_obs_effects.txt",
+                 f"{COMMON}/scripted_effects/Z_SOL_obs_p0_probe.txt",
+                 f"{COMMON}/scripted_triggers/SOL_obs_triggers.txt"):
+        for name, body in definitions(path).items():
+            check_block(body, (name,))
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_service_retires_after_iteration_and_preserves_reignited_members(good):
+    mirror = Mirror()
+    service_node = mirror.effects[f"sol_obs_service_node_{good}"]
+    assert "'remove_list_global_variable'" not in repr(service_node)
+
+    heat, active = f"sol_obs_x_{good}", f"sol_obs_active_{good}"
+    owner = Scope()
+    owner.variables.update({f"sol_obs_hot{threshold}_{good}": 3 for threshold in (20, 45)})
+    retired, reignited, sender, tail = (Scope(owner=owner) for _ in range(4))
+    stale = Scope()
+    for node in (retired, reignited, sender, stale):
+        node.variables[heat] = 55
+    retired.variables["retire_for_test"] = reignited.variables["retire_for_test"] = 1
+    sender.links["every_neighbor_location"] = [reignited, tail]
+    mirror.lists[active] = [retired, reignited, stale, sender]
+    mirror.effects["sol_obs_node_substep"] = parse("""
+        if = {
+            limit = { has_variable = retire_for_test }
+            set_local_variable = { name = sol_obs_x value = 0 }
+        }
+    """)
+
+    mirror.effect(f"sol_obs_service_{good}", Scope())
+
+    assert heat not in retired.variables and heat not in stale.variables
+    assert float(trial.EPS) <= reignited.variables[heat] < 20
+    assert tail.variables[heat] == reignited.variables[heat]
+    assert sender.variables[heat] == pytest.approx(55)
+    assert owner.variables[f"sol_obs_hot20_{good}"] == owner.variables[f"sol_obs_hot45_{good}"] == 1
+    assert mirror.lists == {active: [reignited, sender, tail]}
+    assert not mirror.local
+
+
+def test_neighbor_heat_uses_direct_variable_access():
+    source = (trial.TRIAL / f"{COMMON}/scripted_effects/SOL_obs_effects.txt").read_text(encoding="utf-8-sig")
+    assert "is_target_in_local_variable_list" not in source
+    assert "sol_obs_senders_" not in source
+    effects = definitions(f"{COMMON}/scripted_effects/SOL_obs_effects.txt")
+    for good in trial.GOODS:
+        adjacency_limit = (
+            ("local_var:sol_obs_f", "<", "100"),
+            ("any_neighbor_location", "=", (
+                ("has_owner", "=", "yes"),
+                ("has_variable", "=", f"sol_obs_x_{good}"),
+                (f"var:sol_obs_x_{good}", ">=", "20"),
+            )),
+        )
+        service = effects[f"sol_obs_service_node_{good}"][0][2]
+        limits = [body[0][2] for key, _, body in service if key == "if"]
+        assert adjacency_limit in limits
+
+
+def test_drink_barriers_use_guarded_owner_script_values():
+    source = (trial.TRIAL / f"{COMMON}/script_values/SOL_obs_values.txt").read_text(encoding="utf-8-sig")
+    assert not re.search(r"\bowner\s*=\s*\{\s*add\s*=", source)
+    mirror = Mirror()
+    owner = Scope()
+    node = Scope(owner=owner)
+    for good in trial.DRINKS:
+        barrier = f"sol_obs_barrier_{good}"
+        owner.variables[f"sol_obs_sub_{good}"] = 0.25
+        assert mirror.resolve(barrier, Scope(), None) == 0
+        assert mirror.resolve(barrier, node, None) == 0.25
+
+
+def test_p2_identity_logs_use_current_scope():
+    effects = Mirror().effects
+    coffee_start = effects["sol_obs_coffee_origin"][0][2]
+    candidate_selection = coffee_start[-1][2][1][2]
+    assert candidate_selection[-2:] == (
+        ("debug_log", "=", '"SOL_OBS_COFFEE_ORIGIN;[GetDateString]"'),
+        ("debug_log_scopes", "=", "no"),
+    )
+    assert effects["sol_obs_tea_trade_pivot"][-2:] == (
+        ("debug_log", "=", '"SOL_OBS_TEA_PIVOT;[GetDateString]"'),
+        ("debug_log_scopes", "=", "no"),
+    )
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_pulse_only_activates_new_heat_at_epsilon(good):
+    mirror = Mirror()
+    node = Scope(owner=Scope())
+    heat, active = f"sol_obs_x_{good}", f"sol_obs_active_{good}"
+    _, compute_heat, activate, *_ = mirror.effects[f"sol_obs_pulse_{good}"][0][2]
+    assert compute_heat[:2] == ("set_local_variable", "=")
+    assert ("name", "=", "sol_obs_new_x") in compute_heat[2]
+    assert activate == ("if", "=", (
+        ("limit", "=", (
+            ("NOT", "=", (("has_variable", "=", heat),)),
+            ("local_var:sol_obs_new_x", ">=", trial.EPS),
+        )),
+        ("add_to_global_variable_list", "=", (("name", "=", active), ("target", "=", "this"))),
+    ))
+
+    epsilon = float(trial.EPS)
+    mirror.local["sol_obs_dose"] = epsilon / 2
+    mirror.effect(f"sol_obs_pulse_{good}", node)
+    assert heat not in node.variables
+    assert not mirror.lists.get(active)
+
+    mirror.local["sol_obs_dose"] = epsilon
+    mirror.effect(f"sol_obs_pulse_{good}", node)
+    assert node.variables[heat] == epsilon
+    assert mirror.lists[active] == [node]
+
+
+@pytest.mark.parametrize("z,f,capacity,barrier,gain,scale", [
+    (0.000001, .01, 1, 0, 2, 1),
+    (.03, .005, 1, .55054, .8 / 1.55054, .4),
+    (.06, .01, .3, .2, 1.5 / 1.2, .06),
+    (.20, .15, 1, 0, .8, .28),
+    (.30, .05, .3, .56, 2 / 1.56, .06),
+    (.45, .10, .3, .56, .8 / 1.56, .0168),
+    (.78, 1., 1, 0, 1.3, 1),
+    (1., 0., .3, 0, 1, 1),
+])
+def test_emitted_two_substeps(z, f, capacity, barrier, gain, scale):
+    mirror = Mirror()
+    node = Scope()
+    mirror.local.update(sol_obs_x=z * 100, sol_obs_f=f * 100, sol_obs_capacity=capacity,
+                        sol_obs_barrier=barrier, sol_obs_gain=gain, sol_obs_fatigue_scale=scale)
+    fixed = trial.baseline()["fixed"]
+    dt = fixed["local_excitable_h"] * fixed["endogenous_time_scale"]
+    reference_z, reference_f = np.array([z]), np.array([f])
+    for _ in range(2):
+        mirror.effect("sol_obs_node_substep", node)
+        reference_z, reference_f, _ = excitable_substep(
+            reference_z, reference_f, h=dt, heps=dt * fixed["local_excitable_eps"],
+            T=fixed["local_excitable_T"], A=gain, barrier=barrier, capacity=capacity,
+            subthreshold_only_barrier=True, fatigue_scale=scale,
+        )
+        assert mirror.local["sol_obs_x"] == pytest.approx(reference_z[0] * 100, abs=1e-12, rel=0)
+        assert mirror.local["sol_obs_f"] == pytest.approx(reference_f[0] * 100, abs=1e-12, rel=0)
+    assert set(mirror.local) == {trial.obs(key) for key in ("x", "f", "capacity", "barrier", "gain", "fatigue_scale")}
+
+
+def test_fixed_point_capped_christian_coffee_gains_fatigue_and_retires():
+    mirror = Mirror(fixed_point=True)
+    float_mirror = Mirror()
+    heat, fatigue, active = "sol_obs_x_coffee", "sol_obs_f_coffee", "sol_obs_active_coffee"
+    religion = Scope(group="religion_group:christian")
+    world = Scope()
+    nodes = []
+    for runner in (mirror, float_mirror):
+        owner = Scope()
+        owner.variables.update(sol_obs_cap_coffee=.30, sol_obs_fscale_coffee=.06)
+        node = Scope(owner=owner, dominant_religion=religion)
+        node.variables[heat] = 30
+        runner.lists[active] = [node]
+        nodes.append(node)
+    fixed_node, float_node = nodes
+    reference_z, reference_f = np.array([.30]), np.array([0.])
+    for _ in range(1200):
+        previous_fatigue = fixed_node.variables.get(fatigue, 0)
+        scale = .06 * .4 * (.7 if reference_z[0] >= .20 else 1.)
+        for _ in range(2):
+            reference_z, reference_f, _ = excitable_substep(
+                reference_z, reference_f, h=.4, heps=.0007, T=.06, A=.8,
+                capacity=.30, fatigue_scale=scale, subthreshold_only_barrier=True,
+            )
+        mirror.effect("sol_obs_service_coffee", world)
+        float_mirror.effect("sol_obs_service_coffee", world)
+        assert float_node.variables[fatigue] == pytest.approx(reference_f[0] * 100, abs=1e-12, rel=0)
+        assert float_node.variables[heat] == pytest.approx(reference_z[0] * 100, abs=1e-12, rel=0)
+        assert fixed_node.variables[fatigue] > previous_fatigue
+        assert fixed_node.variables[fatigue] == pytest.approx(float_node.variables[fatigue], abs=.025)
+        assert fixed_node.variables[heat] == pytest.approx(float_node.variables[heat], abs=.025)
+        assert not mirror.local and not float_mirror.local
+    assert fixed_node.variables[fatigue] > .5
+
+    for _ in range(10_000):
+        mirror.effect("sol_obs_service_coffee", world)
+        assert not mirror.local
+        if heat not in fixed_node.variables:
+            break
+    assert fixed_node.variables.get(heat, 0) == 0
+    assert not mirror.lists[active]
+
+
+@pytest.mark.parametrize("good", ["tea", "tobacco"])
+def test_fixed_point_cooling_nodes_and_markets_pass_epsilon_and_retire(good):
+    mirror = Mirror(fixed_point=True)
+    node = Scope(owner=Scope())
+    center = Scope()
+    market = Scope(location=center, market_location_count=1)
+    heat, fatigue, active = (trial.obs(f"{field}_{good}") for field in ("x", "f", "active"))
+    market_heat, market_fatigue = (trial.obs(f"mkt_{field}_{good}") for field in ("x", "f"))
+    node.variables.update({heat: .05, fatigue: 31})
+    center.variables.update({market_heat: .05, market_fatigue: 31})
+    mirror.lists[active] = [node]
+
+    for scope, key, service in (
+        (node, heat, lambda: mirror.effect(f"sol_obs_service_{good}", Scope())),
+        (center, market_heat, lambda: mirror.effect(f"sol_obs_update_market_{good}", center, market)),
+    ):
+        while scope.variables.get(key, 0):
+            previous = scope.variables[key]
+            service()
+            current = scope.variables.get(key, 0)
+            assert current < previous
+            assert current == 0 or current >= float(trial.EPS)
+            assert not mirror.local
+    assert heat not in node.variables and not mirror.lists[active]
+    assert center.variables[market_heat] == 0
+    assert node.variables[fatigue] == center.variables[market_fatigue] == 31
+    mirror.effect(f"sol_obs_update_market_{good}", center, market)
+    assert trial.obs(f"mkt_native_{good}") not in center.variables
+    assert not mirror.local
+
+
+def test_fixed_point_suppressed_market_accumulates_small_fatigue():
+    mirror = Mirror(fixed_point=True)
+    mirror.local.update(sol_obs_x=20, sol_obs_f=0, sol_obs_fatigue_scale=.05)
+    market = Scope()
+    for _ in range(24):
+        old = mirror.local["sol_obs_f"]
+        mirror.effect("sol_obs_market_substep", market)
+        assert mirror.local["sol_obs_f"] > old
+        assert set(mirror.local) == {"sol_obs_x", "sol_obs_f", "sol_obs_fatigue_scale"}
+    assert mirror.local["sol_obs_f"] > .008
+
+
+def test_fixed_point_late_market_envelope_survives_small_stage():
+    mirror = Mirror(fixed_point=True)
+    center = Scope()
+    center.variables.update(sol_obs_mkt_x_tobacco=4, sol_obs_mkt_f_tobacco=31)
+    mirror.effect("sol_obs_update_market_tobacco", center, Scope(location=center))
+    assert center.variables["sol_obs_mkt_neg_tobacco"] < 0
+    assert not mirror.local
+
+
+def reference_run(count, asian=0):
+    graph, snapshot = chain_world(count + asian)
+    graph.attrs["continent"][:] = ["europe"] * count + ["asia"] * asian
+    graph.attrs["region"][:] = ["great_britain_region"] * (count + asian)
+    snapshot["countries"]["A"]["religion"] = "catholic"
+    if asian:
+        snapshot["countries"]["B"] = {"capital": f"n{count}", "tag": "B"}
+        snapshot["markets"]["asian"] = {"center": f"n{count}", "merchants": {"A": .2, "B": .8}}
+        for i in range(count, count + asian):
+            snapshot["locations"][f"n{i}"].update(owner="B", market="asian")
+    for row in snapshot["locations"].values():
+        row["religion"] = "catholic"
+    config = trial.baseline()
+    # Synthetic fixtures use their own market participants.
+    config["fixed"].pop("regional_merchant_archive")
+    config["fixed"].pop("regional_merchant_archive_sha256")
+    config["origin_markets"] = {"tea": [], "tobacco": []}
+    return StructuralRun(graph, Timeline(graph, [snapshot], kind="R", faith_groups={"catholic": "christian"}),
+                         config, SPEC, mechanics_only=True)
+
+
+@pytest.mark.parametrize("old_x,fatigue,stages,capacity,pending,origin", [
+    (7., .14, [0] * 12, 1., 0., False),
+    (18., .22, [0] * 12, 1., .25, False),
+    (25., .31, [21] * 6 + [45] * 2 + [0] * 4, .3, 0., False),
+    (32., .61, [21] * 6 + [45] * 3 + [0] * 3, .3, 0., False),
+    (70., .005, [21] * 12, 1., 0., False),
+    (90., 1., [45] * 12, .3, .25, False),
+    (99., .005, [45] * 12, 1., 3., False),
+    (0., 1., [0] * 12, 1., .25, True),
+])
+def test_emitted_phase_late_blend(old_x, fatigue, stages, capacity, pending, origin):
+    run = reference_run(len(stages))
+    sim = run.sims["tea"]
+    sim.x[:] = stages
+    sim.market_x[0], sim.market_fatigue[0] = old_x, fatigue
+    sim.origin_market_mask[0] = origin
+    run.country_cap["tea"][0] = capacity
+    sim.snapshot_market_strength()
+    mirror = Mirror()
+    owner = Scope()
+    owner.variables["sol_obs_cap_tea"] = capacity
+    center = Scope(owner=owner)
+    market = Scope(location=center, market_location_count=len(stages))
+    center.variables.update(sol_obs_mkt_x_tea=old_x, sol_obs_mkt_f_tea=fatigue * 100,
+                            sol_obs_mkt_hot_tea=sum(x >= 20 for x in stages),
+                            sol_obs_mkt_hot45_tea=sum(x >= 45 for x in stages),
+                            sol_obs_mkt_pending_tea=pending, sol_obs_mkt_origin_tea=int(origin))
+    mirror.effect("sol_obs_update_market_tea", center, market)
+    native = sim.market_x[0]
+    accepted = min(pending, 100 - native) if sim.market_fatigue[0] < 1 else 0
+    for field, expected in (("native", native), ("x", native + accepted),
+                            ("f", sim.market_fatigue[0] * 100), ("neg", sim.market_native_cooling[0]),
+                            ("net", sim.market_strength[0] + sim.merchant_market_receipt_gain * accepted),
+                            ("contact", 20 if origin else native), ("pending", 0)):
+        assert center.variables[f"sol_obs_mkt_{field}_tea"] == pytest.approx(expected, abs=1e-12, rel=0), field
+    assert not mirror.local
+
+
+def mirror_country(coffee_heat, tea_heat, incumbent=None, since=0):
+    religion = Scope(group="religion_group:christian")
+    country = Scope(num_locations=len(coffee_heat), religion=religion)
+    nodes = [Scope(owner=country, continent="continent:europe", region="region:great_britain_region",
+                   dominant_religion=religion) for _ in coffee_heat]
+    country.links.update(capital=nodes[0], every_owned_location=nodes)
+    for good, heat in zip(trial.DRINKS, (coffee_heat, tea_heat)):
+        for node, x in zip(nodes, heat):
+            if x:
+                node.variables[f"sol_obs_x_{good}"] = x
+        for threshold in (20, 45):
+            country.variables[f"sol_obs_hot{threshold}_{good}"] = sum(x >= threshold for x in heat)
+    if incumbent:
+        country.variables.update(sol_obs_incumbent=trial.DRINKS.index(incumbent) + 1, sol_obs_incumbent_since=since)
+    return country, nodes
+
+
+def compare_country(run, country, *, capped_incumbent=None):
+    expected = run.incumbent_good[0]
+    assert country.variables.get("sol_obs_incumbent", 0) == (trial.DRINKS.index(expected) + 1 if expected else 0)
+    for good in trial.DRINKS:
+        cap = .3 if capped_incumbent == good else run.country_cap[good][0]
+        assert country.variables[f"sol_obs_cap_{good}"] == cap
+        assert country.variables[f"sol_obs_sub_{good}"] == run.country_active_sub[good][0]
+        assert country.variables[f"sol_obs_fscale_{good}"] == run.country_f_scale[good][0]
+
+
+@pytest.mark.parametrize("coffee,tea,incumbent,capped", [
+    ([19] * 20, [19] * 20, None, None),
+    ([20] * 4 + [0] * 16, [20] * 4 + [0] * 16, None, None),
+    ([20] * 4 + [0] * 16, [45] * 2 + [20] * 2 + [0] * 16, None, None),
+    ([45] * 2 + [0] * 18, [20] * 1 + [0] * 19, None, None),
+    ([60] + [0] * 19, [0] * 20, None, None),
+    ([20] * 3 + [0] * 17, [20] * 4 + [0] * 16, "coffee", "coffee"),
+    ([20] * 4 + [0] * 16, [20] * 3 + [0] * 17, "tea", "tea"),
+    ([20] * 4 + [0] * 16, [20] * 4 + [0] * 16, "coffee", None),
+])
+def test_emitted_country_acquisition_and_guard(coffee, tea, incumbent, capped):
+    run = reference_run(20)
+    run.sims["coffee"].x[:], run.sims["tea"].x[:] = coffee, tea
+    run.incumbent_good[0], run.incumbent_since[0] = incumbent, 0
+    run.update_incumbency_latches(100)
+    mirror = Mirror()
+    mirror.globals["sol_obs_month"] = 100
+    country, _ = mirror_country(coffee, tea, incumbent)
+    mirror.effect("sol_obs_update_country", country)
+    compare_country(run, country, capped_incumbent=capped)
+    assert not mirror.local
+
+
+@pytest.mark.parametrize("month,capital_region,capital_continent,contact,pivots", [
+    (610, "great_britain_region", "europe", 30, True),
+    (609, "great_britain_region", "europe", 30, False),
+    (610, "great_britain_region", "asia", 30, False),
+    (610, "italy_region", "europe", 30, False),
+    (610, "great_britain_region", "europe", 19.99999, False),
+])
+def test_emitted_tea_pivot_and_asian_capital_guard(month, capital_region, capital_continent, contact, pivots):
+    coffee = [25.] * 7 + [float(trial.EPS), 1.] + [0.] * 11
+    tea = [96., 23., 20., 20., 20., 20., 20., 0., 0., 12.] + [0.] * 10
+    run = reference_run(20, asian=4)
+    run.timeline.graph.attrs["region"][0] = capital_region
+    run.sims["coffee"].x[:20], run.sims["tea"].x[:20] = coffee, tea
+    run.sims["tea"].fatigue[1] = 1.
+    asian_market = run.state.market[20]
+    run.state.markets[asian_market]["merchants"] = {0: .2, 1: .8}
+    run.sims["tea"].market_x[asian_market] = contact
+    run.incumbent_good[0], run.incumbent_since[0] = "coffee", 10
+    if capital_continent == "asia":
+        # The frozen Plan C code predates C.1. Suppress its pivot for this guard case.
+        run.tea_pivot_done.add(0)
+    run.update_incumbency_latches(month)
+    mirror = Mirror()
+    mirror.globals["sol_obs_month"] = month
+    country, nodes = mirror_country(coffee, tea, "coffee", 10)
+    nodes[0].links.update(region="region:" + capital_region, continent="continent:" + capital_continent)
+    nodes[1].variables["sol_obs_f_tea"] = 100.
+    asian = Scope(continent="continent:asia")
+    asian.variables["sol_obs_mkt_contact_tea"] = contact
+    country.links["any_market_with_merchants"] = [Scope(location=asian)]
+    mirror.effect("sol_obs_update_country", country)
+    compare_country(run, country)
+    assert mirror.globals["sol_obs_tea_pivot_total"] == int(pivots)
+    assert bool(country.variables.get("sol_obs_tea_pivot_done")) == pivots
+    assert country.variables.get("sol_obs_tea_mult_until") == (month + 60 if pivots else None)
+    for good in trial.DRINKS:
+        got = [node.variables.get(f"sol_obs_x_{good}", 0) for node in nodes]
+        expected = run.sims[good].x[:20]
+        # The engine trial retires heat at a higher cutoff than the reference.
+        assert got == pytest.approx(np.where(expected < float(trial.EPS), 0, expected), abs=TOLERANCE)
+    assert not mirror.local

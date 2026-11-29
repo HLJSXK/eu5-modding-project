@@ -222,6 +222,28 @@ def test_r_residency_uses_only_facts_at_the_measured_share_without_renormalizing
     assert foreign_merchants(observer, 0) == {1:.1}
 
 
+def test_r_residency_actor_location_after_ownership_and_no_distant_shadowing():
+    g, s = tiny_world()
+    # Put node c (owned by C) in market 0 as well, while a is market 0's center (owned by A).
+    s["locations"]["c"]["market"] = "0"
+    facts = [
+        dict(id="res_from_b", kind="residency", actor_location="b", location="a",
+             start=1340, end=1400, grade="W-A", source="synthetic", goods="all", fact="Synthetic"),
+        dict(id="c_takes_b", kind="ownership", actor_tag="C", location="b",
+             start=1350, end=1400, grade="W-A", source="synthetic", goods="all", fact="Synthetic"),
+        dict(id="c_takes_a", kind="ownership", actor_tag="C", location="a",
+             start=1360, end=1400, grade="W-A", source="synthetic", goods="all", fact="Synthetic"),
+    ]
+    timeline = Timeline(g, [s], kind="R", facts=facts, residency_power=.01)
+    # In 1350, b is owned by C (via c_takes_b which started after res_from_b), so res_from_b resolves to C;
+    # C owning distant node c in market 0 does not shadow C's residency at host city a (owned by A).
+    state_1350, _ = timeline.at((1350 - 1337) * 12)
+    assert foreign_merchants(state_1350, 0) == {timeline.country_index["C"]: .01}
+    # In 1360, C annexes host city a itself, so C is no longer a foreign merchant at a.
+    state_1360, _ = timeline.at((1360 - 1337) * 12)
+    assert foreign_merchants(state_1360, 0) == {}
+
+
 def test_j8_burst_is_counted_before_the_runtime_cap():
     g, s = tiny_world()
     cfg = deepcopy(CONFIG)

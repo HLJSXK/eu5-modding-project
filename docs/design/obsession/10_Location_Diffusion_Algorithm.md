@@ -1,5 +1,10 @@
 # 10 单变量地点算法：侵入式队列与有界服务
 
+> [!IMPORTANT]
+> **2026-11-24 容器与节点算法更新**。本文主体记录 `2026-10-19` 方案 A 的手写地点引用链表 `q` 与国家时钟离线规格，供 `test_core.py` 等基础回归锚点对照。
+>
+> 现行实装采用**原生 `global_variable_list` 四桶常驻活跃集 + 地点自身 `has_variable = sol_obs_x_<good>` 的 $O(1)$ 去重门卫**，取消 `q` 和每轮 `pop/push`。节点更新统一为单遍、分段线性化计算，只有 `x >= 20` 的热点向冷邻居外推。完整伪代码、原版语法依据与 `1740-01` 峰值操作量账本见 **[103](103_EU5_InGame_Implementation_and_Maintenance_20261124.md)**。
+
 > 原始数据保留状态：本页旧run/回放/raw结果已清理，结论与关键数值保留；旧数据链接仅作历史记录（小协议/测试fixture例外）。当前结果与复现入口见[47](47_Current_State_and_Experiment_History.md)。
 
 
