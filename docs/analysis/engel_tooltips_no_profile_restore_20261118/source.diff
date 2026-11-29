@@ -1,0 +1,448 @@
+--- before/ai_gui_assessment/prototypes/living_standard_4sections/build.py
++++ ai_gui_assessment/prototypes/living_standard_4sections/build.py
+@@ -268,7 +268,11 @@
+ 				vbox = {{ visible = "[Not({READY})]"
+ 					{text('SOL_LSHUD_PENDING_SHORT', 120, 18, fs=13, fmt='#weak')}
+ 				}}"""
+-    # TEMPORARY R10: no purchasing-power HUD section or dynamic reads.
++    s2 = f"""icon = {{ size = {{ 24 24 }} texture = "gfx/interface/sol_proto/icon_funds.dds" texture_density = 2 }}
++				vbox = {{
++					{text(f"[{POWER_VALUE}|+=1%]", 72, 19, fs=16, font='Font_Type_Headers', raw=True, visible=f"[{POWER_CONSUMED}]")}
++					{text('SOL_F_DASHBOARD_NO_CONSUMPTION', 72, 19, fs=13, fmt='#weak', visible=f"[Not({POWER_CONSUMED})]")}
++				}}"""
+     s3 = discounted_goods_row()
+     s4 = f"""icon = {{ size = {{ 18 26 }} texture = "gfx/interface/great_powers/banner_rank.dds" texture_density = 2 }}
+ 				vbox = {{
+@@ -299,6 +303,8 @@
+ 
+ 		hbox = {{ size = {{ {PANEL_W} {ROW_H} }} margin = {{ 4 0 }} spacing = 0
+ {section(1, s1)}
++			{divider()}
++{section(2, s2)}
+ 			{divider()}
+ {section(3, s3)}
+ 			{divider()}
+@@ -384,8 +390,6 @@
+ 
+ # ------------------------------------------------------------------ tooltip 2: purchasing power (migrated)
+ def tooltip_power():
+-    # TEMPORARY R10: section 2 has no caller; omit its PP tooltip definition.
+-    return ""
+     lines = panel.balance_sections(3, POWER, "gls_sol", W_GOODS)
+     body = "\n".join(lines)
+     return tooltip("SOL_LSHUD4_tooltip_2", title_icon("gfx/interface/sol_proto/icon_funds.dds"),
+--- before/scripts/gen_sol_ls_gui.py
++++ scripts/gen_sol_ls_gui.py
+@@ -172,8 +172,7 @@
+                      'tooltip = "SOL_C_BALANCE_TOOLTIP" alwaystransparent = no')
+     out = [
+         f'{i}widget = {{ name = "{row_name}" size = {{ {width} {row_h} }}{visibility}',
+-        # TEMPORARY DIAGNOSTIC ROUND 4: no Engel attachments; preserve outer PP behavior.
+-        f'{i}\talwaystransparent = no',
++        f'{i}\talwaystransparent = no tooltipwidget = {{ sol_engel_{"local" if scope == LOC else "country"}_{estate or "total"}_tooltip = {{ blockoverride "title_icon" {{}} blockoverride "title_text" {{ text = "SOL_ENGEL_TITLE_{(estate or "total").upper()}" }} blockoverride "concept_link_obj" {{}} }} }}',
+         f'{i}\tbackground = {{ using = tooltip_table_field_texture alpha = {0.3 if hero else 0.12} }}',
+     ]
+     if hero:
+@@ -197,8 +196,6 @@
+ 
+ 
+ def balance_sections(base: int, scope: str, prefix: str, width: int) -> list[str]:
+-    # TEMPORARY R10: remove only PP display consumers; keep all PP/economic production.
+-    return []
+     i = T(base)
+     out = [f'{i}# SOL_UI_SECTION overall_balance', f'{i}vbox = {{ layoutpolicy_horizontal = expanding spacing = 3']
+     out.extend(balance_row(base + 1, scope, "sol_pp_total_funds_display",
+--- before/scripts/sol_engel_runtime.py
++++ scripts/sol_engel_runtime.py
+@@ -16,8 +16,8 @@
+ POPS = ('nobles','clergy','burghers','laborers','peasants','soldiers','tribesmen')
+ POOLS = ('nobles','clergy','burghers','commoners','tribesmen')
+ CLASSES = ('need','daily','luxury')
+-# TEMPORARY DIAGNOSTIC R9: disable only unconsumed Engel display statistics.
+-ENGEL_DISPLAY_STATS = False
++# User restored full cached Engel/PP tooltips; identity-profile system remains off.
++ENGEL_DISPLAY_STATS = True
+ CONFIG = json.loads((Path(__file__).resolve().parent.parent/'data/engel_curves.json').read_text(encoding='utf-8'))
+ GROUP_CLASS = {g: {'necessity':'need','daily':'daily','luxury':'luxury'}[c] for g,c in CONFIG['group_classes'].items()}
+ _powers=CONFIG['powers']
+@@ -83,12 +83,18 @@
+     return goods_order_schema(goods, profile=profile, target=target) + 300000000
+ 
+ 
++def engel_display_schema(goods, *, profile=None, target='stable'):
++    """Beta target amounts use fixed reference prices; reject old R6/profile values."""
++    return display_schema(goods, profile=profile, target=target) + 100000000
++
++
+ def render_ui_ready(goods, *, profile=None, target='stable'):
+     schema = display_schema(goods, profile=profile, target=target)
+     out = []
+     for family in ('pp', 'engel'):
++        family_schema = schema if family == 'pp' else engel_display_schema(goods, profile=profile, target=target)
+         extra = 'sol_substitution_is_on = yes' if family == 'engel' else 'has_variable = sol_pp_ready'
+-        out += [f'sol_{family}_ui_ready_display = {{ value = 0 if = {{ limit = {{ {extra} has_variable = sol_{family}_ui_schema }} if = {{ limit = {{ var:sol_{family}_ui_schema = {schema} }} value = 1 }} }} }}']
++        out += [f'sol_{family}_ui_ready_display = {{ value = 0 if = {{ limit = {{ {extra} has_variable = sol_{family}_ui_schema }} if = {{ limit = {{ var:sol_{family}_ui_schema = {family_schema} }} value = 1 }} }} }}']
+     return '\n'.join(out) + '\n'
+ 
+ 
+@@ -143,7 +149,7 @@
+     schema=goods_order_schema(goods,profile=profile,target=target)
+     return ('sol_engel_target_goods_ready_display = { value = 0 '
+             'if = { limit = { sol_substitution_is_on = yes has_variable = sol_engel_target_goods_v2_ready has_variable = sol_engel_goods_order_v3_ready has_variable = sol_engel_goods_ui_schema } '
+-            f'if = {{ limit = {{ var:sol_engel_goods_order_v3_ready = {schema} var:sol_engel_goods_ui_schema = {display_schema(goods, profile=profile, target=target)} }} value = 1 }}'
++            f'if = {{ limit = {{ var:sol_engel_goods_order_v3_ready = {schema} var:sol_engel_goods_ui_schema = {engel_display_schema(goods, profile=profile, target=target)} }} value = 1 }}'
+             ' } }\n')
+ 
+ 
+@@ -151,7 +157,7 @@
+     """Read existing curves/funds and retain allocation targets; never recompute goods at locations."""
+     goods=[g for g,_,_ in rows]
+     schema=goods_order_schema(goods,profile=profile,target=target)
+-    ui_schema=display_schema(goods,profile=profile,target=target)
++    ui_schema=engel_display_schema(goods,profile=profile,target=target)
+     from sol_engel_ui import good_tier_ids
+     tiers=good_tier_ids(goods,profile=profile)
+     fields=('basket','y','segment','fraction','funds','sum',*CLASSES)
+@@ -355,12 +361,12 @@
+     return '\n'.join(out)+'\n'
+ 
+ 
+-def render_display_values(extra_goods=(), *, profile=None):
++def render_display_values(extra_goods=(), *, profile=None, target="stable"):
+     from sol_goods_order import PRIMARY_GROUP
+     base_goods = tuple(PRIMARY_GROUP) if profile is None else tuple(profile.goods)
+     goods = tuple(dict.fromkeys((*base_goods, *extra_goods)))
+     out=['# Precomputed presentation values; guarded variable reads only, no GUI ratios.']
+-    out += [render_ui_ready(goods,profile=profile)]
++    out += [render_ui_ready(goods,profile=profile,target=target)]
+     out += ['sol_pp_ready_display = { value = sol_pp_ui_ready_display }']
+     for estate in (*POOLS,'total'):
+         for field in ('funds','basket',*PP_UI_FIELDS):
+@@ -376,7 +382,7 @@
+         out += [f'sol_engel_{estate}_y_display = {{ value = 0 if = {{ limit = {{ sol_engel_ready_display > 0 }} value = sol_pp_{estate}_y_display }} }}']
+     for good in goods:
+         out.append(render_good_display_values(good).rstrip('\n'))
+-    out += [render_target_goods_ready(goods,profile=profile)]
++    out += [render_target_goods_ready(goods,profile=profile,target=target)]
+     for estate in (*POOLS,'total'):
+         out += [f'sol_engel_{estate}_goods_order_value = {{ scope:sol_engel_sort_owner = {{ value = "variable_map(sol_engel_{estate}_goods_amounts|prev)" }} }}']
+     out += ['sol_engel_ready_display = { value = 0 if = { limit = { sol_engel_ui_ready_display > 0 has_variable = sol_engel_budget_v2_ready } value = 1 } }']
+--- before/scripts/sol_engel_ui.py
++++ scripts/sol_engel_ui.py
+@@ -113,12 +113,12 @@
+         "SOL_ENGEL_FINAL": "Final demand expenditure · not actual purchases",
+         "SOL_ENGEL_PENDING": "Awaiting calculation / substitution disabled",
+         "SOL_ENGEL_LOCAL": "Location · monthly demand expenditure",
+-        "SOL_ENGEL_COUNTRY": "Country · monthly demand expenditure",
++        "SOL_ENGEL_COUNTRY": "Country · reference-price demand targets",
+         "SOL_ENGEL_Y": "Purchasing power y",
+         "SOL_ENGEL_SEGMENT": "Curve segment",
+         "SOL_ENGEL_BASKET": "Reference basket",
+         "SOL_ENGEL_SUM": "Disposable funds budget",
+-        "SOL_ENGEL_GOODS_HEADER": "Allocated goods budget",
++        "SOL_ENGEL_GOODS_HEADER": "Goods targets · reference prices",
+         "SOL_ENGEL_ALLOCATED_NOTE": "Only allocated goods budgets are shown. Unallocated budgets are excluded; these are not actual purchases.",
+         "SOL_ENGEL_BUDGET_HEADER": "Disposable funds · Engel budget allocation",
+         "SOL_ENGEL_GOODS_EMPTY": "No allocated goods budget",
+@@ -132,12 +132,12 @@
+         "SOL_ENGEL_FINAL": "最终需求支出 · 不代表实际成交",
+         "SOL_ENGEL_PENDING": "等待计算 / 商品替代已关闭",
+         "SOL_ENGEL_LOCAL": "地点 · 月度需求支出",
+-        "SOL_ENGEL_COUNTRY": "国家 · 月度需求支出",
++        "SOL_ENGEL_COUNTRY": "国家 · 参考价需求目标",
+         "SOL_ENGEL_Y": "购买力 y",
+         "SOL_ENGEL_SEGMENT": "曲线段号",
+         "SOL_ENGEL_BASKET": "参考篮子",
+         "SOL_ENGEL_SUM": "可支配资金预算",
+-        "SOL_ENGEL_GOODS_HEADER": "已分配商品预算",
++        "SOL_ENGEL_GOODS_HEADER": "商品目标 · 参考价金额",
+         "SOL_ENGEL_ALLOCATED_NOTE": "仅显示已分配的商品预算；未分配预算不计入明细，不代表实际成交。",
+         "SOL_ENGEL_BUDGET_HEADER": "可支配资金 · 恩格尔预算分配",
+         "SOL_ENGEL_GOODS_EMPTY": "无已分配商品预算",
+@@ -158,9 +158,6 @@
+ 
+ def render_tooltips(goods=None, *, profile=None):
+     """Render budget tiers and read country goods in the cached economic-refresh order."""
+-    # TEMPORARY DIAGNOSTIC ROUND 4: write all four files to overwrite old type definitions.
+-    return ("# Generated by scripts/gen_sol_ls_gui.py via sol_engel_ui.py.\n"
+-            "# Temporary diagnostic round 4: all Engel tooltip types omitted.\n")
+     if goods is not None:
+         goods_list = list(dict.fromkeys(goods))
+     elif profile is not None:
+@@ -269,7 +266,7 @@
+                     'expand = {}',
+                     'hbox = { name = "sol_engel_goods_values" size = { 198 24 } layoutpolicy_horizontal = fixed spacing = 4',
+                     f'text_single = {{ name = "sol_engel_goods_share" size = {{ 66 24 }} autoresize = no fontsize = 13 align = right|nobaseline raw_text = "[{share}|1%]" }}',
+-                    f'text_single = {{ name = "sol_engel_goods_amount" size = {{ 128 24 }} autoresize = no fontsize = 13 align = right|nobaseline raw_text = "[{amount}|2] @gold!" }}',
++                    f'text_single = {{ name = "sol_engel_goods_amount" size = {{ 128 24 }} autoresize = no fontsize = 13 align = right|nobaseline tooltip = "SOL_ENGEL_GOODS_HEADER" alwaystransparent = no raw_text = "[{amount}|2] @gold!" }}',
+                     '}',
+                     '}',
+                     '}',
+--- before/scripts/sol_map_modes_source.py
++++ scripts/sol_map_modes_source.py
+@@ -104,9 +104,19 @@
+     living_standard = _mode(MAP_MODES[0], sol_color, "\n".join(sol_tooltip), legends=(
+         ("GLS_MAP_LEGEND_HIGH", HIGH), ("GLS_MAP_LEGEND_MID", MID), ("GLS_MAP_LEGEND_LOW", LOW)), enabled=not standalone)
+ 
+-    # TEMPORARY R10: retain the mode entry with explicit diagnostic wording only.
+-    power = _mode(MAP_MODES[1], "\t\tvalue = define:NMapColors|DEFAULT_COLOR",
+-                  "\t\tvalue = SOL_MAP_POWER_DIAGNOSTIC_DISABLED", enabled=not standalone)
++    power_ready = f"{owned} sol_pp_ui_ready_display > 0 has_variable = sol_pp_total_basket"
++    power_color = f"""\t\t# Alpha - 1, with the same -100% / 0% / +200% anchors as the HUD.
++\t\tif = {{ limit = {{ {power_ready} var:sol_pp_total_basket > 0 }}
++\t\t\tif = {{ limit = {{ sol_map_purchasing_power_value < 0 }}
++\t\t\t\t{_lerp(LOW, MID, 'value = sol_map_purchasing_power_value add = 1 min = 0 max = 1')}
++\t\t\t}}
++\t\t\telse = {{ {_lerp(MID, HIGH, 'value = sol_map_purchasing_power_value divide = 2 min = 0 max = 1')} }}
++\t\t}}
++\t\telse = {{ value = define:NMapColors|DEFAULT_COLOR }}"""
++    power = _mode(MAP_MODES[1], power_color, f"""\t\tif = {{ limit = {{ {power_ready} var:sol_pp_total_basket > 0 }} value = SOL_MAP_POWER_TT }}
++\t\telse_if = {{ limit = {{ {power_ready} }} value = SOL_MAP_POWER_NO_CONSUMPTION }}
++\t\telse = {{ value = SOL_MAP_PENDING }}""", legends=(
++        ("SOL_MAP_POWER_HIGH", HIGH), ("SOL_MAP_POWER_MID", MID), ("SOL_MAP_POWER_LOW", LOW)), enabled=not standalone)
+ 
+     substitution = _mode(MAP_MODES[2], f"""\t\tif = {{ limit = {{ {owned} }} value = owner.country_color }}
+ \t\telse = {{ value = define:NMapColors|DEFAULT_COLOR }}""",
+@@ -197,14 +207,22 @@
+ \t}}
+ }}
+ """
+-    # TEMPORARY R10: purchasing-power location tooltip disconnected.
++    text += """
++container = {
++\tname = "LocationMapTooltip_sol_purchasing_power"
++\talwaystransparent = no
++\tcontainer = {
++\t\tvisible = "[Location.HasOwner]"
++\t\tusing = StandardofLiving_tooltip
++\t}
++}
++"""
+     return text
+ 
+ 
+ LOC = {
+     "mapmode_sol_purchasing_power_name": "SOL购买力",
+-    "SOL_MAP_POWER_DIAGNOSTIC_DISABLED": "临时对照：购买力显示停用。",
+-    "MAPMODE_SOL_PURCHASING_POWER": "#T $mapmode_sol_purchasing_power_name$#! 临时对照：购买力显示停用。",
++    "MAPMODE_SOL_PURCHASING_POWER": "#T $mapmode_sol_purchasing_power_name$#! 按恩格尔输入 y−1 着色；y＝当地可支配资金 ÷ 固定参考篮子成本。",
+     "mapmode_sol_substitution_name": "SOL商品替代",
+     "MAPMODE_SOL_SUBSTITUTION": "#T $mapmode_sol_substitution_name$#! 使用国家原色，悬停查看该国的主要支出与商品替代组。",
+     "mapmode_sol_ranking_name": "SOL排行榜",
+@@ -226,8 +244,7 @@
+ }
+ LOC_ENGLISH = {
+     "mapmode_sol_purchasing_power_name": "SOL Purchasing Power",
+-    "SOL_MAP_POWER_DIAGNOSTIC_DISABLED": "Temporary comparison: purchasing-power display disabled.",
+-    "MAPMODE_SOL_PURCHASING_POWER": "#T $mapmode_sol_purchasing_power_name$#! Temporary comparison: purchasing-power display disabled.",
++    "MAPMODE_SOL_PURCHASING_POWER": "#T $mapmode_sol_purchasing_power_name$#! Colors locations by Engel y - 1, where y = local available funds / fixed reference basket cost.",
+     "mapmode_sol_substitution_name": "SOL Goods Substitution",
+     "MAPMODE_SOL_SUBSTITUTION": "#T $mapmode_sol_substitution_name$#! Uses each country's own color. Hover to see its main spending and substitute groups.",
+     "mapmode_sol_ranking_name": "SOL Rankings",
+--- before/scripts/sol_substitution.py
++++ scripts/sol_substitution.py
+@@ -17,7 +17,7 @@
+     CORE, GROUPS, POPS, SUBSCRIBED, groups_for_pop, read_quantities, validate_baskets,
+ )
+ from sol_goods_order import PRIMARY_GROUP  # noqa: E402
+-from sol_engel_runtime import GROUP_CLASS, CLASSES, render_runtime as render_engel_runtime, render_display_values as render_engel_values
++from sol_engel_runtime import ENGEL_DISPLAY_STATS, pool as engel_pool, GROUP_CLASS, CLASSES, render_runtime as render_engel_runtime, render_display_values as render_engel_values
+ 
+ ROOT = Path(__file__).resolve().parent.parent
+ CONFIG = json.loads((ROOT / "data/substitute_groups.json").read_text(encoding="utf-8"))
+@@ -190,7 +190,7 @@
+                   f"\tif = {{ limit = {{ sol_substitution_is_on = yes has_variable = sol_sub_size_{good} }} value = var:sol_sub_size_{good} }}", "}"]
+         lines += [f"sol_substitute_{good}_display = {{", "\tvalue = 1",
+                   f"\tif = {{ limit = {{ has_variable = sol_sub_multiplier_{good} }} value = var:sol_sub_multiplier_{good} }}", "}"]
+-    return "\n".join(lines) + "\n" + render_engel_values(extra_goods, profile=profile)
++    return "\n".join(lines) + "\n" + render_engel_values(extra_goods, profile=profile, target=diet_target)
+ 
+ 
+ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_overrides=None, group_sizes=None, profile=None, diet_target="stable") -> str:
+@@ -218,6 +218,12 @@
+     lines = ["# Generated by gen_sol_substitution.py; algorithm A, V=1.",
+              render_hud_goods_cache(profile=profile),
+              "sol_clear_country_substitution = {",
++             "\tsol_engel_clear_country = yes",
++             "\tif = { limit = { sol_sol_is_on = no }",
++             "\t\tif = { limit = { OR = { has_variable = sol_pp_ready has_variable = sol_pp_ui_schema } }",
++             "\t\t\tevery_owned_location = { sol_pp_clear = yes }",
++             "\t\t\tsol_pp_clear = yes",
++             "\t\t}", "\t}",
+              "\t# Empty/inactive countries without SOL state need no repeated cleanup.",
+              "\tif = { limit = { OR = { has_variable = sol_substitute_initialized has_variable = sol_good_effective_amber has_variable = sol_sub_hud_good_1 } }",
+              "\tsol_clear_substitution_hud_goods = yes"]
+@@ -255,6 +261,7 @@
+                   f"\tset_variable = {{ name = sol_sub_target_{good} value = 0 }}"]
+     lines += ["\tremove_local_variable = sol_sub_external_read",
+               "\tif = { limit = { sol_substitution_is_on = yes num_locations > 0 }",
++              *(["\t\tsol_engel_reset_country_targets = yes"] if ENGEL_DISPLAY_STATS else []),
+               "\t\t# Basket response is identical for all owned locations in one market.",
+               "\t\tevery_market_present_in_country = {",
+               "\t\t\tsave_scope_as = sol_sub_population_market"]
+@@ -324,7 +331,7 @@
+                       f"\t\t\t\t\tset_local_variable = {{ name = sol_sub_response value = {{ value = local_var:sol_sub_current_{good} divide = local_var:sol_sub_neutral_{good} }} }}",
+                       "\t\t\t\t\tsave_scope_value_as = { name = sol_sub_base_amount value = local_var:sol_sub_amount }",
+                       "\t\t\t\t\tsave_scope_value_as = { name = sol_sub_target_amount value = { value = local_var:sol_sub_amount multiply = local_var:sol_sub_response } }",
+-                      f"\t\t\t\t\tscope:sol_sub_country = {{ change_variable = {{ name = sol_sub_base_{good} add = scope:sol_sub_base_amount }} change_variable = {{ name = sol_sub_target_{good} add = scope:sol_sub_target_amount }} }}",
++                      f"\t\t\t\t\tscope:sol_sub_country = {{ change_variable = {{ name = sol_sub_base_{good} add = scope:sol_sub_base_amount }} change_variable = {{ name = sol_sub_target_{good} add = scope:sol_sub_target_amount }} " + (f"change_variable = {{ name = sol_engel_{engel_pool(pop)}_good_{good} add = scope:sol_sub_target_amount }} " if ENGEL_DISPLAY_STATS else "") + "}",
+                       "\t\t\t\t}",
+                       f"\t\t\t\tremove_local_variable = sol_sub_current_{good}",
+                       f"\t\t\t\tremove_local_variable = sol_sub_neutral_{good}"]
+@@ -353,11 +360,13 @@
+                   # Keep zero available until all spending/summary reads above
+                   # finish, then remove it so the auto potential is false.
+                   f"\tif = {{ limit = {{ var:sol_sub_size_{good} = 0 }} remove_variable = sol_sub_size_{good} }}",
++                  *([f"\tset_variable = {{ name = sol_engel_total_good_{good} value = var:sol_sub_target_{good} }}"] if ENGEL_DISPLAY_STATS else []),
+                   f"\tremove_variable = sol_sub_base_{good}", f"\tremove_variable = sol_sub_target_{good}"]
+     lines += ["\tremove_local_variable = sol_sub_abs",
+               "\tset_variable = { name = sol_substitute_year value = current_year }",
+               "\tset_variable = { name = sol_substitute_initialized value = 1 }",
+               "\tsol_refresh_substitution_hud_goods = yes",
++              *(["\tsol_engel_publish_country_targets = yes"] if ENGEL_DISPLAY_STATS else []),
+               "\t# Disabled substitution retains only the solver's external-demand baseline.",
+               "\tif = { limit = { sol_substitution_is_on = no }",
+               "\t\tsol_clear_country_substitution = yes"]
+@@ -371,4 +380,4 @@
+         # An old save may have valid base markers but no target-specific weights.
+         anchor = "\tif = { limit = { NOT = { has_global_variable = sol_market_substitution_initialized } } sol_refresh_market_pop_demand_maps = yes }"
+         lines[lines.index(anchor)] = f"\tif = {{ limit = {{ OR = {{ NOT = {{ has_global_variable = sol_market_substitution_initialized }} NOT = {{ has_global_variable = {profile.cache_schema} }} }} }} sol_refresh_market_pop_demand_maps = yes }}"
+-    return "\n".join(lines) + "\n" + render_engel_runtime(rows, groups, subscriptions, diet={}, profile=profile, target=diet_target)
++    return "\n".join(lines) + "\n" + render_engel_runtime([r for r in rows if r[0] in goods], groups, subscriptions, diet={}, profile=profile, target=diet_target)
+--- before/scripts/test_sol_beta_engel_diagnostic.py
++++ scripts/test_sol_beta_engel_diagnostic.py
+@@ -62,7 +62,7 @@
+             if target=='sol_jtg_compatibility_submod':text+='\n'+(ROOT/'src'/target/'in_game/common/scripted_effects/zz_A_SOL_economy_effects.txt').read_text(encoding='utf-8-sig')
+         rt.effects={n.key.removeprefix('REPLACE:'):n.value for n in parse(text)}
+         rt.prices={g:price for g,price,q in rows};rt.quantities={f'sol_unit_consumption_{p}_{g}':q[p] for g,price,q in rows for p in POPS}
+-        rt.script_values={n.key:n.value for n in parse(BETA['render_values'](extra_goods=spend.get('extra_goods',()),profile=profile))}
++        rt.script_values={n.key:n.value for n in parse(render_values(extra_goods=spend.get('extra_goods',()),profile=profile))}
+         rt.auto_modifiers={n.key:n.value for n in parse(BETA['render_modifiers'](extra_goods=spend.get('extra_goods',()),profile=profile))}
+         return rt
+ 
+@@ -122,6 +122,8 @@
+         for g in CORE:
+             expected=target[g]/base[g] if base[g]>0 else 1.
+             self.assertAlmostEqual(country.variables['sol_sub_multiplier_'+g],expected,msg=g)
++            if 'sol_engel_total_good_'+g in country.variables:
++                self.assertAlmostEqual(country.variables['sol_engel_total_good_'+g],target[g],msg='display must observe same reference T: '+g)
+         self.assertTrue(any(abs(country.variables['sol_sub_multiplier_'+g]-1)>.1 for g in CORE))
+ 
+     def test_shared_market_population_weighted_factors(self):
+--- /dev/null
++++ scripts\test_sol_tooltip_no_profile_restore.py
+@@ -0,0 +1,114 @@
++"""Full restored tooltips observe beta+Engel results; no identity system returns."""
++import sys
++import unittest
++from pathlib import Path
++from copy import deepcopy
++if hasattr(sys.stdout, "reconfigure"):
++    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
++from test_sol_substitution import parse,Scope
++import test_sol_beta_engel_diagnostic as beta_helpers
++import test_sol_engel_runtime as engel_helpers
++from test_sol_engel_runtime import EngelRuntime
++from sol_engel_runtime import POOLS,pool
++ROOT=Path(__file__).resolve().parents[1]
++BEFORE=ROOT/'docs/analysis/engel_tooltips_no_profile_restore_20261118/before_generated'
++
++class TooltipRestoreTests(unittest.TestCase):
++    def test_five_targets_economic_state_matches_pre_restore(self):
++        helper=beta_helpers.BetaEngelDiagnosticTests()
++        for target in ('stable','sol_standalone','sol_pp_compatibility_submod','sol_mnt_compatibility_submod','sol_jtg_compatibility_submod'):
++            with self.subTest(target=target):
++                rows,kwargs,spend,profile=helper.rows_target(target)
++                current=helper.runtime(rows,kwargs,spend,profile,target=target)
++                before=helper.runtime(rows,kwargs,spend,profile,target=target)
++                names=['src/stable/in_game/common/scripted_effects/C_SOL_substitution.txt']
++                extra={'sol_standalone':['C_SOL_substitution.txt'],
++                       'sol_pp_compatibility_submod':['zz_A_SOL_economy_effects.txt'],
++                       'sol_mnt_compatibility_submod':['zz_SOL_MnT_compat_effects.txt'],
++                       'sol_jtg_compatibility_submod':['zz_SOL_JTG_substitution.txt','zz_A_SOL_economy_effects.txt']}.get(target,[])
++                names += ['src/'+target+'/in_game/common/scripted_effects/'+name for name in extra]
++                for name in names:
++                    path=BEFORE/name if (BEFORE/name).exists() else ROOT/name
++                    before.effects.update({n.key.removeprefix('REPLACE:'):n.value for n in parse(path.read_text(encoding='utf-8-sig'))})
++                a=helper.scenario(current,rows);b=helper.scenario(before,rows)
++                for loc in (*a.locations,*b.locations):loc.variables.update(test_need=.5,test_daily=1.5,test_luxury=2.)
++                for enabled in (True,True,False,True):
++                    current.enabled=before.enabled=enabled
++                    current.run('sol_refresh_country_substitution',a);before.run('sol_refresh_country_substitution',b)
++                    self.assertEqual(helper.economic(a),helper.economic(b))
++                    for la,lb in zip(a.locations,b.locations):
++                        current.run('sol_compute_substitute_unit_spending',la);before.run('sol_compute_substitute_unit_spending',lb)
++                        for pop in ('nobles','clergy','burghers','laborers','peasants','soldiers','tribesmen'):
++                            self.assertAlmostEqual(la.variables['sol_unit_spending_'+pop],lb.variables['sol_unit_spending_'+pop])
++                    self.assertFalse(current.local_context)
++                # Country row amounts must be the exact observed T sums, not recomputed market-price costs.
++                for good in current.prices:
++                    if 'sol_engel_total_good_'+good not in a.variables:
++                        self.assertTrue(all(q[p]==0 for g,price,q in rows if g==good for p in q))
++                        continue
++                    total=a.variables['sol_engel_total_good_'+good]
++                    self.assertAlmostEqual(total,sum(a.variables['sol_engel_'+estate+'_good_'+good] for estate in POOLS))
++                engel_helpers.EngelTests().assert_sorted_goods(current,a)
++
++    def test_old_display_schema_is_rejected_but_pp_remains_ready(self):
++        rt,c,l,m=engel_helpers.EngelTests().fixture();rt.run('sol_solve_country_pop_demand',c)
++        for scope in (c,l):
++            self.assertEqual(rt.value('sol_pp_ready_display',scope),1)
++            self.assertEqual(rt.value('sol_engel_ready_display',scope),1)
++            scope.variables['sol_engel_ui_schema']-=100000000
++            self.assertEqual(rt.value('sol_engel_ready_display',scope),0)
++            self.assertEqual(rt.value('sol_pp_ready_display',scope),1)
++        c.variables['sol_engel_goods_ui_schema']-=100000000
++        self.assertEqual(rt.value('sol_engel_target_goods_ready_display',c),0)
++        rt.run('sol_solve_country_pop_demand',c)
++        self.assertEqual(rt.value('sol_engel_target_goods_ready_display',c),1)
++
++    def test_actual_local_country_rows_expand_their_attached_children(self):
++        from gui import GuiDB,Expander,collect_files
++        from engine import Engine
++        from data import Evaluator,Formats,Loc,TextIcons
++        from test_sol_engel_ui import visible_elements,bind_sorted_goods
++        rt,c,l,m=engel_helpers.EngelTests().fixture();rt.run('sol_solve_country_pop_demand',c)
++        db=GuiDB(collect_files(mod_root=ROOT/'src/stable'));log=[];ex=Expander(db,log);loc=Loc()
++        for path in (ROOT/'src/stable/main_menu/localization/english').glob('*.yml'):
++            for line in path.read_text(encoding='utf-8-sig').splitlines():
++                match=Loc.LINE_RE.match(line)
++                if match:loc.d[match[1]]=match[2].replace('\\n','\n')
++        cv={key:rt.value(key,c) for key in rt.script_values if key.startswith(('sol_pp_','sol_engel_')) and key.endswith('_display')}
++        lv={key:rt.value(key,l) for key in rt.script_values if key.startswith(('sol_pp_','sol_engel_')) and key.endswith('_display')}
++        mocks=[(r"Player\.MakeScope\.ScriptValue\('((?:sol_pp_|sol_engel_)\w+)'\)",lambda m:cv[m[1]]),
++               (r"Location\.MakeScope\.ScriptValue\('((?:sol_pp_|sol_engel_)\w+)'\)",lambda m:lv[m[1]]),
++               (r"(?:Player|Location\.GetOwner)\.GetGovernment\.GetEstateFromKey\('[^']+'\)\.ExistsForCountry",True),
++               (r"UIAction\.HasAnyClickModifierAvailable",False)]
++        ev=Evaluator(mocks,loc,log);bind_sorted_goods(ev,rt,c,loc);engine=Engine(ex,ev,loc,Formats(),TextIcons(),1)
++        for filename,values in [('src/stable/in_game/gui/SOL_economy_local.gui',lv),('src/stable/in_game/gui/panels/situation/global_living_standard.gui',cv)]:
++            path=ROOT/filename
++            def walk(nodes):
++                for n in nodes:
++                    yield n
++                    if isinstance(n.value,list):yield from walk(n.value)
++            node=next(n for n in walk(parse(path.read_text(encoding='utf-8-sig'))) if n.key=='widget' and any(x.key=='name' and x.value.strip('"')=='sol_balance_estate_row_nobles' for x in n.value))
++            row=ex.build(node.key,node.value,{},str(path),node.line)
++            child=ex.build_lazy(row.tooltipwidget)
++            w,h=engine.measure(child,None)['hint'];engine.place(child,0,0,w,h)
++            budget=next(e for e in visible_elements(engine,child) if e.props.get('name')=='sol_engel_budget_sum')
++            self.assertIn(f"{values['sol_engel_nobles_sum_display']:.2f}",engine.text_of(budget))
++            self.assertGreater(values['sol_pp_nobles_y_display'],0)
++
++    def test_actual_base_plus_jtg_hud_nested_tooltip(self):
++        import gen_sol_jtg_compat as jtg
++        rows=jtg._combined_good_rows(jtg._load_rows());rt=EngelRuntime(rows)
++        for path in ((ROOT/'src/sol_jtg_compatibility_submod/in_game/common/scripted_effects/zz_SOL_JTG_substitution.txt'),):
++            rt.effects.update({n.key.removeprefix('REPLACE:'):n.value for n in parse(path.read_text(encoding='utf-8-sig'))})
++        for path in (ROOT/'src/sol_jtg_compatibility_submod/in_game/common/script_values').glob('*.txt'):
++            rt.script_values.update({n.key.removeprefix('REPLACE:'):n.value for n in parse(path.read_text(encoding='utf-8-sig'))})
++        from sol_substitution import render_modifiers
++        from sol_substitution_profile import load_jtg_profile
++        rt.auto_modifiers={n.key:n.value for n in parse(render_modifiers(profile=load_jtg_profile()))}
++        c=Scope('country');m=rt.market(dict.fromkeys(rt.prices,1));l=Scope('location',owner=c,market=m,pops={'nobles':10});c.locations=[l]
++        for estate in POOLS:
++            l.variables['input_'+estate]=sum(rt.quantities[f'sol_unit_consumption_{p}_{g}']*rt.prices[g]*l.pops.get(p,0) for p in ('nobles','clergy','burghers','laborers','peasants','soldiers','tribesmen') if pool(p)==estate for g in rt.prices)*1.37
++        rt.run('sol_solve_country_pop_demand',c)
++        engel_helpers.EngelTests().assert_jtg_hud_cached_display(rt,c)
++
++if __name__=='__main__':unittest.main()

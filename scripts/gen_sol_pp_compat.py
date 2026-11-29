@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -27,6 +28,7 @@ from gen_market_unit_consumption import (  # noqa: E402
     _format_float,
     _generate_refresh_block,
     _generate_values,
+    _load_compatibility_good_rows,
     _load_good_rows,
 )
 from tools.sol_demand_simulator.parser import (  # noqa: E402
@@ -46,7 +48,43 @@ import sol_substitution as _sol_substitution  # noqa: E402
 
 TARGET_ROOT = REPO_ROOT / "src" / "sol_pp_compatibility_submod"
 STABLE_ROOT = REPO_ROOT / "src" / "stable"
-PP_ROOT = REPO_ROOT.parent / "prosper-or-perish-upstream" / "mod" / "Prosper or Perish (Population Growth & Food Rework)"
+PP_RELATIVE_ROOT = Path("prosper-or-perish-upstream") / "mod" / "Prosper or Perish (Population Growth & Food Rework)"
+
+
+def _resolve_pp_root(repo_root: Path = REPO_ROOT) -> Path:
+    """Honor an override, then look beside this checkout and its main checkout.
+
+    Read Git's gitdir/commondir links instead of assuming a worktree lives next
+    to the upstream clone. No Git executable or global safe.directory edit is
+    needed. Explicit overrides are validated later and never silently ignored.
+    """
+    override = os.environ.get("SOL_PP_ROOT")
+    if override:
+        return Path(override).expanduser().resolve()
+    repo_root = repo_root.resolve()
+    candidates = [repo_root.parent / PP_RELATIVE_ROOT]
+    git_link = repo_root / ".git"
+    if git_link.is_file():
+        try:
+            marker, separator, target = git_link.read_text(encoding="utf-8-sig").strip().partition(":")
+            if separator and marker == "gitdir":
+                git_dir = (repo_root / target.strip()).resolve()
+                common_link = git_dir / "commondir"
+                if common_link.is_file():
+                    common_dir = (git_dir / common_link.read_text(encoding="utf-8-sig").strip()).resolve()
+                    if common_dir.name == ".git":
+                        candidates.append(common_dir.parent.parent / PP_RELATIVE_ROOT)
+        except (OSError, ValueError):
+            # Ordinary exported checkouts still support the sibling layout.
+            # The version validator below supplies the actionable error.
+            pass
+    for candidate in candidates:
+        if (candidate / ".metadata" / "metadata.json").is_file():
+            return candidate
+    return candidates[-1]
+
+
+PP_ROOT = _resolve_pp_root()
 PP_METADATA = PP_ROOT / ".metadata" / "metadata.json"
 PP_EXPECTED_VERSION = "0.10.0"
 PP_EXPECTED_COMMIT = "967cadbe"
@@ -94,6 +132,7 @@ CHINESE_CMM_LOC_OUTPUT = (
 ENGLISH_SUB_LOC_OUTPUT = TARGET_ROOT / "main_menu" / "localization" / "english" / "SOL_PP_substitution_l_english.yml"
 CHINESE_SUB_LOC_OUTPUT = TARGET_ROOT / "main_menu" / "localization" / "simp_chinese" / "SOL_PP_substitution_l_simp_chinese.yml"
 STATIC_CLEANUP_OUTPUT = TARGET_ROOT / "main_menu" / "common" / "static_modifiers" / "zz_SOL_PP_compact_static_cleanup.txt"
+FOOD_DEFINES_OUTPUT = TARGET_ROOT / "loading_screen" / "common" / "defines" / "SOL_food_defines.txt"
 WAR_OVERLAP_CLEANUP_OUTPUT = TARGET_ROOT / "main_menu" / "common" / "static_modifiers" / "zz_SOL_PP_compact_war_overlap_cleanup.txt"
 WEATHER_OUTPUT = TARGET_ROOT / "in_game" / "common" / "static_modifiers" / "zz_SOL_PP_weather_modifiers.txt"
 LIA_OUTPUT = TARGET_ROOT / "main_menu" / "common" / "static_modifiers" / "zz_SOL_PP_lia_modifiers.txt"
@@ -205,11 +244,11 @@ def _read(path: Path) -> str:
 
 def _validate_pp_version() -> None:
     if not PP_METADATA.is_file():
-        raise ValueError(f"PP 0.10 metadata missing: {PP_METADATA}")
+        raise ValueError(f"PP 0.10 metadata missing: {PP_METADATA}. Set SOL_PP_ROOT to the upstream mod directory containing .metadata/metadata.json.")
     metadata = json.loads(PP_METADATA.read_text(encoding="utf-8"))
     if metadata.get("version") != PP_EXPECTED_VERSION:
         raise ValueError(f"Expected PP {PP_EXPECTED_VERSION}, found {metadata.get('version')}")
-    upstream_root = REPO_ROOT.parent / "prosper-or-perish-upstream"
+    upstream_root = PP_ROOT.parent.parent
     result = subprocess.run(
         ["git", "-C", str(upstream_root), "-c", f"safe.directory={upstream_root}", "rev-parse", "--short=8", "HEAD"],
         check=False,
@@ -383,7 +422,7 @@ def _restore_pp_substitution_goods(state: Dict[str, object]) -> None:
 def _compat_good_rows() -> List[Tuple[str, float, Dict[str, float]]]:
     rows: List[Tuple[str, float, Dict[str, float]]] = []
     found_lumber = False
-    base_rows = _load_good_rows()
+    base_rows = _load_compatibility_good_rows()
     for good, price, quantities in base_rows:
         if good == "lumber":
             found_lumber = True
@@ -465,8 +504,13 @@ def _render_values(rows: List[Tuple[str, float, Dict[str, float]]]) -> str:
             text,
         )
     text += "\n# Silk participates in the PP-only luxury_goods substitution group.\n"
-    text += "sol_substitute_silk_scale = {\n\tvalue = 0\n\tif = { limit = { sol_substitution_is_on = yes has_variable = sol_sub_size_silk } value = var:sol_sub_size_silk }\n}\n"
+    text += "sol_substitute_silk_scale = {\n\tvalue = 0\n\tif = { limit = { has_variable = sol_sub_size_silk } value = var:sol_sub_size_silk }\n}\n"
     text += "sol_substitute_silk_display = {\n\tvalue = 1\n\tif = { limit = { has_variable = sol_sub_multiplier_silk } value = var:sol_sub_multiplier_silk }\n}\n"
+    from sol_engel_runtime import render_good_display_values
+    text += render_good_display_values('silk')
+    from sol_engel_runtime import render_target_goods_ready, render_ui_ready
+    text += 'REPLACE:'+render_target_goods_ready([g for g,_,q in rows if g!='lumber'],target='sol_pp_compatibility_submod')
+    text += render_ui_ready([g for g,_,q in rows if g!='lumber'],target='sol_pp_compatibility_submod').replace('sol_pp_ui_ready_display =', 'REPLACE:sol_pp_ui_ready_display =').replace('sol_engel_ui_ready_display =', 'REPLACE:sol_engel_ui_ready_display =')
     return text
 
 
@@ -543,15 +587,26 @@ def _render_goods_injections(
     # Apply this target's basket calibration after the full SOL baseline. Keep
     # the shared data/target_demand.csv and other deploy targets unchanged.
     base_rows = {good: quantities for good, _price, quantities in _load_good_rows()}
+    previous_base_rows = {
+        good: quantities for good, _price, quantities in _load_compatibility_good_rows()
+    }
     compat_rows = {good: quantities for good, _price, quantities in rows}
     for good in sorted(base_rows):
         if good == "lumber":
             continue
-        deltas = {
-            pop_type: compat_rows[good][pop_type] - base_rows[good][pop_type]
-            for pop_type in POP_TYPES
-            if abs(compat_rows[good][pop_type] - base_rows[good][pop_type]) >= 0.000005
-        }
+        deltas = {}
+        for pop_type in POP_TYPES:
+            previous_base = previous_base_rows[good][pop_type]
+            previous_delta = compat_rows[good][pop_type] - previous_base
+            if abs(previous_delta) < 0.000005:
+                previous_delta = 0.
+            # Preserve the old emitted injection before compensating for the
+            # stable rebase. Re-rounding the combined half-step changes masonry.
+            delta = float(_format_float(previous_delta)) + round(
+                previous_base - base_rows[good][pop_type], 5
+            )
+            if abs(delta) >= 0.000005:
+                deltas[pop_type] = delta
         if not deltas:
             continue
         lines.extend([f"# PP compatch basket calibration: {good}.", f"INJECT:{good} = {{", "\tdemand_add = {"])
@@ -644,7 +699,7 @@ def _replace_once(text: str, old: str, new: str, label: str) -> str:
 def _render_effects(rows: List[Tuple[str, float, Dict[str, float]]]) -> str:
     from sol_substitution import render_country_runtime, render_location_spending
     text = _read(STABLE_EFFECTS)
-    refresh = _generate_refresh_block(rows)
+    refresh = _generate_refresh_block(rows, calibrated_base=False)
     save_scope = "\t\tsave_scope_as = sol_market_cache"
     refresh = _replace_once(
         refresh,
@@ -683,11 +738,11 @@ def _render_effects(rows: List[Tuple[str, float, Dict[str, float]]]) -> str:
         block = _find_named_block_in_text(text, key, str(STABLE_EFFECTS))
         lines.extend(["", f"REPLACE:{key} = {{", block, "}"])
     lines.append("")
-    runtime = render_country_runtime(rows, removed_goods={"lumber"}).replace(
+    runtime = render_country_runtime(rows, removed_goods={"lumber"}, diet_target="sol_pp_compatibility_submod").replace(
         "\nsol_", "\nREPLACE:sol_"
     )
     return "\n".join(lines) + runtime + render_location_spending(
-        rows, replace=True, extra_goods=COMPAT_EXTRA_GOODS, removed_goods={"lumber"}
+        rows, replace=True, extra_goods=COMPAT_EXTRA_GOODS, removed_goods={"lumber"}, diet_target="sol_pp_compatibility_submod"
     )
 
 
@@ -712,7 +767,8 @@ def _render_gui(source: Path, section_marker: str, variable_map: str, scope: str
     if rendered.count('tooltip = "@silk!') != 1:
         raise ValueError(f"Rebuilt GUI does not contain exactly one silk cell in {source}")
     for good in ("weaponry", "lumber"):
-        expected = sum(good in members for members in GROUP_MEMBERS.values())
+        # Lumber is intentionally excluded from the PP goods list above.
+        expected = 0 if good == "lumber" else sum(good in members for members in GROUP_MEMBERS.values())
         if rendered.count(f'tooltip = "@{good}!') != expected:
             raise ValueError(f"Rebuilt GUI does not contain all {expected} {good} memberships in {source}")
     return GENERATED_HEADER + rendered
@@ -757,7 +813,7 @@ def _render_auto_modifiers() -> str:
         "sol_substitute_silk = {",
         "\tcategory = country",
         "\trequires_real = no",
-        "\tpotential_trigger = { sol_substitution_is_on = yes has_variable = sol_sub_size_silk }",
+        "\tpotential_trigger = { has_variable = sol_sub_size_silk }",
         "\tscales_with = sol_substitute_silk_scale",
         "\tglobal_silk_pop_demand = 1",
         "}",
@@ -1080,6 +1136,9 @@ def _render_outputs() -> Dict[Path, str]:
 
 
 def _render_outputs_active() -> Dict[Path, str]:
+    from sol_goods_ui import component_localization
+    from sol_goods_order import ordered
+    from sol_engel_ui import render_tooltips as render_engel_tooltips
     # Repeated price scalar fields replace earlier values rather than adding.
     # PP therefore owns roads through same-operation filename order; no compact
     # price cleanup file must be generated.
@@ -1101,6 +1160,7 @@ def _render_outputs_active() -> Dict[Path, str]:
             "gls_country_consumes",
             "Player.MakeScope",
         ),
+        TARGET_ROOT / "in_game" / "gui" / "SOL_engel_tooltips.gui": render_engel_tooltips(ordered(list(PRIMARY_GROUP))),
         AUTO_MODIFIERS_OUTPUT: _render_auto_modifiers(),
         CMM_EFFECTS_OUTPUT: _render_cmm_effects(),
         CMM_TRIGGERS_OUTPUT: _render_disabled_triggers(),
@@ -1109,7 +1169,10 @@ def _render_outputs_active() -> Dict[Path, str]:
         CHINESE_CMM_LOC_OUTPUT: _render_cmm_localization("simp_chinese"),
         ENGLISH_SUB_LOC_OUTPUT: _render_substitution_localization("english"),
         CHINESE_SUB_LOC_OUTPUT: _render_substitution_localization("simp_chinese"),
+        **{TARGET_ROOT/f'main_menu/localization/{language}/zz_SOL_PP_substitution_components_l_{language}.yml':component_localization(language,('silk',),include_labels=False) for language in ('english','simp_chinese')},
         STATIC_CLEANUP_OUTPUT: _render_static_cleanup(),
+        FOOD_DEFINES_OUTPUT: GENERATED_HEADER
+        + "# Shadow stable's same-path food defines; PP retains its native subsistence coefficient.\n",
         WAR_OVERLAP_CLEANUP_OUTPUT: _render_inverse_injections(
             STABLE_WAR_STATIC_MODIFIERS,
             PP_OWNED_WAR_LOCATION_KEYS,

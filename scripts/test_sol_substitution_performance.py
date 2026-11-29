@@ -52,7 +52,7 @@ class PerformanceTests(unittest.TestCase):
                     eligible = {g for g in CORE if q[g][pop] > 0 and g in supplied[m]
                                 and 1 + country.external[g] > 0}
                     bases.append({g: pops[pop] * q[g][pop] * prices[g] for g in eligible})
-                    responses.append(response(weights[m], eligible, pop=pop, removed_goods=removed))
+                    responses.append(response(weights[m], eligible, pop=pop, removed_goods=removed, quantities={g: q[g][pop] for g in CORE}, prices=prices, external={g: max(1 + country.external[g], 0.) for g in CORE}))
             # An owned location without a market contributes no basket weight.
             country.locations.append(Scope('location', owner=country, pops=dict.fromkeys(POPS, 999.)))
             expected = aggregate(bases, responses)

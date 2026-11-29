@@ -1,0 +1,182 @@
+"""User-approved beta A + Engel only: frozen beta oracle and shipped target effects."""
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+from test_sol_substitution import Runtime,Scope,parse
+from sol_substitution import CORE,POPS,GROUPS,CONFIG,render_country_runtime,render_location_spending,render_values,render_modifiers
+from sol_engel_runtime import GROUP_CLASS
+from gen_market_unit_consumption import _load_good_rows
+ROOT=Path(__file__).resolve().parents[1]
+BASELINE=ROOT/'docs/analysis/beta_engel_no_identity_20261118/beta_source_6e8897f3.py'
+BETA={'__file__':str(ROOT/'scripts/sol_substitution.py')}
+exec(compile(BASELINE.read_text(encoding='utf-8'),str(BASELINE),'exec'),BETA)
+
+class FactorRuntime(Runtime):
+    def run(self,effect,scope):
+        if effect=='sol_engel_prepare_location':
+            for pop in POPS:
+                for cls in ('need','daily','luxury'):
+                    scope.variables[f'sol_engel_factor_{pop}_{cls}']=scope.variables.get('test_'+cls,1.)
+            return
+        return super().run(effect,scope)
+
+class BetaEngelDiagnosticTests(unittest.TestCase):
+    def rows_target(self,target):
+        rows=_load_good_rows();kwargs={};spend={};profile=None
+        if target=='sol_pp_compatibility_submod':
+            import gen_sol_pp_compat as pp
+            rows=pp._compat_good_rows();kwargs={'removed_goods':{'lumber'},'extra_goods':('silk',),'group_overrides':{'luxury_goods':[*GROUPS['luxury_goods'],'silk']}}
+            spend={'removed_goods':{'lumber'},'extra_goods':pp.COMPAT_EXTRA_GOODS}
+        elif target=='sol_jtg_compatibility_submod':
+            import gen_sol_jtg_compat as jtg
+            from sol_substitution_profile import load_jtg_profile
+            rows=jtg._combined_good_rows(jtg._load_rows());profile=load_jtg_profile()
+            kwargs={'profile':profile};spend={'profile':profile}
+        elif target=='sol_mnt_compatibility_submod':
+            import gen_sol_mnt_compat as mnt
+            quantities={f'sol_unit_consumption_{p}_{g}':q[p] for g,price,q in rows for p in POPS}
+            for n in parse(mnt.VALUES_OUTPUT.read_text(encoding='utf-8-sig')):
+                key=n.key.removeprefix('REPLACE:')
+                if key.startswith('sol_unit_consumption_'):quantities[key]=float(next(x.value for x in n.value if x.key=='value'))
+            prices={n.key.removeprefix('REPLACE:'):float(next(x.value for x in n.value if x.key=='default_market_price')) for n in parse(mnt.GOODS_OUTPUT.read_text(encoding='utf-8-sig'))}
+            rows=[(g,prices[g],{p:quantities[f'sol_unit_consumption_{p}_{g}'] for p in POPS}) for g,price,q in rows]
+        return rows,kwargs,spend,profile
+
+    def runtime(self,rows,kwargs,spend,profile,beta=False,target='stable'):
+        rt=FactorRuntime(_load_good_rows())
+        if beta:
+            saved_core,saved_hud=BETA['CORE'],BETA['HUD_GOODS']
+            if target=='sol_pp_compatibility_submod':
+                BETA['CORE']=[*saved_core,'silk']
+                BETA['HUD_GOODS']=(*[g for g in saved_hud if g!='lumber'],'silk')
+            try:text=BETA['render_country_runtime'](rows,**kwargs)+BETA['render_location_spending'](rows,**spend)
+            finally:BETA['CORE'],BETA['HUD_GOODS']=saved_core,saved_hud
+        else:
+            text=(ROOT/'src/stable/in_game/common/scripted_effects/C_SOL_substitution.txt').read_text(encoding='utf-8-sig')
+            if target=='sol_standalone':text=(ROOT/'src/sol_standalone/in_game/common/scripted_effects/C_SOL_substitution.txt').read_text(encoding='utf-8-sig')
+            rel={'sol_pp_compatibility_submod':'zz_A_SOL_economy_effects.txt','sol_mnt_compatibility_submod':'zz_SOL_MnT_compat_effects.txt','sol_jtg_compatibility_submod':'zz_SOL_JTG_substitution.txt'}.get(target)
+            if rel:text+='\n'+(ROOT/'src'/target/'in_game/common/scripted_effects'/rel).read_text(encoding='utf-8-sig')
+            if target=='sol_jtg_compatibility_submod':text+='\n'+(ROOT/'src'/target/'in_game/common/scripted_effects/zz_A_SOL_economy_effects.txt').read_text(encoding='utf-8-sig')
+        rt.effects={n.key.removeprefix('REPLACE:'):n.value for n in parse(text)}
+        rt.prices={g:price for g,price,q in rows};rt.quantities={f'sol_unit_consumption_{p}_{g}':q[p] for g,price,q in rows for p in POPS}
+        rt.script_values={n.key:n.value for n in parse(BETA['render_values'](extra_goods=spend.get('extra_goods',()),profile=profile))}
+        rt.auto_modifiers={n.key:n.value for n in parse(BETA['render_modifiers'](extra_goods=spend.get('extra_goods',()),profile=profile))}
+        return rt
+
+    def scenario(self,rt,rows,shortage=False):
+        goods=list(rt.prices);country=Scope('country',external={g:(-1. if i%7==0 else -.8 if i%5==0 else .35) for i,g in enumerate(goods)})
+        for index,amount in enumerate((17,31)):
+            weights={g:(.5 if i%2 else 1.5+index) for i,g in enumerate(goods)}
+            market=rt.market(weights,supplied=(set(goods[::2]) if shortage else None))
+            loc=Scope('location',owner=country,market=market,pops={p:amount*(j+1) for j,p in enumerate(POPS)})
+            loc.pop_objects=[object()]*700
+            country.locations.append(loc)
+            for g,price,q in rows:
+                for p in POPS:rt.maps[(f'sol_market_good_spending_{p}_{g}',id(market))]=q[p]*price
+        return country
+
+    def economic(self,c):
+        return {k:v for k,v in c.variables.items() if k.startswith(('sol_sub_multiplier_','sol_sub_size_','sol_good_effective_','sol_sub_hud_'))}
+
+    def test_five_shipped_targets_neutral_match_frozen_beta(self):
+        for target in ('stable','sol_standalone','sol_pp_compatibility_submod','sol_mnt_compatibility_submod','sol_jtg_compatibility_submod'):
+            rows,kwargs,spend,profile=self.rows_target(target)
+            for shortage in (False,True):
+                with self.subTest(target=target,shortage=shortage):
+                    current=self.runtime(rows,kwargs,spend,profile,target=target);old=self.runtime(rows,kwargs,spend,profile,beta=True,target=target)
+                    a=self.scenario(current,rows,shortage);b=self.scenario(old,rows,shortage)
+                    for enabled in (True,True,False,True):
+                        current.enabled=old.enabled=enabled
+                        current.run('sol_refresh_country_substitution',a);old.run('sol_refresh_country_substitution',b)
+                        self.assertEqual(self.economic(a),self.economic(b))
+                        for la,lb in zip(a.locations,b.locations):
+                            current.run('sol_compute_substitute_unit_spending',la);old.run('sol_compute_substitute_unit_spending',lb)
+                            for pop in POPS:self.assertAlmostEqual(la.variables['sol_unit_spending_'+pop],lb.variables['sol_unit_spending_'+pop])
+                        self.assertFalse(current.local_context)
+                        self.assertFalse(any(name.startswith(('sol_diet_','sol_engel_adjusted_','sol_sub_market_population_')) for name,key in current.maps))
+
+    def test_non_neutral_group_contribution_uses_budget_without_cancelling(self):
+        rows=_load_good_rows();rt=self.runtime(rows,{}, {},None);country=self.scenario(rt,rows)
+        for loc in country.locations:loc.variables.update(test_need=.5,test_daily=1.5,test_luxury=2.)
+        rt.run('sol_refresh_country_substitution',country)
+        # Independent beta equations, modified only by each group's class multiplier.
+        base={g:0. for g in CORE};target={g:0. for g in CORE};f={'need':.5,'daily':1.5,'luxury':2.}
+        for loc in country.locations:
+            weights={g:(.5 if i%2 else 1.5+country.locations.index(loc)) for i,g in enumerate(rt.prices)}
+            for pop in POPS:
+                current={g:0. for g in CORE};neutral=current.copy()
+                from gen_whole_group_baskets import groups_for_pop
+                for group,members in groups_for_pop(pop).items():
+                    active=[g for g in members if weights[g]>0 and 1+country.external[g]>0]
+                    if not active:continue
+                    total=sum(weights[g] for g in active);n=CONFIG['historical_sizes'][group]
+                    for g in active:
+                        current[g]+=n*weights[g]/total*f[GROUP_CLASS[group]]
+                        neutral[g]+=n/len(active)
+                for g,price,q in rows:
+                    if neutral[g]>0:
+                        amount=loc.pops[pop]*q[pop]*price;base[g]+=amount;target[g]+=amount*current[g]/neutral[g]
+        for g in CORE:
+            expected=target[g]/base[g] if base[g]>0 else 1.
+            self.assertAlmostEqual(country.variables['sol_sub_multiplier_'+g],expected,msg=g)
+        self.assertTrue(any(abs(country.variables['sol_sub_multiplier_'+g]-1)>.1 for g in CORE))
+
+    def test_shared_market_population_weighted_factors(self):
+        rows=_load_good_rows();rt=self.runtime(rows,{}, {},None);c=self.scenario(rt,rows)
+        first,second=c.locations;second.market=first.market
+        first.variables.update(test_need=.5,test_daily=1.,test_luxury=2.)
+        second.variables.update(test_need=1.5,test_daily=2.,test_luxury=.5)
+        rt.run('sol_refresh_country_substitution',c)
+        from gen_whole_group_baskets import groups_for_pop
+        weighted={k:(17*first.variables['test_'+k]+31*second.variables['test_'+k])/48 for k in ('need','daily','luxury')}
+        B={g:0. for g in CORE};T=B.copy();weights={g:(.5 if i%2 else 1.5) for i,g in enumerate(rt.prices)}
+        for pop in POPS:
+            cur={g:0. for g in CORE};neutral=cur.copy()
+            for group,members in groups_for_pop(pop).items():
+                active=[g for g in members if 1+c.external[g]>0];total=sum(weights[g] for g in active)
+                for g in active:
+                    n=CONFIG['historical_sizes'][group];cur[g]+=n*weights[g]/total*weighted[GROUP_CLASS[group]];neutral[g]+=n/len(active)
+            for g,price,q in rows:
+                if neutral[g]>0:
+                    amount=(first.pops[pop]+second.pops[pop])*q[pop]*price;B[g]+=amount;T[g]+=amount*cur[g]/neutral[g]
+        for g in CORE:self.assertAlmostEqual(c.variables['sol_sub_multiplier_'+g],T[g]/B[g] if B[g]>0 else 1.,msg=g)
+
+    def test_actual_curve_lookup_and_shared_pool_are_live(self):
+        rows=_load_good_rows();rt=Runtime(rows);rt.neutral_engel=False
+        c=self.scenario(rt,rows);first=c.locations[0]
+        first.variables['test_y']=.5;c.locations=[first]
+        rt.run('sol_refresh_country_substitution',c)
+        before_multipliers={g:c.variables['sol_sub_multiplier_'+g] for g in CORE}
+        before={p:tuple(first.variables[f'sol_engel_factor_{p}_{k}'] for k in ('need','daily','luxury')) for p in POPS}
+        for p in ('laborers','peasants','soldiers'):
+            self.assertAlmostEqual(first.variables['sol_engel_commoners_y'],.5)
+        first.variables['test_y']=2.
+        rt.run('sol_refresh_country_substitution',c)
+        self.assertAlmostEqual(first.variables['sol_engel_commoners_y'],2.)
+        for p in POPS:
+            after=tuple(first.variables[f'sol_engel_factor_{p}_{k}'] for k in ('need','daily','luxury'))
+            if sum(price*q[p] for g,price,q in rows)>0:self.assertNotEqual(before[p],after)
+            else:self.assertEqual(after,(1.,1.,1.))
+        self.assertNotEqual(before_multipliers,{g:c.variables['sol_sub_multiplier_'+g] for g in CORE})
+        self.assertFalse(rt.local_context)
+
+    def test_empty_and_retired_identity_assets_are_inert(self):
+        rt=self.runtime(_load_good_rows(),{}, {},None);c=Scope('country')
+        c.variables.update(sol_diet_location_schema=999,sol_sub_components_initialized=1)
+        rt.run('sol_refresh_country_substitution',c)
+        self.assertFalse(rt.local_context)
+        from gen_sol_weight_modifiers import generate,TARGETS
+        for target in TARGETS:
+            files,_=generate(target)
+            for name,text in files.items():
+                if name.endswith('.txt'):self.assertEqual(parse(text),[],name)
+        for target in ('stable','sol_standalone','sol_pp_compatibility_submod','sol_mnt_compatibility_submod','sol_jtg_compatibility_submod'):
+            for p in (ROOT/'src'/target/'in_game/common/scripted_effects').glob('*.txt'):
+                text=p.read_text(encoding='utf-8-sig')
+                self.assertNotIn('sol_diet_',text,str(p));self.assertNotIn('every_pop',text,str(p))
+                self.assertNotIn('sol_sub_engel_only_',text,str(p))
+
+if __name__=='__main__':unittest.main()

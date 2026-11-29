@@ -102,23 +102,24 @@ def _consumed_expr(variable_map: str, good: str, scope: str) -> str:
 
 
 def _substitution_level_conditions(value: str) -> tuple[str, ...]:
-    """Three decreases, unchanged, three increases of the actual country multiplier.
+    """Three decreases, unchanged, three increases of the allocation-only display.
 
-    Preserve every non-neutral direction: the weak bands extend to, but exclude,
-    1. Exact 25% and 50% changes remain in the lower-magnitude tier.
+    Downward thresholds are 0.5 and 0.75, and upward thresholds are 1.5 and 2.
+    Exact threshold values stay in the lower-magnitude tier. Only 1 is neutral.
     """
     return (
         f"LessThan_CFixedPoint({value}, '(CFixedPoint)0.5')",
         f"And(GreaterThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)0.5'), LessThan_CFixedPoint({value}, '(CFixedPoint)0.75'))",
         f"And(GreaterThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)0.75'), LessThan_CFixedPoint({value}, '(CFixedPoint)1'))",
         f"EqualTo_CFixedPoint({value}, '(CFixedPoint)1')",
-        f"And(GreaterThan_CFixedPoint({value}, '(CFixedPoint)1'), LessThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)1.25'))",
-        f"And(GreaterThan_CFixedPoint({value}, '(CFixedPoint)1.25'), LessThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)1.5'))",
-        f"GreaterThan_CFixedPoint({value}, '(CFixedPoint)1.5')",
+        f"And(GreaterThan_CFixedPoint({value}, '(CFixedPoint)1'), LessThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)1.5'))",
+        f"And(GreaterThan_CFixedPoint({value}, '(CFixedPoint)1.5'), LessThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)2'))",
+        f"GreaterThan_CFixedPoint({value}, '(CFixedPoint)2')",
     )
 
 
 def _good_cell(indent: str, good: str, consumed: str, scope: str, profile=None) -> list[str]:
+    # TEMPORARY DIAGNOSTIC ROUND 5: beta UI chain only; backend values remain current.
     """Supply image, separate country substitution level, and contextual hover."""
     core = CORE if profile is None else profile.goods
     texture = f"{ICON_DIR}/icon_goods_{good}.dds"
@@ -150,6 +151,25 @@ def _good_cell(indent: str, good: str, consumed: str, scope: str, profile=None) 
                        f'visible = "[And({ready}, {condition})]" }}')
     out.append(f"{indent}}}")
     return out
+
+
+def component_localization(language, goods, *, include_labels=True):
+    """Literal GUI scopes keep pending and foreign-country hovers truthful."""
+    english=language=='english'
+    values={}
+    if include_labels:
+        values={
+            'SOL_SUB_FACTOR_ENGEL':'Engel factor' if english else '恩格尔因子',
+            'SOL_SUB_FACTOR_ALLOCATION':'Substitution / price adjustment' if english else '替代／价格调整因子',
+            'SOL_SUB_COMPONENT_PENDING':'Components pending / no reference —' if english else '拆分未就绪／无对照金额 —',
+            'SOL_SUB_COMPONENT_NOTE':'Engel × substitution/price adjustment = combined factor.\\nBefore the location solver; not actual purchases.' if english else '恩格尔 × 替代／价格调整＝合计需求倍率。\\n地点求解前的统计，不代表实际成交。',
+        }
+    for context,scope in (('LOCAL','Location.GetOwner.MakeScope'),('PLAYER','Player.MakeScope'),('MAP','Scope.GetCountry.MakeScope')):
+        for good in goods:
+            values[f'SOL_SUB_COMPONENT_VALUES_{context}_{good}']=(
+                f"$SOL_SUB_FACTOR_ENGEL$ [{scope}.ScriptValue('sol_substitute_{good}_engel_display')|2]\\n"
+                f"$SOL_SUB_FACTOR_ALLOCATION$ [{scope}.ScriptValue('sol_substitute_{good}_allocation_display')|2]")
+    return f'l_{language}:\n'+''.join(f' {key}: "{value}"\n' for key,value in values.items())
 
 
 def substitution_status(country: str) -> str:

@@ -14,6 +14,12 @@ For any non-trivial task, read `docs/knowledge/BRIEF.md` first. It is a compact 
 number-format rules, and routes to the GUI renderer in `ai_gui_assessment/renderer/`, which reproduces the game's
 GUI from the real game files so a change can be checked before launching the game.
 
+## Task context and knowledge maintenance
+
+Before any nontrivial analysis, read-only investigation or edit, explicitly pass a concise summary of the user's request (preserving actual topic words such as 性能 or 复杂度 rather than generalizing them to "review project") to `scripts/ai_context.py --task "<task summary>"`. The tool does not automatically read the chat. Refresh context whenever task scope changes. Once relevant files are known, rerun with `--task` and `--files <paths>` together; use `--full` when the matched risk-card text should be inlined. Read the resulting risk cards and required alerts before substantive work.
+
+Capture concrete experience and user constraints in the matching risk card, with evidence and both task-keyword and file-path routes in `docs/knowledge/context_routes.yaml`. Verify natural-language activation, file activation and a negative example. Follow existing trigger conditions for anti_patterns, workflow learning records and generated BRIEF updates. Keep only cross-task workflow in CLAUDE.md; do not accumulate domain-specific operating rules here. See `docs/guides/AI_Tool_Workflow_Prompt.md` for this project's context-maintenance procedure.
+
 ## EU5 Syntax Rules
 
 EU5 uses the Jomini engine. Do NOT assume EU4 syntax works.

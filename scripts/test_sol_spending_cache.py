@@ -133,6 +133,66 @@ class SpendingCacheTests(unittest.TestCase):
                 rt.run('sol_compute_substitute_unit_spending', location)
                 self.assertEqual(rt.spending_reads, 246)
 
+    def test_annual_base_and_delta_match_sparse_full_basket(self):
+        from gen_market_unit_consumption import _generate_refresh_block
+        rows, rt, country, (market,) = self.fixture()
+        location = country.locations[0]
+        # Execute the actual annual producer with supply above/below the price cap.
+        class MarketRuntime(CountingRuntime):
+            def value(self, node, scope, initial=0.):
+                if isinstance(node, str) and node.startswith('goods_supply_in_market(goods:'):
+                    return int(node != 'goods_supply_in_market(goods:wine)')
+                return super().value(node, scope, initial)
+
+        rt = MarketRuntime(rows)
+        market.prices = {g: p * (1.25 if i % 2 else .75) for i, (g, p, _) in enumerate(rows)}
+        body = next(n.value for n in parse(_generate_refresh_block(rows))[0].value if n.key == 'every_market_in_world')
+        rt.execute(body, market)
+        for pop in POPS:
+            total = sum(rt.maps.get((f'sol_market_good_spending_{pop}_{g}', id(market)), 0) for g, _, _ in rows)
+            self.assertAlmostEqual(rt.maps['sol_market_base_spending_'+pop, id(market)], total)
+        self.assertFalse(rt.local_context)
+        # Simulate a partially populated fixture. Its base still equals the
+        # sum of its supplied costs. A missing per-good map contributes zero.
+        missing = rt.maps.pop(('sol_market_good_spending_nobles_cloth', id(market)))
+        rt.maps['sol_market_base_spending_nobles', id(market)] -= missing
+        base_key = ('sol_market_base_spending_clergy', id(market))
+        saved_base = rt.maps[base_key]
+        for label, effective in [('neutral', {}), ('dead zone', {'cloth': 1}),
+                                 ('positive/negative and shortage', {'cloth': 1.25, 'leather': .5, 'wine': 2})]:
+            country.variables = {'sol_good_effective_'+g: value for g, value in effective.items()}
+            for fast in (True, False):
+                with self.subTest(case=label, fast=fast):
+                    if fast:
+                        rt.maps[base_key] = saved_base
+                    else:
+                        rt.maps.pop(base_key)
+                    rt.maps.pop(('sol_country_market_spending_owner', id(market)), None)
+                    rt.spending_reads = 0
+                    rt.run('sol_compute_substitute_unit_spending', location)
+                    self.assert_spending(rows, rt, location)
+                    if fast:
+                        reads = sum((f'sol_market_good_spending_{p}_{g}', id(market)) in rt.maps
+                                    for g, factor in effective.items() if factor != 1 and g != 'wine' for p in POPS)
+                        self.assertEqual(rt.spending_reads, reads)
+                    else:
+                        self.assertGreater(rt.spending_reads, 0)
+                    before = rt.operations.copy()
+                    rt.run('sol_compute_substitute_unit_spending', location)
+                    self.assertEqual(rt.operations['set_variable'] - before['set_variable'], 7)
+        # With a legacy basket, skip an explicitly unavailable good even when
+        # its stale cost is positive. A missing supply key still permits use.
+        wine_key = ('sol_market_good_spending_nobles_wine', id(market))
+        rt.maps[wine_key] = 10
+        totals = []
+        for supplied in (False, None):
+            if supplied is None:
+                rt.maps.pop(('sol_market_consumes_wine', id(market)))
+            rt.maps.pop(('sol_country_market_spending_owner', id(market)), None)
+            rt.run('sol_compute_substitute_unit_spending', location)
+            totals.append(location.variables['sol_unit_spending_nobles'])
+        self.assertAlmostEqual(totals[1]-totals[0], 20)
+
     def test_missing_market_or_owner_resets_all_location_totals(self):
         _, rt, country, _ = self.fixture()
         location = country.locations[0]

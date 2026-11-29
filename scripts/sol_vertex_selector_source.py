@@ -23,6 +23,7 @@ of them.
 from __future__ import annotations
 
 import itertools
+import re
 import sys
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -48,54 +49,53 @@ TARGET_VARS = (
 TIE_FRACTION = "0.01"
 
 
-def _emit_metric_helpers() -> list[str]:
-    """Scaled residual metrics for one factor vector held in sol_vertex_f_*."""
+def _set(name, value):
+    return f"set_local_variable = {{ name = {name} value = {value} }}"
 
-    lines = [
-        "",
-        "# Relative residual for one row: |sum_c original_m[row][c] * f[c] - t[row]| / |t[row]|.",
-        "# A negligible target contributes zero, matching the offline reference.",
-        "sol_vertex_row_metric = {",
-        "\tset_variable = { name = sol_vertex_pred value = 0 }",
+
+def _calc(first, op, second):
+    return f"{{ value = {first} {op} = {second} }}"
+
+
+def _abs(name, value):
+    return [
+        _set(name, value),
+        f"if = {{ limit = {{ local_var:{name} < 0 }} change_local_variable = {{ name = {name} multiply = -1 }} }}",
     ]
-    for column in range(1, 5):
-        lines.extend([
-            f"\tset_variable = {{ name = sol_vertex_term value = {{ value = var:sol_original_m_$row$_{column} multiply = var:sol_vertex_f_{column} }} }}",
-            "\tchange_variable = { name = sol_vertex_pred add = var:sol_vertex_term }",
-        ])
-    lines.extend([
-        "\tset_variable = { name = sol_vertex_resid value = { value = var:sol_vertex_pred subtract = var:$target$ } }",
-        "\tsol_country_demand_abs = { source = sol_vertex_resid target = sol_vertex_resid_abs }",
-        "\tsol_country_demand_abs = { source = $target$ target = sol_vertex_target_abs }",
-        "\tset_variable = { name = sol_vertex_rel_$row$ value = 0 }",
-        "\tif = {",
-        "\t\tlimit = { var:sol_vertex_target_abs > 0.00001 }",
-        "\t\tset_variable = { name = sol_vertex_rel_$row$ value = { value = var:sol_vertex_resid_abs divide = var:sol_vertex_target_abs } }",
-        "\t}",
-        "}",
-        "",
-        "# Fills sol_vertex_l1 and sol_vertex_linf from sol_vertex_f_1..4.",
-        "sol_vertex_metrics = {",
-    ])
+
+
+def _subtract_product(dest, left, right):
+    product = _calc(f"local_var:{left}", "multiply", f"local_var:{right}")
+    return [
+        _set("sol_v_term", product),
+        f"change_local_variable = {{ name = {dest} subtract = local_var:sol_v_term }}",
+    ]
+
+
+def _emit_metric_helpers() -> list[str]:
+    lines = ["", "sol_vertex_metrics = {"]
+    # Inline four rows in one shared scorer. A negligible target contributes zero.
+    for row, target in enumerate(TARGET_VARS, 1):
+        rel = f"sol_vertex_rel_{row}"
+        lines += ["\t" + _set(rel, "0"), "\tif = {", f"\t\tlimit = {{ local_var:sol_v_use_target_{row} = 1 }}",
+                  "\t\t" + _set("sol_vertex_pred", "0")]
+        for col in range(1, 5):
+            term = _calc(f"var:sol_original_m_{row}_{col}", "multiply", f"local_var:sol_vertex_f_{col}")
+            lines += ["\t\t" + _set("sol_vertex_term", term),
+                      "\t\tchange_local_variable = { name = sol_vertex_pred add = local_var:sol_vertex_term }"]
+        residual = _calc("local_var:sol_vertex_pred", "subtract", f"var:{target}")
+        lines.extend("\t\t" + line for line in _abs("sol_vertex_resid_abs", residual))
+        lines += ["\t\t" + _set(rel, _calc("local_var:sol_vertex_resid_abs", "divide", f"local_var:sol_v_abs_target_{row}")), "\t}"]
+    lines.append("\t" + _set("sol_vertex_l1", "0"))
     for row in range(1, 5):
-        lines.append(
-            f"\tsol_vertex_row_metric = {{ row = {row} target = {TARGET_VARS[row - 1]} }}"
-        )
-    lines.extend([
-        "\tset_variable = { name = sol_vertex_l1 value = 0 }",
-    ])
-    for row in range(1, 5):
-        lines.append(
-            f"\tchange_variable = {{ name = sol_vertex_l1 add = var:sol_vertex_rel_{row} }}"
-        )
-    lines.append("\tset_variable = { name = sol_vertex_l1 value = { value = var:sol_vertex_l1 divide = 4 } }")
-    lines.append("\tset_variable = { name = sol_vertex_linf value = var:sol_vertex_rel_1 }")
+        lines.append(f"\tchange_local_variable = {{ name = sol_vertex_l1 add = local_var:sol_vertex_rel_{row} }}")
+    lines += ["\t" + _set("sol_vertex_l1", _calc("local_var:sol_vertex_l1", "divide", "4")),
+              "\t" + _set("sol_vertex_linf", "local_var:sol_vertex_rel_1")]
     for row in range(2, 5):
-        lines.append(
-            f"\tif = {{ limit = {{ var:sol_vertex_rel_{row} > var:sol_vertex_linf }} set_variable = {{ name = sol_vertex_linf value = var:sol_vertex_rel_{row} }} }}"
-        )
-    lines.extend(["}", ""])
-    return lines
+        rel = f"local_var:sol_vertex_rel_{row}"
+        lines.append(f"\tif = {{ limit = {{ {rel} > local_var:sol_vertex_linf }} " + _set("sol_vertex_linf", rel) + " }")
+    return lines + ["}", ""]
+
 
 def _emit_baseline_and_accept() -> list[str]:
     """Raw baseline capture plus the two-level acceptance test."""
@@ -106,18 +106,18 @@ def _emit_baseline_and_accept() -> list[str]:
         "sol_vertex_init = {",
     ]
     for column in range(1, 5):
-        lines.append(f"\tset_variable = {{ name = sol_vertex_f_{column} value = 1 }}")
+        lines.append(f"\tset_local_variable = {{ name = sol_vertex_f_{column} value = 1 }}")
     lines.extend([
         "\tsol_vertex_metrics = yes",
-        "\tset_variable = { name = sol_vertex_raw_l1 value = var:sol_vertex_l1 }",
-        "\tset_variable = { name = sol_vertex_raw_linf value = var:sol_vertex_linf }",
-        "\tset_variable = { name = sol_vertex_best_l1 value = var:sol_vertex_l1 }",
-        "\tset_variable = { name = sol_vertex_best_linf value = var:sol_vertex_linf }",
+        "\tset_local_variable = { name = sol_vertex_raw_l1 value = local_var:sol_vertex_l1 }",
+        "\tset_local_variable = { name = sol_vertex_raw_linf value = local_var:sol_vertex_linf }",
+        "\tset_local_variable = { name = sol_vertex_best_l1 value = local_var:sol_vertex_l1 }",
+        "\tset_local_variable = { name = sol_vertex_best_linf value = local_var:sol_vertex_linf }",
     ])
     for column in range(1, 5):
-        lines.append(f"\tset_variable = {{ name = sol_vertex_best_f_{column} value = 1 }}")
+        lines.append(f"\tset_local_variable = {{ name = sol_vertex_best_f_{column} value = 1 }}")
     lines.extend([
-        "\tset_variable = { name = sol_vertex_found value = 0 }",
+        "\tset_local_variable = { name = sol_vertex_found value = 0 }",
         "}",
         "",
         "# Evaluates sol_vertex_f_1..4 and adopts it when it beats the incumbent.",
@@ -126,40 +126,42 @@ def _emit_baseline_and_accept() -> list[str]:
         "# decided on scaled L-infinity instead.",
         "sol_vertex_consider = {",
         "\tsol_vertex_metrics = yes",
-        "\tset_variable = { name = sol_vertex_ok value = 1 }",
-        "\tif = { limit = { var:sol_vertex_l1 > var:sol_vertex_raw_l1 } set_variable = { name = sol_vertex_ok value = 0 } }",
-        "\tif = { limit = { var:sol_vertex_linf > var:sol_vertex_raw_linf } set_variable = { name = sol_vertex_ok value = 0 } }",
+        "\tset_local_variable = { name = sol_vertex_ok value = 1 }",
+        "\tif = { limit = { local_var:sol_vertex_l1 > local_var:sol_vertex_raw_l1 } set_local_variable = { name = sol_vertex_ok value = 0 } }",
+        "\tif = { limit = { local_var:sol_vertex_linf > local_var:sol_vertex_raw_linf } set_local_variable = { name = sol_vertex_ok value = 0 } }",
         "\tif = {",
-        "\t\tlimit = { var:sol_vertex_ok = 1 }",
-        f"\t\tset_variable = {{ name = sol_vertex_tie value = {{ value = var:sol_vertex_best_l1 multiply = {TIE_FRACTION} }} }}",
-        "\t\tset_variable = { name = sol_vertex_take value = 0 }",
-        "\t\tset_variable = { name = sol_vertex_l1_low value = { value = var:sol_vertex_best_l1 subtract = var:sol_vertex_tie } }",
-        "\t\tset_variable = { name = sol_vertex_l1_high value = { value = var:sol_vertex_best_l1 add = var:sol_vertex_tie } }",
+        "\t\tlimit = { local_var:sol_vertex_ok = 1 }",
+        f"\t\tset_local_variable = {{ name = sol_vertex_tie value = {{ value = local_var:sol_vertex_best_l1 multiply = {TIE_FRACTION} }} }}",
+        "\t\tset_local_variable = { name = sol_vertex_take value = 0 }",
+        "\t\tset_local_variable = { name = sol_vertex_l1_low value = { value = local_var:sol_vertex_best_l1 subtract = local_var:sol_vertex_tie } }",
+        "\t\tset_local_variable = { name = sol_vertex_l1_high value = { value = local_var:sol_vertex_best_l1 add = local_var:sol_vertex_tie } }",
         "\t\tif = {",
-        "\t\t\tlimit = { var:sol_vertex_l1 < var:sol_vertex_l1_low }",
-        "\t\t\tset_variable = { name = sol_vertex_take value = 1 }",
+        "\t\t\tlimit = { local_var:sol_vertex_l1 < local_var:sol_vertex_l1_low }",
+        "\t\t\tset_local_variable = { name = sol_vertex_take value = 1 }",
         "\t\t}",
         "\t\telse_if = {",
-        "\t\t\tlimit = { var:sol_vertex_l1 < var:sol_vertex_l1_high var:sol_vertex_linf < var:sol_vertex_best_linf }",
-        "\t\t\tset_variable = { name = sol_vertex_take value = 1 }",
+        "\t\t\tlimit = { local_var:sol_vertex_l1 < local_var:sol_vertex_l1_high local_var:sol_vertex_linf < local_var:sol_vertex_best_linf }",
+        "\t\t\tset_local_variable = { name = sol_vertex_take value = 1 }",
         "\t\t}",
         "\t\tif = {",
-        "\t\t\tlimit = { var:sol_vertex_take = 1 }",
-        "\t\t\tset_variable = { name = sol_vertex_best_l1 value = var:sol_vertex_l1 }",
-        "\t\t\tset_variable = { name = sol_vertex_best_linf value = var:sol_vertex_linf }",
+        "\t\t\tlimit = { local_var:sol_vertex_take = 1 }",
+        "\t\t\tset_local_variable = { name = sol_vertex_best_l1 value = local_var:sol_vertex_l1 }",
+        "\t\t\tset_local_variable = { name = sol_vertex_best_linf value = local_var:sol_vertex_linf }",
     ])
     for column in range(1, 5):
         lines.append(
-            f"\t\t\tset_variable = {{ name = sol_vertex_best_f_{column} value = var:sol_vertex_f_{column} }}"
+            f"\t\t\tset_local_variable = {{ name = sol_vertex_best_f_{column} value = local_var:sol_vertex_f_{column} }}"
         )
     lines.extend([
-        "\t\t\tset_variable = { name = sol_vertex_found value = 1 }",
+        "\t\t\tset_local_variable = { name = sol_vertex_found value = 1 }",
+        "\t\t\tif = { limit = { local_var:sol_vertex_best_l1 <= 0 local_var:sol_vertex_best_linf <= 0 } set_local_variable = { name = sol_v_exact_zero value = 1 } }",
         "\t\t}",
         "\t}",
         "}",
         "",
     ])
     return lines
+
 
 def _vertex_cases() -> list[tuple[tuple[int, ...], tuple[int, ...]]]:
     """All (row_order, free_columns) pairs with |rows| + |zeros| = 4.
@@ -185,97 +187,58 @@ def _vertex_cases() -> list[tuple[tuple[int, ...], tuple[int, ...]]]:
     return cases
 
 
-def _emit_one_vertex(index: int, rows: tuple[int, ...], free: tuple[int, ...]) -> list[str]:
-    """Solve one square subsystem with the shared elimination primitives."""
-
-    size = len(rows)
-    name = f"sol_vertex_case_{index}"
-    lines = [f"{name} = {{"]
-    if size == 0:
-        for column in range(1, 5):
-            lines.append(f"\tset_variable = {{ name = sol_vertex_f_{column} value = 0 }}")
-        lines.extend(["\tsol_vertex_consider = yes", "}", ""])
-        return lines
-
-    lines.append("\tset_variable = { name = sol_country_demand_solve_status value = 1 }")
-    # Load the subsystem into the shared sol_m_* / sol_b_* scratch space.
-    for local_row, source_row in enumerate(rows, start=1):
-        for local_col, source_col in enumerate(free, start=1):
-            lines.append(
-                f"\tset_variable = {{ name = sol_m_{local_row}_{local_col} "
-                f"value = var:sol_original_m_{source_row + 1}_{source_col + 1} }}"
-            )
-        # Unused trailing columns must be cleared: eliminate_row touches all four.
-        for local_col in range(size + 1, 5):
-            lines.append(f"\tset_variable = {{ name = sol_m_{local_row}_{local_col} value = 0 }}")
-        lines.append(
-            f"\tset_variable = {{ name = sol_b_{local_row} "
-            f"value = var:{TARGET_VARS[source_row]} }}"
-        )
-    for local_row in range(size + 1, 5):
-        for local_col in range(1, 5):
-            lines.append(f"\tset_variable = {{ name = sol_m_{local_row}_{local_col} value = 0 }}")
-        lines.append(f"\tset_variable = {{ name = sol_b_{local_row} value = 0 }}")
-
-    # Forward elimination, then back substitution, both fixed order.
-    for pivot in range(1, size):
-        lines.append(f"\tsol_country_demand_check_kkt_pivot = {{ pivot = {pivot} }}")
-        for row in range(pivot + 1, size + 1):
-            lines.append(
-                f"\tsol_country_demand_eliminate_row = {{ pivot = {pivot} row = {row} }}"
-            )
-    lines.append(f"\tsol_country_demand_check_kkt_pivot = {{ pivot = {size} }}")
-    lines.append("\tif = {")
-    lines.append("\t\tlimit = { var:sol_country_demand_solve_status = 1 }")
+def _emit_solve(size):
+    """One local kernel per dimension; only the active submatrix is read."""
+    lines = [f"sol_vertex_solve_{size} = {{", "\t" + _set("sol_v_ok", "1")]
+    for pivot in range(1, size + 1):
+        diag = f"local_var:sol_v_m_{pivot}_{pivot}"
+        lines += ["\tif = {", "\t\tlimit = { local_var:sol_v_ok = 1 }"]
+        lines.extend("\t\t" + line for line in _abs("sol_v_pivot_abs", diag))
+        lines.append("\t\tif = { limit = { local_var:sol_v_pivot_abs <= 0.00001 } " + _set("sol_v_ok", "0") + " }")
+        if pivot < size:
+            lines.append("\t\telse = {")
+            for row in range(pivot + 1, size + 1):
+                factor = _calc(f"local_var:sol_v_m_{row}_{pivot}", "divide", diag)
+                lines.append("\t\t\t" + _set("sol_v_factor", factor))
+                # Columns at or left of the pivot are dead after this division.
+                for col in range(pivot + 1, size + 1):
+                    cell = _subtract_product(f"sol_v_m_{row}_{col}", f"sol_v_m_{pivot}_{col}", "sol_v_factor")
+                    lines.extend("\t\t\t" + line for line in cell)
+                rhs = _subtract_product(f"sol_v_b_{row}", f"sol_v_b_{pivot}", "sol_v_factor")
+                lines.extend("\t\t\t" + line for line in rhs)
+            lines.append("\t\t}")
+        lines.append("\t}")
+    lines += ["\tif = {", "\t\tlimit = { local_var:sol_v_ok = 1 }"]
     for row in range(size, 0, -1):
-        lines.append(f"\t\tset_variable = {{ name = sol_delta_{row} value = var:sol_b_{row} }}")
-        for column in range(row + 1, size + 1):
-            lines.append(
-                f"\t\tsol_country_demand_backsolve_cell = {{ row = {row} col = {column} }}"
-            )
-        lines.append(
-            f"\t\tset_variable = {{ name = sol_delta_{row} "
-            f"value = {{ value = var:sol_delta_{row} divide = var:sol_m_{row}_{row} }} }}"
-        )
-    # Map the solved free factors back onto the class positions.
-    lines.append("\t\tset_variable = { name = sol_vertex_neg value = 0 }")
-    for local, column in enumerate(free, start=1):
-        lines.append(
-            f"\t\tif = {{ limit = {{ var:sol_delta_{local} < 0 }} "
-            "set_variable = { name = sol_vertex_neg value = 1 } }"
-        )
-    lines.append("\t\tif = {")
-    lines.append("\t\t\tlimit = { var:sol_vertex_neg = 0 }")
-    for column in range(4):
-        if column in free:
-            local = free.index(column) + 1
-            lines.append(
-                f"\t\t\tset_variable = {{ name = sol_vertex_f_{column + 1} value = var:sol_delta_{local} }}"
-            )
-        else:
-            lines.append(f"\t\t\tset_variable = {{ name = sol_vertex_f_{column + 1} value = 0 }}")
-    lines.extend([
-        "\t\t\tsol_vertex_consider = yes",
-        "\t\t}",
-        "\t}",
-        "}",
-        "",
-    ])
-    return lines
+        delta = f"sol_v_delta_{row}"
+        lines.append("\t\t" + _set(delta, f"local_var:sol_v_b_{row}"))
+        # The original vertex sweep subtracts each term in ascending column order.
+        for col in range(row + 1, size + 1):
+            term = _subtract_product(delta, f"sol_v_m_{row}_{col}", f"sol_v_delta_{col}")
+            lines.extend("\t\t" + line for line in term)
+        lines += ["\t\t" + _set(delta, _calc(f"local_var:{delta}", "divide", f"local_var:sol_v_m_{row}_{row}")),
+                  f"\t\tif = {{ limit = {{ local_var:{delta} < 0 }} " + _set("sol_v_ok", "0") + " }"]
+    return lines + ["\t}", "}", ""]
 
-SCRATCH = (
-    "sol_vertex_pred", "sol_vertex_term", "sol_vertex_resid",
-    "sol_vertex_resid_abs", "sol_vertex_target_abs",
-    "sol_vertex_rel_1", "sol_vertex_rel_2", "sol_vertex_rel_3", "sol_vertex_rel_4",
-    "sol_vertex_l1", "sol_vertex_linf", "sol_vertex_ok", "sol_vertex_tie",
-    "sol_vertex_take", "sol_vertex_l1_low", "sol_vertex_l1_high",
-    "sol_vertex_neg", "sol_vertex_raw_l1", "sol_vertex_raw_linf",
-    "sol_vertex_best_l1", "sol_vertex_best_linf",
-    "sol_vertex_f_1", "sol_vertex_f_2", "sol_vertex_f_3", "sol_vertex_f_4",
-    "sol_vertex_best_f_1", "sol_vertex_best_f_2",
-    "sol_vertex_best_f_3", "sol_vertex_best_f_4",
-    "sol_vertex_found",
-)
+
+def _emit_one_vertex(index, rows, free):
+    size = len(rows)
+    lines = [f"sol_vertex_case_{index} = {{"]
+    for r, source_row in enumerate(rows, 1):
+        for c, source_col in enumerate(free, 1):
+            lines.append("\t" + _set(f"sol_v_m_{r}_{c}", f"var:sol_original_m_{source_row + 1}_{source_col + 1}"))
+        lines.append("\t" + _set(f"sol_v_b_{r}", f"var:{TARGET_VARS[source_row]}"))
+    indent = "\t"
+    if size:
+        lines += [f"\tsol_vertex_solve_{size} = yes", "\tif = {", "\t\tlimit = { local_var:sol_v_ok = 1 }"]
+        indent += "\t"
+    for col in range(4):
+        value = f"local_var:sol_v_delta_{free.index(col) + 1}" if col in free else "0"
+        lines.append(indent + _set(f"sol_vertex_f_{col + 1}", value))
+    lines.append(indent + "sol_vertex_consider = yes")
+    if size:
+        lines.append("\t}")
+    return lines + ["}", ""]
 
 
 def emit_vertex_selector() -> list[str]:
@@ -285,6 +248,8 @@ def emit_vertex_selector() -> list[str]:
     lines: list[str] = []
     lines.extend(_emit_metric_helpers())
     lines.extend(_emit_baseline_and_accept())
+    for size in range(1, 5):
+        lines.extend(_emit_solve(size))
     for index, (rows, free) in enumerate(cases, start=1):
         lines.extend(_emit_one_vertex(index, rows, free))
 
@@ -293,18 +258,24 @@ def emit_vertex_selector() -> list[str]:
         "# the minimax pass: the scaled-L1 optimum is attained at one of these",
         "# vertices, so a single sweep is both cheaper and exactly optimal.",
         "sol_country_demand_run_vertex_selector = {",
-        "\tsol_vertex_init = yes",
     ])
+    for row, target in enumerate(TARGET_VARS, 1):
+        name = f"sol_v_abs_target_{row}"
+        flag = f"sol_v_use_target_{row}"
+        lines.extend("\t" + line for line in _abs(name, f"var:{target}"))
+        lines += ["\t" + _set(flag, "0"),
+                  f"\tif = {{ limit = {{ local_var:{name} > 0.00001 }} " + _set(flag, "1") + " }"]
+    lines += ["\t" + _set("sol_v_exact_zero", "0"), "\tsol_vertex_init = yes"]
     for index in range(1, len(cases) + 1):
-        lines.append(f"\tsol_vertex_case_{index} = yes")
+        lines.append(f"\tif = {{ limit = {{ local_var:sol_v_exact_zero = 0 }} sol_vertex_case_{index} = yes }}")
     lines.extend([
         "\tif = {",
-        "\t\tlimit = { var:sol_vertex_found = 1 }",
+        "\t\tlimit = { local_var:sol_vertex_found = 1 }",
     ])
     for column in range(1, 5):
         lines.append(
             f"\t\tset_variable = {{ name = sol_country_class_coefficient_{column} "
-            f"value = var:sol_vertex_best_f_{column} }}"
+            f"value = local_var:sol_vertex_best_f_{column} }}"
         )
     lines.extend([
         "\t\tset_variable = { name = sol_country_demand_selected_strategy value = 8 }",
@@ -321,8 +292,10 @@ def emit_vertex_selector() -> list[str]:
         "\t\tset_variable = { name = sol_country_demand_solve_status value = -1 }",
         "\t}",
     ])
-    for name in SCRATCH:
-        lines.append(f"\tremove_variable = {name}")
+    # Every scratch name is literal after generation and owned by this driver.
+    scratch = set(re.findall(r"set_local_variable = \{ name = (\w+)", "\n".join(lines)))
+    for name in sorted(scratch):
+        lines.append(f"\tremove_local_variable = {name}")
     lines.extend(["}", ""])
     return lines
 

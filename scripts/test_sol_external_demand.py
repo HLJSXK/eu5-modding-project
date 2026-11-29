@@ -1,4 +1,4 @@
-"""Execute neutral JTG external-demand accounting and cache lifecycle."""
+"""Verify native demand inputs, own-scale subtraction and spending cache invalidation."""
 import sys
 import unittest
 from pathlib import Path
@@ -18,6 +18,7 @@ class ExternalDemandTests(unittest.TestCase):
         self.assertEqual(len(jtg.EXPECTED_DEMAND_GOODS), 30)
         for good in jtg.EXPECTED_DEMAND_GOODS:
             self.assertIn(f"modifier:global_{good}_pop_demand", runtime)
+            self.assertIn(f"subtract = sol_substitute_{good}_scale", runtime)
             self.assertIn(f"global_{good}_pop_demand", declarations)
             self.assertIn(f"has_variable = sol_good_effective_{good}", text)
 

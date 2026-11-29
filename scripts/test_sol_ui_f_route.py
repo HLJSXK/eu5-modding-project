@@ -99,7 +99,7 @@ class SOLFRoute(unittest.TestCase):
         from gen_sol_ls_gui import render_tooltip, render_panel, _goods_names, f_coef, LOC, COUNTRY
         for source, scope, prefix in ((render_tooltip(_goods_names()), LOC, 'local_sol'),
                                       (render_panel(_goods_names()), COUNTRY, 'gls_country')):
-            balance = f_coef(scope, prefix + '_liquid_funds_display', prefix + '_base_spending_display')
+            balance = f_coef(scope, 'sol_pp_total_funds_display', 'sol_pp_total_basket_display')
             self.assertIn(f'[{balance}|+=1%]', source)
 
     @classmethod

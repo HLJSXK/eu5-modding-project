@@ -65,6 +65,26 @@ class SubstitutionUI(unittest.TestCase):
         textures.SEARCH[:] = cls.old_texture_search
 
     def engine(self, mocks, language='simp_chinese'):
+        # Legacy scenarios explicitly isolate allocation with Engel=1. Real split tests
+        # supply the new getters themselves and take precedence over these stand-ins.
+        original=list(mocks)
+        component=[(p,v) for p,v in original if any(s in str(p) for s in ('_allocation_display','_engel_display','_components_ready'))]
+        component += [(str(p).replace('_display','_allocation_display'),v) for p,v in original
+                      if 'sol_substitute_' in str(p) and '_display' in str(p) and not any(s in str(p) for s in ('_allocation_','_engel_','_components_'))]
+        def component_ready(m):
+            expression=m[1]+".ScriptValue('sol_substitute_status_display')"
+            for pattern,value in original:
+                match=re.fullmatch(pattern,expression)
+                if match:
+                    result=value(match) if callable(value) else value
+                    return int(isinstance(result,(int,float)) and result>1)
+            return 1
+        component += [(r"(?:Location\.GetOwner|Player|Scope\.GetCountry)\.MakeScope\.ScriptValue\('sol_substitute_\w+_engel_display'\)",1),
+                      (r"((?:Location\.GetOwner|Player|Scope\.GetCountry)\.MakeScope)\.ScriptValue\('sol_substitute_\w+_components_ready'\)",component_ready)]
+        mocks=component+original
+        from gen_sol_lshud import four_section_module
+        pp=four_section_module().purchasing_power_preview_values()
+        mocks=[(r"(?:Location|Player)\.MakeScope\.ScriptValue\('(sol_pp_\w+)'\)",lambda m:pp.get(m[1],0))]+list(mocks)
         binding.LANG = language
         log = []
         if language not in self.localizations:
@@ -121,7 +141,7 @@ class SubstitutionUI(unittest.TestCase):
                 eng, log = self.engine(scenarios.tooltip(), language)
                 text = eng.process(self.cell(eng).props['tooltip'], raw=True)
                 membership_lines = len(eng.loc.get('SOL_GOOD_SUB_cloth').splitlines())
-                self.assertEqual(len(text.splitlines()), 6 + membership_lines)
+                self.assertEqual(len(text.splitlines()), 4 + membership_lines)
                 self.assertNotIn('\\n', text)
                 self.assertIn('0.88', text)
                 self.assertIn('0.50', text)
@@ -129,7 +149,7 @@ class SubstitutionUI(unittest.TestCase):
                 self.assertNotIn('SOL_', text)
                 country, country_log = self.engine(scenarios.situation(), language)
                 text = country.process(self.cell(country, scope='Player.MakeScope').props['tooltip'], raw=True)
-                self.assertEqual(len(text.splitlines()), 5 + membership_lines)
+                self.assertEqual(len(text.splitlines()), 3 + membership_lines)
                 self.assertNotIn(country.loc.get('SOL_SUB_PRICE_WEIGHT'), text)
                 self.assertIn('0.88', text)
                 # A missing market must not invent the neutral price weight 1.
@@ -174,8 +194,8 @@ class SubstitutionUI(unittest.TestCase):
             (.5, 'arrow_malus_tier_2'), (.74999, 'arrow_malus_tier_2'),
             (.75, 'arrow_malus_tier_1'), (.99999, 'arrow_malus_tier_1'),
             (1, 'price_stable'), (1.00001, 'arrow_bonus_tier_1'),
-            (1.25, 'arrow_bonus_tier_1'), (1.25001, 'arrow_bonus_tier_2'),
-            (1.5, 'arrow_bonus_tier_2'), (1.50001, 'arrow_bonus_tier_3'),
+            (1.5, 'arrow_bonus_tier_1'), (1.50001, 'arrow_bonus_tier_2'),
+            (2, 'arrow_bonus_tier_2'), (2.00001, 'arrow_bonus_tier_3'),
             (3, 'arrow_bonus_tier_3'),
         )
         seen = set()
@@ -258,9 +278,14 @@ class SubstitutionUI(unittest.TestCase):
                             self.assertGreaterEqual(child.x, -1, child.kind)
                             self.assertLessEqual(child.x + child.w, width + 1, child.kind)
                     # Every supplied group, including compatibility tails, is one icon row.
-                    if target == 'sol_jtg_compatibility_submod':
+                    if compat:
+                        from sol_goods_order import GROUP_MEMBERS
                         from sol_substitution_profile import load_jtg_profile
-                        profile = load_jtg_profile()
+                        if target == 'sol_jtg_compatibility_submod':
+                            expected_groups = load_jtg_profile().groups
+                        else:
+                            expected_groups = {g: [v for v in members if v != 'lumber'] for g, members in GROUP_MEMBERS.items()}
+                            expected_groups['luxury_goods'].append('silk')
                         cards = [c for c in walk(element) if c.kind == 'vbox' and c.props.get('size', [None])[0] == '122'
                                  and any(str(e.props.get('tooltip', '')).startswith('@') for e in walk(c))]
                         self.assertEqual(len(cards), 20)
@@ -269,7 +294,7 @@ class SubstitutionUI(unittest.TestCase):
                             cells = [c for c in walk(card) if str(c.props.get('tooltip', '')).startswith('@')]
                             names = [str(c.props["tooltip"]).split("!")[0][1:] for c in cells]
                             seen.update(names)
-                            expected = next(members for members in profile.groups.values() if set(members) == set(names))
+                            expected = next(members for members in expected_groups.values() if set(members) == set(names))
                             self.assertEqual(len(cells), len(expected))
                             rows = {}
                             for cell in cells:
@@ -278,7 +303,7 @@ class SubstitutionUI(unittest.TestCase):
                             self.assertTrue(all(len(row) <= 6 for row in rows.values()))
                             for cell in cells:
                                 self.assertLessEqual(cell.y + cell.h, card.y + card.h + 1)
-                        self.assertEqual(seen, set(profile.goods))
+                        self.assertEqual(seen, {g for members in expected_groups.values() for g in members})
                         continue
                     cards = [c for c in walk(element) if c.kind == 'vbox' and c.props.get('size') == ['122', str(GROUP_CARD_H)]]
                     self.assertGreaterEqual(len(cards), 20)
@@ -439,16 +464,11 @@ class SubstitutionUI(unittest.TestCase):
                         self.assertFalse(log, log)
 
     def test_unowned_locations_hide_sol_button_in_all_windows(self):
-        import sync_location_window
-        import generate_sol_location_window
-        import gen_sol_mnt_compat
-        for target, generator in (('stable', sync_location_window),
-                                  ('sol_standalone', generate_sol_location_window),
-                                  ('sol_mnt_compatibility_submod', gen_sol_mnt_compat)):
+        for target in ('stable', 'sol_standalone', 'sol_pp_compatibility_submod', 'sol_mnt_compatibility_submod'):
             with self.subTest(target=target):
                 path = ROOT / 'src' / target / 'in_game/gui/location_window.gui'
-                self.assertIn(generator.SOL_BUTTON, path.read_text(encoding='utf-8-sig'))
-                node = parse(generator.SOL_BUTTON)[0]
+                invocation, = re.findall(r'\bsol_location_living_standard_button\s*=\s*\{[^{}]*\}', path.read_text(encoding='utf-8-sig'))
+                node = parse(invocation)[0]
                 self.assertEqual(node.key, 'sol_location_living_standard_button')
                 self.assertEqual(node.value, [])
                 for has_owner in (False, True):
@@ -522,57 +542,24 @@ class SubstitutionUI(unittest.TestCase):
                 self.assertEqual(db.type_base['sol_location_living_standard_button'], 'navigational_button_alt')
 
     def test_linear_capacity_bar_and_cursor(self):
-        from gen_sol_ls_gui import balance_cursor, capacity_bar, f_capacity_components, f_coef
-        for position in (0, .166667, .333333, .5, .666667, .833333, 1):
-            eng, log = self.engine([])
-            expr = f"'(CFixedPoint){position}'"
-            source = '\n'.join(balance_cursor(0, 220, expr))
-            node = parse(source)[0]
-            element = eng.ex.build(node.key, node.value, {}, '<balance cursor>', 0)
-            eng.measure(element, None)
-            eng.place(element, 0, 0, 220, 14)
-            marker = next(c for c in element.children if c.backgrounds)
-            share = max(0, min(1, position))
-            self.assertAlmostEqual(marker.x, share * 218, delta=.1)
-            source = '\n'.join(capacity_bar(0, 220, expr, expr, expr))
-            node = parse(source)[0]
+        from gen_sol_ls_gui import capacity_bar, f_capacity_components
+        negative, positive, position = f_capacity_components('Test', 'sol_pp_total_funds_display', 'sol_pp_total_basket_display')
+        # The refresh publishes both integral stretch weights. Render the actual
+        # cached interface at each endpoint and in both halves of the ruler.
+        for left in (0, 1667, 3333, 5000, 6667, 8333, 10000):
+            share = left / 10000
+            cached = {'negative': max(0, 1-2*share), 'positive': max(0, 2*share-1),
+                      'cursor_left': left, 'cursor_right': 10000-left}
+            eng, log = self.engine([(r"Test\.ScriptValue\('sol_pp_total_(\w+)_display'\)", lambda m: cached[m[1]]), (r'Test.IsValid', True)])
+            node = parse('\n'.join(capacity_bar(0, 220, negative, positive, position, available='Test.IsValid')))[0]
             bar = eng.ex.build(node.key, node.value, {}, '<bidirectional bar>', 0)
+            eng.measure(bar, None)
+            eng.place(bar, 0, 0, 220, 12)
+            cursor = next(e for e in bar.children if e.kind == 'hbox' and any(c.backgrounds for c in e.children))
+            marker = next(c for c in cursor.children if c.backgrounds)
+            self.assertAlmostEqual(marker.x, share * 218, delta=.1)
             progresses = [c for c in walk(bar) if c.kind == 'progressbar']
-            values = [float(eng.resolve(c.props['value'])) for c in progresses]
-            self.assertEqual(values, [min(1, max(0, position)), min(1, max(0, position))])
-            self.assertEqual(progresses[0].props['max'], '1')
-            self.assertFalse(log, log)
-        # The signed bar maps ratio q=funds/baseline linearly within each half:
-        # q=0 -> -100%, q=1 -> 0%, q=3 -> +200%.
-        eng, log = self.engine([
-            (r"Test.ScriptValue\('funds'\)", 0), (r"Test.ScriptValue\('need'\)", 1),
-        ])
-        negative, positive, position = f_capacity_components('Test', 'funds', 'need')
-        self.assertEqual(eng.resolve(f"[{negative}]"), 1)
-        self.assertEqual(eng.resolve(f"[{positive}]"), 0)
-        self.assertEqual(eng.resolve(f"[{position}]"), 0)
-        self.assertFalse(log, log)
-        for funds, expected_negative, expected_positive, expected_position in (
-            (.25, .75, 0, .125), (.5, .5, 0, .25), (.75, .25, 0, .375),
-            (1, 0, 0, .5), (1.5, 0, .25, .625), (2, 0, .5, .75), (2.5, 0, .75, .875),
-            (3, 0, 1, 1), (6, 0, 1, 1),
-        ):
-            eng, log = self.engine([
-                (r"Test.ScriptValue\('funds'\)", funds), (r"Test.ScriptValue\('need'\)", 1),
-            ])
-            negative, positive, position = f_capacity_components('Test', 'funds', 'need')
-            self.assertAlmostEqual(eng.resolve(f"[{negative}]"), expected_negative)
-            self.assertAlmostEqual(eng.resolve(f"[{positive}]"), expected_positive)
-            self.assertAlmostEqual(eng.resolve(f"[{position}]"), expected_position)
-            self.assertFalse(log, log)
-        # Raw alpha is neutral for a baseline-free estate.
-        for funds in (0, 5):
-            eng, log = self.engine([(r"Test.ScriptValue\('funds'\)", funds), (r"Test.ScriptValue\('need'\)", 0)])
-            self.assertEqual(eng.resolve(f"[{f_coef('Test', 'funds', 'need')}]"), 0)
-            negative, positive, position = f_capacity_components('Test', 'funds', 'need')
-            self.assertEqual(eng.resolve(f"[{negative}]"), 0)
-            self.assertEqual(eng.resolve(f"[{positive}]"), 0)
-            self.assertEqual(eng.resolve(f"[{position}]"), .5)
+            self.assertEqual([float(eng.resolve(c.props['value'])) for c in progresses], [cached['negative'], cached['positive']])
             self.assertFalse(log, log)
 
     def test_goods_tooltip_preserves_vanilla_and_packages_both_targets(self):
@@ -582,7 +569,7 @@ class SubstitutionUI(unittest.TestCase):
             with self.subTest(target=target):
                 base = ROOT / 'src' / target
                 self.assertEqual((base / 'main_menu/gui/shared/goods_details.gui').read_text(encoding='utf-8'),
-                                 inject(vanilla) + price_template())
+                                 inject(vanilla))
                 self.assertEqual((base / 'in_game/gui/shared/market_tooltips.gui').read_text(encoding='utf-8'),
                                  inject_market(market) + price_template(market=True))
                 # A generic tooltip must be usable without any market/country data.

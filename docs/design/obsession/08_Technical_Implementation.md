@@ -13,7 +13,7 @@
 
 | 能力 | 既有出处与适用范围 |
 |---|---|
-| 国家商品需求修正与强度回读 | SOL 替代系统；`docs/technical/SOL_Substitute_Groups_Global_Modifier_Implementation.md`；`C_SOL_substitution.txt:6504-6505` |
+| 国家商品需求修正与强度回读 | SOL 替代系统；`docs/technical/SOL_Substitution_Base_Price_Budget_20261111.md`；`C_SOL_substitution.txt:6504-6505` |
 | 局势、共享局势变量、启动/结束、行动 | 01 第 1 节和 05 开头的原有证据；重启行为另验 |
 | 地点 root 的数据地图与国家变量着色 | 07 第 1.1 节 |
 | 市场进出口和贸易两端 scope | 官方 docs `triggers.log:1085,1289,4604,11665`；`event_targets.log:259-266` |

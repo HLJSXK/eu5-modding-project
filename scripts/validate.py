@@ -103,7 +103,10 @@ def modifier_whitelist_for_path(path: Path, vanilla: set[str]) -> set[str]:
         target = path.relative_to(MOD_SOURCE_DIR).parts[0]
     except (ValueError, IndexError):
         return vanilla
-    return vanilla | dependency_modifier_whitelist(MOD_SOURCE_DIR / target)
+    local = set()
+    for source in (MOD_SOURCE_DIR / target / "main_menu/common/modifier_type_definitions").glob("*.txt"):
+        local.update(node.key for node in parse_file(source) if node.is_block())
+    return vanilla | local | dependency_modifier_whitelist(MOD_SOURCE_DIR / target)
 
 
 def get_changed_files() -> list[Path]:

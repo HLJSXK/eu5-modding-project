@@ -16,6 +16,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from sol_lshud_income_source import render_yoy_effects
+from sol_trade_income_source import render_effects as render_trade_income_effects
 from sol_living_standard_source import render_effects as render_living_standard_effects
 
 
@@ -1009,20 +1010,50 @@ def emit_section_10_standard_of_living_prelude(writer: ScriptWriter) -> None:
     ])
 
 def emit_section_20_location_pop_demand(writer: ScriptWriter) -> None:
+    estates = ("nobles", "clergy", "burghers", "commoners", "tribesmen")
+    # Keep the arithmetic order of SOL_pop_values. Only the numerator uses the
+    # commoner-to-noble transfer; it cancels out of the total base shares.
+    cached = {
+        "commoner_pop": "local_commoner_population",
+        "enfranchisment": "local_peasant_enfranchisment_clamped",
+        "oppression": "{ value = 1 subtract = local_var:sol_funds_enfranchisment min = 0 max = 1 }",
+        "transfer": "{ value = local_var:sol_funds_commoner_pop multiply = local_var:sol_funds_oppression }",
+        "nobles_share": "local_nobles_tax_share",
+        "clergy_share": "local_clergy_tax_share",
+        "burghers_share": "local_burghers_tax_share",
+        "tribesmen_share": "local_tribesmen_tax_share",
+        "total_tax_share": (
+            "{ value = local_var:sol_funds_nobles_share add = local_var:sol_funds_clergy_share "
+            "add = local_var:sol_funds_burghers_share add = local_var:sol_funds_commoner_pop "
+            "add = local_var:sol_funds_tribesmen_share min = 0.01 min = 0.001 }"
+        ),
+        "wealth": "location_potential_tax_base",
+        "tax_base": "location_tax_base",
+    }
+    writer.extend(["sol_prepare_location_funds = {", "\tsol_compute_location_trade_income = yes"])
+    for name, value in cached.items():
+        writer.line(f"\tset_local_variable = {{ name = sol_funds_{name} value = {value} }}")
+    for estate in estates:
+        share = f"local_var:sol_funds_{estate}_share"
+        rate = f"local_{estate}_tax_rate"
+        if estate == "nobles":
+            share = "{ value = local_var:sol_funds_nobles_share add = local_var:sol_funds_transfer }"
+        elif estate == "commoners":
+            share = "{ value = local_var:sol_funds_commoner_pop subtract = local_var:sol_funds_transfer }"
+            rate = "local_commoner_tax_rate"
+        writer.extend([
+            f"\tset_variable = {{ name = sol_location_{estate}_income value = {{",
+            "\t\tvalue = local_var:sol_funds_wealth",
+            f"\t\tsubtract = {{ value = local_var:sol_funds_tax_base multiply = {rate} }}",
+            f"\t\tmultiply = {share}",
+            "\t\tdivide = local_var:sol_funds_total_tax_share",
+            "\t\tmin = 0",
+            f"\t\tadd = local_sol_trade_income_{estate}",
+            "\t} }",
+            f"\tset_variable = {{ name = sol_location_{estate}_net_income value = {{ "
+            f"value = var:sol_location_{estate}_income subtract = local_sol_{estate}_building_maintenance min = 0 }} }}",
+        ])
     writer.extend([
-        "sol_compute_location_pop_demand = {",
-        "\t# root = location. Raw display coefficient = liquid funds / market-filtered base spending.",
-        "\tsol_compute_substitute_unit_spending = yes",
-        "\tset_variable = { name = sol_location_nobles_income value = { add = local_sol_nobles_income_display } }",
-        "\tset_variable = { name = sol_location_clergy_income value = { add = local_sol_clergy_income_display } }",
-        "\tset_variable = { name = sol_location_burghers_income value = { add = local_sol_burghers_income_display } }",
-        "\tset_variable = { name = sol_location_commoners_income value = { add = local_sol_commoners_income_display } }",
-        "\tset_variable = { name = sol_location_tribesmen_income value = { add = local_sol_tribesmen_income_display } }",
-        "\tset_variable = { name = sol_location_nobles_net_income value = { value = var:sol_location_nobles_income subtract = local_sol_nobles_building_maintenance min = 0 } }",
-        "\tset_variable = { name = sol_location_clergy_net_income value = { value = var:sol_location_clergy_income subtract = local_sol_clergy_building_maintenance min = 0 } }",
-        "\tset_variable = { name = sol_location_burghers_net_income value = { value = var:sol_location_burghers_income subtract = local_sol_burghers_building_maintenance min = 0 } }",
-        "\tset_variable = { name = sol_location_commoners_net_income value = { value = var:sol_location_commoners_income subtract = local_sol_commoners_building_maintenance min = 0 } }",
-        "\tset_variable = { name = sol_location_tribesmen_net_income value = { value = var:sol_location_tribesmen_income subtract = local_sol_tribesmen_building_maintenance min = 0 } }",
         "\tset_variable = {",
         "\t\tname = sol_location_total_income",
         "\t\tvalue = {",
@@ -1035,6 +1066,28 @@ def emit_section_20_location_pop_demand(writer: ScriptWriter) -> None:
         "\t\t}",
         "\t}",
         "",
+        "\tset_variable = { name = sol_location_savings_pressure_adjustment value = 0 }",
+        "\tif = {",
+        "\t\tlimit = { exists = owner }",
+        "\t\tif = { limit = { owner = { has_variable = gls_savings_pressure_adjustment } } set_variable = { name = sol_location_savings_pressure_adjustment value = owner.var:gls_savings_pressure_adjustment } }",
+        "\t}",
+        "\tset_variable = { name = sol_location_liquid_funds_multiplier value = { value = 1 add = var:sol_location_savings_pressure_adjustment min = 0 } }",
+        "\tset_variable = { name = sol_location_liquid_funds value = { value = var:sol_location_total_income multiply = var:sol_location_liquid_funds_multiplier } }",
+        "\tset_variable = { name = sol_location_nobles_liquid_funds value = { value = var:sol_location_nobles_net_income multiply = var:sol_location_liquid_funds_multiplier } }",
+        "\tset_variable = { name = sol_location_clergy_liquid_funds value = { value = var:sol_location_clergy_net_income multiply = var:sol_location_liquid_funds_multiplier } }",
+        "\tset_variable = { name = sol_location_burghers_liquid_funds value = { value = var:sol_location_burghers_net_income multiply = var:sol_location_liquid_funds_multiplier } }",
+        "\tset_variable = { name = sol_location_commoners_liquid_funds value = { value = var:sol_location_commoners_net_income multiply = var:sol_location_liquid_funds_multiplier } }",
+        "\tset_variable = { name = sol_location_tribesmen_liquid_funds value = { value = var:sol_location_tribesmen_net_income multiply = var:sol_location_liquid_funds_multiplier } }",
+        "\tsol_pp_prepare_location = yes",
+        *(f"\tremove_local_variable = sol_funds_{name}" for name in cached),
+        "}",
+        "",
+    ])
+    writer.extend([
+        "sol_compute_location_pop_demand = {",
+        "\t# root = location. Raw display coefficient = liquid funds / market-filtered base spending.",
+        "\tsol_compute_substitute_unit_spending = yes",
+        "\tif = { limit = { NOT = { has_variable = sol_engel_funds_prepared } } sol_prepare_location_funds = yes }",
         "\tset_variable = { name = sol_location_nobles_base_spending value = { value = var:sol_unit_spending_nobles multiply = num_pop_type:nobles } }",
         "\tset_variable = { name = sol_location_clergy_base_spending value = { value = var:sol_unit_spending_clergy multiply = num_pop_type:clergy } }",
         "\tset_variable = { name = sol_location_burghers_base_spending value = { value = var:sol_unit_spending_burghers multiply = num_pop_type:burghers } }",
@@ -1058,18 +1111,6 @@ def emit_section_20_location_pop_demand(writer: ScriptWriter) -> None:
         "\tchange_variable = { name = sol_location_base_total_spending add = var:sol_location_soldiers_base_spending }",
         "\tchange_variable = { name = sol_location_base_total_spending add = var:sol_location_tribesmen_base_spending }",
         "",
-        "\tset_variable = { name = sol_location_savings_pressure_adjustment value = 0 }",
-        "\tif = {",
-        "\t\tlimit = { exists = owner }",
-        "\t\tif = { limit = { owner = { has_variable = gls_savings_pressure_adjustment } } set_variable = { name = sol_location_savings_pressure_adjustment value = owner.var:gls_savings_pressure_adjustment } }",
-        "\t}",
-        "\tset_variable = { name = sol_location_liquid_funds_multiplier value = { value = 1 add = var:sol_location_savings_pressure_adjustment min = 0 } }",
-        "\tset_variable = { name = sol_location_liquid_funds value = { value = var:sol_location_total_income multiply = var:sol_location_liquid_funds_multiplier } }",
-        "\tset_variable = { name = sol_location_nobles_liquid_funds value = { value = var:sol_location_nobles_net_income multiply = var:sol_location_liquid_funds_multiplier } }",
-        "\tset_variable = { name = sol_location_clergy_liquid_funds value = { value = var:sol_location_clergy_net_income multiply = var:sol_location_liquid_funds_multiplier } }",
-        "\tset_variable = { name = sol_location_burghers_liquid_funds value = { value = var:sol_location_burghers_net_income multiply = var:sol_location_liquid_funds_multiplier } }",
-        "\tset_variable = { name = sol_location_commoners_liquid_funds value = { value = var:sol_location_commoners_net_income multiply = var:sol_location_liquid_funds_multiplier } }",
-        "\tset_variable = { name = sol_location_tribesmen_liquid_funds value = { value = var:sol_location_tribesmen_net_income multiply = var:sol_location_liquid_funds_multiplier } }",
         "\tset_variable = { name = sol_location_raw_demand_scale value = 1 }",
         "\tif = {",
         "\t\tlimit = { var:sol_location_base_total_spending > 0 }",
@@ -1533,8 +1574,10 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "\t\tevery_owned_location = {",
         "\t\t\tlimit = { is_land = yes }",
         "\t\t\tsol_compute_location_pop_demand = yes",
+        "\t\t\tsol_engel_accumulate_budget_location = yes",
         "\t\t\tsave_scope_as = sol_demand_cached_location",
         "\t\t\tsol_ls_accumulate_country_living_standard = yes",
+        "\t\t\tsol_pp_accumulate_country = yes",
         "\t\t\towner = {",
         "\t\t\t\tchange_variable = { name = sol_country_demand_target_nobles add = scope:sol_demand_cached_location.var:sol_location_nobles_liquid_funds }",
         "\t\t\t\tchange_variable = { name = sol_country_demand_target_clergy add = scope:sol_demand_cached_location.var:sol_location_clergy_liquid_funds }",
@@ -1568,8 +1611,11 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "",
         "sol_solve_country_pop_demand = {",
         "\tsol_ls_reset_country_living_standard = yes",
-        "\tsol_refresh_country_substitution = yes",
+        "\tsol_prepare_country_trade_income = yes",
+        "\tsol_pp_reset_country = yes",
         "\tgls_compute_savings_pressure = yes",
+        "\tsol_refresh_country_substitution = yes",
+        "\tsol_engel_begin_country_budget = yes",
         "\t# Size prefilter, checked before anything else because num_locations is",
         "\t# known up front while the non-empty class count only exists after the",
         "\t# confidence-ordered classification pass has already been paid for.",
@@ -1607,6 +1653,8 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "\t\tsol_solve_country_pop_demand_solver = yes",
         "\t}",
         "\telse = { sol_solve_country_pop_demand_raw_only = yes }",
+        "\tsol_pp_finalize_display = yes",
+        "\tsol_engel_finalize_country = yes",
         "\tsol_ls_finalize_country_living_standard = yes",
         "\tsol_ls_finalize_country_living_standard_yoy = yes",
         "}",
@@ -1720,8 +1768,10 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "\t\tevery_owned_location = {",
         "\t\t\tlimit = { is_land = yes }",
         "\t\t\tsol_compute_location_pop_demand = yes",
+        "\t\t\tsol_engel_accumulate_budget_location = yes",
         "\t\t\tsave_scope_as = sol_demand_cached_location",
         "\t\t\tsol_ls_accumulate_country_living_standard = yes",
+        "\t\t\tsol_pp_accumulate_country = yes",
         "\t\t\towner = {",
         "\t\t\t\tchange_variable = { name = sol_country_demand_target_nobles add = scope:sol_demand_cached_location.var:sol_location_nobles_liquid_funds }",
         "\t\t\t\tchange_variable = { name = sol_country_demand_target_clergy add = scope:sol_demand_cached_location.var:sol_location_clergy_liquid_funds }",
@@ -2693,6 +2743,7 @@ def emit_section_50_panel_stats_stable(writer: ScriptWriter) -> None:
 def emit_section_50_panel_stats_standalone(writer: ScriptWriter) -> None:
     writer.extend([
         "gls_accumulate_panel_stats = {",
+        "\tsol_prepare_country_trade_income = yes",
         "\t# root = country. Reads the final location demand cache for country GUI diagnostics.",
         "\tset_variable = { name = gls_location_count value = 0 }",
         "\tset_variable = { name = gls_location_scale_sum value = 0 }",
@@ -3408,7 +3459,8 @@ def emit_section_50_panel_stats_standalone(writer: ScriptWriter) -> None:
         "\t\tlimit = { num_locations > 0 }",
         "\t\tevery_owned_location = {",
         "\t\t\tlimit = { is_land = yes }",
-        "\t\t\tsol_compute_location_pop_demand = yes",
+        "\t\t\t# Reuse the solve above; do not overwrite its final scale or prepare funds twice.",
+        "\t\t\tif = { limit = { NOT = { has_variable = sol_location_final_demand_scale } } sol_compute_location_pop_demand = yes }",
         "\t\t\tsave_scope_as = gls_cached_location",
         "\t\t\towner = {",
         "\t\t\t\tchange_variable = { name = gls_location_count add = 1 }",
@@ -3486,7 +3538,7 @@ def render_static_sections(
     if target not in {"stable", "sol_standalone"}:
         raise ValueError(f"Unknown target: {target}")
 
-    sections: list[str] = []
+    sections: list[str] = [render_trade_income_effects()]
     for name, emitter in STATIC_EMITTERS:
         if name == "01_stable_gold_transfer_scaling" and target != "stable":
             continue

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate SOL economy surfaces: sheet C balances plus F goods tiers.
 
-The total and five estate rows show raw alpha minus one, available funds and
-baseline spending. The bar maps raw alpha-minus-one linearly on each side of
+The total and five estate rows show Engel purchasing power y minus one, available
+funds and fixed reference basket cost. The bar maps y-minus-one on each side of
 the centered zero (-100%..0%..+200%); the right-aligned raw number is never clamped.
 A single estate ruler, compact funds/base pairs and a gold total row reduce clutter.
 Population distributions and dials are temporarily excluded by user decision.
@@ -16,6 +16,12 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from sol_engel_ui import (
+    STRINGS as ENGEL_STRINGS,
+    tier_bar_assets,
+    render_textformatting as render_engel_textformatting,
+    render_tooltips as render_engel_tooltips,
+)
 from sol_goods_order import GROUP_ORDER, PRIMARY_GROUP  # noqa: E402
 from sol_goods_ui import GROUP_LABELS, GOODS_CONTENT_W, render_goods_vbox  # noqa: E402
 
@@ -71,34 +77,15 @@ def f_sv(scope: str, name: str) -> str:
 
 
 def f_coef(scope: str, funds: str, need: str) -> str:
-    consumed = f"GreaterThan_CFixedPoint({scope}.ScriptValue('{need}'), '(CFixedPoint)0')"
-    ratio = (
-        f"Subtract_CFixedPoint(Divide_CFixedPoint({scope}.ScriptValue('{funds}'), "
-        f"Max_CFixedPoint({scope}.ScriptValue('{need}'), '(CFixedPoint)0.0001')), '(CFixedPoint)1')"
-    )
-    # The raw location pass defaults alpha to 1 when there is no baseline.
-    return f"Select_CFixedPoint({consumed}, {ratio}, '(CFixedPoint)0')"
+    prefix = funds.removesuffix('_funds_display')
+    return f"{scope}.ScriptValue('{prefix}_balance_display')"
 
 
 def f_capacity_components(scope: str, funds: str, need: str) -> tuple[str, str, str]:
-    """Return negative fill, positive fill and cursor position for alpha - 1."""
-    consumed = f"GreaterThan_CFixedPoint({scope}.ScriptValue('{need}'), '(CFixedPoint)0')"
-    ratio = (
-        f"Divide_CFixedPoint({scope}.ScriptValue('{funds}'), "
-        f"Max_CFixedPoint({scope}.ScriptValue('{need}'), '(CFixedPoint)0.0001'))"
-    )
-    bounded_ratio = f"Min_CFixedPoint(Max_CFixedPoint({ratio}, '(CFixedPoint)0'), '(CFixedPoint)1')"
-    negative = f"Select_CFixedPoint({consumed}, Subtract_CFixedPoint('(CFixedPoint)1', {bounded_ratio}), '(CFixedPoint)0')"
-
-    raw = f"Subtract_CFixedPoint({ratio}, '(CFixedPoint)1')"
-    positive_delta = f"Min_CFixedPoint(Max_CFixedPoint({raw}, '(CFixedPoint)0'), '(CFixedPoint)2')"
-    positive_fill = f"Divide_CFixedPoint({positive_delta}, '(CFixedPoint)2')"
-    positive = f"Select_CFixedPoint({consumed}, {positive_fill}, '(CFixedPoint)0')"
-    negative_position = f"Divide_CFixedPoint({bounded_ratio}, '(CFixedPoint)2')"
-    positive_position = f"Add_CFixedPoint('(CFixedPoint)0.5', Divide_CFixedPoint({positive}, '(CFixedPoint)2'))"
-    position = f"Select_CFixedPoint(GreaterThan_CFixedPoint({raw}, '(CFixedPoint)0'), {positive_position}, {negative_position})"
-    position = f"Select_CFixedPoint({consumed}, {position}, '(CFixedPoint)0.5')"
-    return negative, positive, position
+    """Read final values prepared at the economic refresh; no GUI normalization."""
+    prefix = funds.removesuffix('_funds_display')
+    return tuple(f"{scope}.ScriptValue('{prefix}_{field}_display')"
+                 for field in ('negative', 'positive', 'cursor_left'))
 
 
 def balance_axis_position(raw_balance: float) -> float:
@@ -116,13 +103,12 @@ def balance_columns(width: int) -> tuple[int, int, int]:
     return bar_x, values_x - BALANCE_GAP - bar_x, values_x
 
 
-def balance_cursor(base: int, width: int, position: str, height: int = 14) -> list[str]:
+def balance_cursor(base: int, width: int, position: str, height: int = 14, available: str = 'yes') -> list[str]:
     i = T(base)
-    clamped = f"Min_CFixedPoint(Max_CFixedPoint({position}, '(CFixedPoint)0'), '(CFixedPoint)1')"
-    weight = f"FixedPointToInt(Multiply_CFixedPoint({clamped}, '(CFixedPoint)10000'))"
-    remainder = f"Subtract_int32('(int32)10000', {weight})"
+    weight = f"FixedPointToInt({position})"
+    remainder = f"FixedPointToInt({position.replace('_cursor_left_display', '_cursor_right_display')})"
     return [
-        f'{i}hbox = {{ size = {{ {width} {height} }}',
+        f'{i}hbox = {{ size = {{ {width} {height} }} visible = "[{available}]"',
         f'{i}\twidget = {{ layoutpolicy_horizontal = expanding visible = "[GreaterThan_int32({weight}, \'(int32)0\')]" layoutstretchfactor_horizontal = "[{weight}]" }}',
         f'{i}\twidget = {{ size = {{ 2 {height} }} background = {{ texture = "{F_TEX}/bar_tick.dds" texture_density = 2 }} }}',
         f'{i}\twidget = {{ layoutpolicy_horizontal = expanding visible = "[GreaterThan_int32({remainder}, \'(int32)0\')]" layoutstretchfactor_horizontal = "[{remainder}]" }}',
@@ -131,7 +117,7 @@ def balance_cursor(base: int, width: int, position: str, height: int = 14) -> li
 
 
 def capacity_bar(base: int, width: int, negative: str, positive: str,
-                 position: str, height: int = 8) -> list[str]:
+                 position: str, height: int = 8, available: str = 'yes') -> list[str]:
     """Render ticks and centered signed fill; numeric labels live in one ruler."""
     i = T(base)
     negative_value = f"FixedPointToFloat({negative})"
@@ -147,7 +133,7 @@ def capacity_bar(base: int, width: int, negative: str, positive: str,
     for tick_index, raw_balance in enumerate((-.5, 1)):
         x = round(width * balance_axis_position(raw_balance) - .5)
         out.append(f'{i}\twidget = {{ name = "sol_balance_minor_tick_{tick_index}" size = {{ 1 4 }} position = {{ {x} {height // 2} }} background = {{ texture = "{F_TEX}/bar_tick.dds" texture_density = 2 }} }}')
-    out.extend(balance_cursor(base + 1, width, position, height + 4))
+    out.extend(balance_cursor(base + 1, width, position, height + 4, available))
     out.append(f'{i}\twidget = {{ name = "sol_balance_zero_tick" size = {{ 2 {height + 4} }} position = {{ {negative_width - 1} 0 }} background = {{ texture = "{F_TEX}/bar_tick.dds" texture_density = 2 }} }}')
     out.append(f'{i}}}')
     return out
@@ -186,6 +172,7 @@ def balance_row(base: int, scope: str, funds: str, need: str, label: str,
                      'tooltip = "SOL_C_BALANCE_TOOLTIP" alwaystransparent = no')
     out = [
         f'{i}widget = {{ name = "{row_name}" size = {{ {width} {row_h} }}{visibility}',
+        f'{i}\talwaystransparent = no tooltipwidget = {{ sol_engel_{"local" if scope == LOC else "country"}_{estate or "total"}_tooltip = {{ blockoverride "title_icon" {{}} blockoverride "title_text" {{ text = "SOL_ENGEL_TITLE_{(estate or "total").upper()}" }} blockoverride "concept_link_obj" {{}} }} }}',
         f'{i}\tbackground = {{ using = tooltip_table_field_texture alpha = {0.3 if hero else 0.12} }}',
     ]
     if hero:
@@ -197,12 +184,12 @@ def balance_row(base: int, scope: str, funds: str, need: str, label: str,
         f'{i}\ttext_single = {{ name = "sol_balance_label" size = {{ {label_w} {line_h} }} position = {{ {margin} {top} }} autoresize = no fontsize = {14 if hero else 12} align = left|nobaseline text = "{label}" {label_tooltip} }}',
         f'{i}\twidget = {{ size = {{ {bar_w} {16 if hero else 12} }} position = {{ {bar_x} {top + 6} }}',
     ])
-    out.extend(capacity_bar(base + 2, bar_w, negative, positive, position, 12 if hero else 8))
+    out.extend(capacity_bar(base + 2, bar_w, negative, positive, position, 12 if hero else 8, consumed))
     out.extend([
         f'{i}\t}}',
         f'{i}\ttext_single = {{ name = "sol_balance_value" size = {{ {values_w} {line_h} }} position = {{ {values_x} {top} }} autoresize = no fontsize = {24 if hero else 18} align = right|nobaseline visible = "[{consumed}]" raw_text = "[{coef}|+=1%]" }}',
-        f'{i}\ttext_single = {{ name = "sol_balance_no_consumption" size = {{ {values_w} {line_h} }} position = {{ {values_x} {top} }} autoresize = no fontsize = 12 align = right|nobaseline visible = "[Not({consumed})]" text = "SOL_F_DASHBOARD_NO_CONSUMPTION" }}',
-        f'{i}\ttext_single = {{ name = "sol_balance_funds_baseline" size = {{ {width - margin - bar_x} 14 }} position = {{ {bar_x} {top + line_h} }} autoresize = no fontsize = 11 align = right|nobaseline raw_text = "#color_gray [{f_sv(scope, funds)}|2] / [{f_sv(scope, need)}|2]#!" tooltip = "SOL_C_FUNDS_BASELINE_TOOLTIP" alwaystransparent = no }}',
+        f'{i}\ttext_single = {{ name = "sol_balance_no_consumption" size = {{ {values_w} {line_h} }} position = {{ {values_x} {top} }} autoresize = no fontsize = 12 align = right|nobaseline visible = "[Not({consumed})]" raw_text = "—" }}',
+        f'{i}\ttext_single = {{ name = "sol_balance_funds_baseline" size = {{ {width - margin - bar_x} 14 }} position = {{ {bar_x} {top + line_h} }} autoresize = no fontsize = 11 align = right|nobaseline visible = "[{consumed}]" raw_text = "#color_gray [{f_sv(scope, funds)}|2] / [{f_sv(scope, need)}|2]#!" tooltip = "SOL_C_FUNDS_BASELINE_TOOLTIP" alwaystransparent = no }}',
         f'{i}}}',
     ])
     return out
@@ -210,10 +197,9 @@ def balance_row(base: int, scope: str, funds: str, need: str, label: str,
 
 def balance_sections(base: int, scope: str, prefix: str, width: int) -> list[str]:
     i = T(base)
-    total_prefix = "local_sol" if prefix == "local_sol" else "gls_country"
     out = [f'{i}# SOL_UI_SECTION overall_balance', f'{i}vbox = {{ layoutpolicy_horizontal = expanding spacing = 3']
-    out.extend(balance_row(base + 1, scope, total_prefix + "_liquid_funds_display",
-                           total_prefix + "_base_spending_display", "SOL_C_BALANCE_TITLE", width, True))
+    out.extend(balance_row(base + 1, scope, "sol_pp_total_funds_display",
+                           "sol_pp_total_basket_display", "SOL_C_BALANCE_TITLE", width, True))
     out.extend([f'{i}\t# SOL_UI_SECTION estate_balances',
                 f'{i}\ttext_single = {{ autoresize = yes fontsize = 13 align = left|nobaseline text = "SOL_C_ESTATE_HEADER" }}'])
     bar_x, bar_w, _ = balance_columns(width)
@@ -224,8 +210,8 @@ def balance_sections(base: int, scope: str, prefix: str, width: int) -> list[str
     out.extend(balance_scale(base + 3, bar_w))
     out.extend([f'{i}\t\t}}', f'{i}\t}}'])
     for estate in F_ESTATES:
-        out.extend(balance_row(base + 1, scope, f"{prefix}_{estate}_liquid_display",
-                               f"{prefix}_{estate}_base_display", f"SOL_ESTATE_{estate.upper()}", width,
+        out.extend(balance_row(base + 1, scope, f"sol_pp_{estate}_funds_display",
+                               f"sol_pp_{estate}_basket_display", f"SOL_ESTATE_{estate.upper()}", width,
                                estate=estate))
     out.extend([f'{i}}}'])
     return out
@@ -285,8 +271,8 @@ UI_STRINGS = {
         "SOL_C_ESTATE_HEADER": "Estate purchasing power",
         "SOL_C_FUNDS_SHORT": "Funds",
         "SOL_C_BASELINE_SHORT": "Base",
-        "SOL_C_FUNDS_BASELINE_TOOLTIP": "Available funds / baseline consumption. The first number is money available for consumption; the second is the cost of the baseline basket.",
-        "SOL_C_BALANCE_TOOLTIP": "Raw purchasing power = available funds / baseline consumption - 1. The bar uses separate linear scales from -100% to 0% and from 0% to +200%; the number shows the full raw value.",
+        "SOL_C_FUNDS_BASELINE_TOOLTIP": "Available funds / fixed reference basket cost, matching the Engel input y. National totals add funds and reference costs before division.",
+        "SOL_C_BALANCE_TOOLTIP": "Purchasing power = Engel y - 1, where y is available funds / fixed reference basket cost. At y = 1 the bar reads 0%; at y = 2 it reads +100%. Market prices and substitution weights do not change the reference cost. The bar spans -100% to +200%; the number is not clamped.",
         "SOL_F_DASHBOARD_FUNDS": "Available funds",
         "SOL_F_DASHBOARD_BASELINE": "Baseline consumption",
         "SOL_F_DASHBOARD_NO_CONSUMPTION": "No consumption",
@@ -306,7 +292,7 @@ UI_STRINGS = {
         "SOL_SUB_REFRESH_YEAR": "Substitution refresh year",
         "SOL_SUB_GOODS_COUNT": "Eligible substitute goods",
         "SOL_SUB_MAX_SIZE": "Largest substitution modifier",
-        "SOL_SUB_MULTIPLIER": "Country substitution multiplier",
+        "SOL_SUB_MULTIPLIER": "Total country demand factor",
         "SOL_SUB_PRICE_WEIGHT": "Market price tier weight",
         "SOL_SUB_PRICE_PENDING": "Market price data pending",
         "SOL_SUB_STATUS": "Goods substitution",
@@ -330,8 +316,8 @@ UI_STRINGS = {
         "SOL_C_ESTATE_HEADER": "各阶层购买力",
         "SOL_C_FUNDS_SHORT": "资金",
         "SOL_C_BASELINE_SHORT": "基准",
-        "SOL_C_FUNDS_BASELINE_TOOLTIP": "可支配资金 / 基准消费。前一个数字为可用于消费的资金，后一个数字为基准消费篮子的支出。",
-        "SOL_C_BALANCE_TOOLTIP": "原始购买力＝可支配资金 / 基准消费 - 1。进度条在 0% 两侧分别线性显示（-100% 至 +200%）；数字仍显示完整原值。",
+        "SOL_C_FUNDS_BASELINE_TOOLTIP": "可支配资金 / 固定参考篮子成本，与恩格尔曲线输入 y 一致。国家总计先分别加总资金和参考成本，再相除。",
+        "SOL_C_BALANCE_TOOLTIP": "购买力＝恩格尔输入 y − 1，y＝可支配资金 / 固定参考篮子成本。y＝1 时显示 0%，y＝2 时显示 +100%。市场价格和商品替代权重不会改变参考成本。进度条范围为 −100% 至 +200%，数字显示完整值。",
         "SOL_F_DASHBOARD_FUNDS": "可支配资金",
         "SOL_F_DASHBOARD_BASELINE": "基准消费",
         "SOL_F_DASHBOARD_NO_CONSUMPTION": "无消费",
@@ -351,7 +337,7 @@ UI_STRINGS = {
         "SOL_SUB_REFRESH_YEAR": "替代刷新年份",
         "SOL_SUB_GOODS_COUNT": "参与替代商品数",
         "SOL_SUB_MAX_SIZE": "最大替代修正幅度",
-        "SOL_SUB_MULTIPLIER": "国家替代倍率",
+        "SOL_SUB_MULTIPLIER": "国家需求总倍率",
         "SOL_SUB_PRICE_WEIGHT": "市场价格档位权重",
         "SOL_SUB_PRICE_PENDING": "市场价格数据待刷新",
         "SOL_SUB_STATUS": "商品替代",
@@ -383,7 +369,7 @@ def localization_files(roots: tuple[Path, ...] = TARGETS) -> dict[Path, str]:
     result: dict[Path, str] = {}
     for language, strings in UI_STRINGS.items():
         lines = [f"l_{language}:", " # === SOL Living Standard UI vocabulary ==="]
-        for key, value in strings.items():
+        for key, value in {**strings, **ENGEL_STRINGS[language]}.items():
             lines.append(f' {key}: "{value}"')
         for suffix, value in ESTATE_NAMES[language].items():
             lines.append(f' SOL_ESTATE_{suffix}: "{value}"')
@@ -466,6 +452,8 @@ def _outputs(roots: tuple[Path, ...] = TARGETS) -> dict[Path, str]:
             result[root / kit_path] = kit
         result[root / "in_game" / "gui" / "SOL_economy_local.gui"] = render_tooltip(goods)
         result[root / "in_game" / "gui" / "SOL_location_widgets.gui"] = render_location_widgets()
+        result[root / "in_game" / "gui" / "SOL_engel_tooltips.gui"] = render_engel_tooltips()
+        result[root / "main_menu" / "gui" / "SOL_textformatting.gui"] = render_engel_textformatting()
         result[
             root / "in_game" / "gui" / "panels" / "situation" / "global_living_standard.gui"
         ] = render_panel(goods)
@@ -505,7 +493,12 @@ def main() -> None:
         payload = content.encode("utf-8")
         if path.suffix == ".yml":
             payload = UTF8_BOM + payload
-        elif path.name not in ("SOL_living_standard_kit.gui", "SOL_location_widgets.gui"):
+        elif path.name not in (
+            "SOL_living_standard_kit.gui",
+            "SOL_location_widgets.gui",
+            "SOL_engel_tooltips.gui",
+            "SOL_textformatting.gui",
+        ):
             _validate(content, str(relative))
         if args.check:
             current = path.read_bytes() if path.exists() else None
@@ -518,6 +511,16 @@ def main() -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(payload)
         print(f"[OK] Written: {relative}")
+    for root in roots:
+        for name, payload in tier_bar_assets().items():
+            path = root / "in_game/gfx/interface/sol_proto" / name
+            if args.check:
+                if not path.exists() or path.read_bytes() != payload:
+                    print(f"[FAIL] Out of date: {path.relative_to(REPO_ROOT)}")
+                    ok = False
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(payload)
     if args.check and not ok:
         raise SystemExit(1)
 

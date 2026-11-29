@@ -10,6 +10,8 @@ if hasattr(sys.stdout, "reconfigure"):
 from test_sol_lshud_ranking import RankingRuntime, country
 from test_sol_substitution import Scope, parse
 from sol_map_modes_source import MAP_MODES
+from sol_engel_runtime import display_schema
+from sol_goods_order import PRIMARY_GROUP
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -18,7 +20,7 @@ class MapRuntime(RankingRuntime):
     def __init__(self, target="stable", countries=()):
         super().__init__(list(countries))
         root = ROOT / "src" / target / "in_game/common"
-        for filename in ("SOL_map_values.txt", "SOL_economy_values.txt"):
+        for filename in ("SOL_map_values.txt", "SOL_economy_values.txt", "SOL_country_substitute_values.txt"):
             self.script_values.update({n.key: n.value for n in parse(
                 (root / "script_values" / filename).read_text(encoding="utf-8-sig"))})
 
@@ -31,6 +33,8 @@ class MapRuntime(RankingRuntime):
         return super().value(node, scope, initial)
 
     def test(self, node, scope):
+        if node.key == "sol_map_is_on":
+            return node.value == "yes"
         if node.key == "has_owner":
             return (scope.owner is not None) == (node.value == "yes")
         if node.key == "owner" and isinstance(node.value, list):
@@ -99,9 +103,28 @@ class MapModeTests(unittest.TestCase):
             for funds, baseline, expected in ((0, 10, -1), (5, 10, -.5), (10, 10, 0),
                                                (20, 10, 1), (30, 10, 2), (100, 10, 9), (10, 0, 0)):
                 for final_scale in (.01, 100):
-                    location.variables.update(sol_location_liquid_funds=funds, sol_location_base_total_spending=baseline,
+                    location.variables.update(sol_pp_ready=1,sol_pp_ui_schema=display_schema(PRIMARY_GROUP),
+                                              sol_pp_total_balance=funds/baseline-1 if baseline else 0,
+                                              sol_pp_total_funds=funds,sol_pp_total_basket=baseline,
+                                              sol_location_liquid_funds=999, sol_location_base_total_spending=.001,
                                               sol_location_final_demand_scale=final_scale)
                     self.assertEqual(runtime.value("sol_map_purchasing_power_value", location), expected)
+
+    def test_old_pp_cache_without_ui_schema_is_pending_on_map(self):
+        runtime=MapRuntime()
+        location=Scope('location',owner=country(10),variables={'sol_pp_ready':1,'sol_pp_total_basket':100,'sol_pp_total_funds':150})
+        path=ROOT/'src/stable/in_game/gfx/map/map_modes/SOL_map_modes.txt'
+        mode=next(n for n in parse(path.read_text(encoding='utf-8-sig')) if n.key=='sol_purchasing_power')
+        fields={n.key:n.value for n in mode.value}
+        branch=next(n for n in fields['map_color'] if n.key=='if')
+        limit=next(n.value for n in branch.value if n.key=='limit')
+        self.assertFalse(runtime.condition(limit,location))
+        selected=None
+        for node in fields['tooltip_key']:
+            condition=next((n.value for n in node.value if n.key=='limit'),[])
+            if runtime.condition(condition,location):
+                selected=next(n.value for n in node.value if n.key=='value');break
+        self.assertEqual(selected,'SOL_MAP_PENDING')
 
     def test_rank_colors_follow_overall_rank_including_single_country(self):
         countries = [country(sol) for sol in (10, 30, 20)]

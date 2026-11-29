@@ -9,6 +9,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from test_sol_substitution import Runtime, Scope, parse
+from sol_trade_income_source import render_values as render_trade_values
 from gen_market_unit_consumption import _load_good_rows
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +21,7 @@ TAX_KEYS = ("nobles_estate", "clergy_estate", "burghers_estate", "peasants_estat
 class WealthRuntime(Runtime):
     def __init__(self, target):
         super().__init__(_load_good_rows())
+        self.script_values.update({n.key: n.value for n in parse(render_trade_values())})
         self.script_values.update({n.key: n.value for n in parse(
             (ROOT / "src" / target / "in_game/common/script_values/SOL_pop_values.txt").read_text(encoding="utf-8-sig"))})
 

@@ -6,6 +6,9 @@ from __future__ import annotations
 import sys
 import re
 import unittest
+import tempfile
+import os
+from unittest.mock import patch
 from decimal import Decimal
 from pathlib import Path
 
@@ -28,6 +31,67 @@ DATABASE_OPERATIONS = (
 )
 
 
+class PPPathTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.repo = self.root / "projects" / "sol"
+        self.repo.mkdir(parents=True)
+        self.env = patch.dict(os.environ, {"SOL_PP_ROOT": ""})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    def upstream(self, parent):
+        path = parent / pp.PP_RELATIVE_ROOT
+        (path / ".metadata").mkdir(parents=True)
+        (path / ".metadata/metadata.json").write_text('{}', encoding='utf-8')
+        return path
+
+    def worktree(self, relative=False):
+        tree = self.root / "isolated" / "engel" / "sol"
+        tree.mkdir(parents=True)
+        gitdir = self.repo / ".git" / "worktrees" / "engel"
+        gitdir.mkdir(parents=True)
+        (gitdir / "commondir").write_text('../..', encoding='utf-8')
+        target = os.path.relpath(gitdir, tree) if relative else str(gitdir)
+        (tree / ".git").write_text('gitdir: ' + target, encoding='utf-8')
+        return tree
+
+    def test_regular_checkout_and_export(self):
+        expected = self.upstream(self.repo.parent)
+        self.assertEqual(pp._resolve_pp_root(self.repo), expected)
+        (self.repo / '.git').mkdir()
+        self.assertEqual(pp._resolve_pp_root(self.repo), expected)
+
+    def test_worktree_absolute_link(self):
+        expected = self.upstream(self.repo.parent)
+        self.assertEqual(pp._resolve_pp_root(self.worktree()), expected)
+
+    def test_worktree_relative_link(self):
+        expected = self.upstream(self.repo.parent)
+        self.assertEqual(pp._resolve_pp_root(self.worktree(relative=True)), expected)
+
+    def test_local_upstream_has_priority(self):
+        self.upstream(self.repo.parent)
+        tree = self.worktree()
+        expected = self.upstream(tree.parent)
+        self.assertEqual(pp._resolve_pp_root(tree), expected)
+
+    def test_explicit_missing_override_is_not_ignored(self):
+        self.upstream(self.repo.parent)
+        explicit = self.root / 'custom missing mod'
+        with patch.dict(os.environ, {'SOL_PP_ROOT': str(explicit)}):
+            self.assertEqual(pp._resolve_pp_root(self.repo), explicit)
+
+    def test_missing_and_malformed_git_links(self):
+        (self.repo / '.git').write_text('malformed', encoding='utf-8')
+        self.assertEqual(pp._resolve_pp_root(self.repo), self.repo.parent / pp.PP_RELATIVE_ROOT)
+        with patch.object(pp, 'PP_METADATA', self.root / 'missing/metadata.json'):
+            with self.assertRaisesRegex(ValueError, 'Set SOL_PP_ROOT'):
+                pp._validate_pp_version()
+
+
 class PPCompatibilityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -35,14 +99,21 @@ class PPCompatibilityTests(unittest.TestCase):
 
     def test_silk_is_compat_only_luxury_member(self) -> None:
         outputs = pp._render_outputs()
-        self.assertIn("sol_substitute_silk", outputs[pp.EFFECTS_OUTPUT])
+        effects = outputs[pp.EFFECTS_OUTPUT]
+        self.assertIn("potential_trigger = { has_variable = sol_sub_size_silk }", outputs[pp.AUTO_MODIFIERS_OUTPUT])
+        self.assertIn("limit = { has_variable = sol_sub_size_silk } value = var:sol_sub_size_silk", outputs[pp.VALUES_OUTPUT])
+        self.assertIn("subtract = sol_substitute_silk_scale", effects)
+        for effect in ("sol_refresh_country_substitution", "sol_clear_country_substitution"):
+            body = pp._find_named_block_in_text(effects, "REPLACE:" + effect, str(pp.EFFECTS_OUTPUT))
+            self.assertIn("remove_variable = sol_sub_size_lumber", body)
+            self.assertIn("remove_variable = sol_sub_size_silk", body)
         self.assertNotIn("silk", (ROOT / "data/goods_weights.csv").read_text(encoding="utf-8"))
         for target in ("stable", "sol_standalone"):
             for path in (ROOT / "src" / target).rglob("*.txt"):
                 self.assertNotIn("sol_substitute_silk", path.read_text(encoding="utf-8-sig"))
 
     def test_luxury_budget_is_preserved_when_silk_is_added(self) -> None:
-        base_rows = {good: (price, quantities) for good, price, quantities in pp._load_good_rows()}
+        base_rows = {good: (price, quantities) for good, price, quantities in pp._load_compatibility_good_rows()}
         compat_rows = {good: (price, quantities) for good, price, quantities in pp._compat_good_rows()}
         for pop_type in pp.POP_TYPES:
             old_budget = sum(
@@ -58,7 +129,7 @@ class PPCompatibilityTests(unittest.TestCase):
                 self.assertLessEqual(abs(new_budget / target_budget - 1), 0.05)
 
     def test_pp_baskets_use_save_medians_and_two_significant_digits(self) -> None:
-        base = {good: quantities for good, _price, quantities in pp._load_good_rows()}
+        base = {good: quantities for good, _price, quantities in pp._load_compatibility_good_rows()}
         calibrated = {good: quantities for good, _price, quantities in pp._compat_good_rows()}
         self.assertEqual(pp.PP_BASKET_MULTIPLIERS["nobles"], 2.0)
         self.assertEqual(pp.PP_BASKET_MULTIPLIERS["clergy"], 2.0)
@@ -185,7 +256,7 @@ class PPCompatibilityTests(unittest.TestCase):
             upstream_keys = set()
             upstream_roots = (
                 ROOT / "src/stable/main_menu/localization" / language,
-                ROOT.parent / "prosper-or-perish-upstream" / "mod" / "Prosper or Perish (Population Growth & Food Rework)" / "main_menu/localization" / language,
+                pp.PP_ROOT / "main_menu/localization" / language,
             )
             for loc_root in upstream_roots:
                 if not loc_root.exists():
@@ -200,7 +271,7 @@ class PPCompatibilityTests(unittest.TestCase):
     def test_loaded_sol_pp_stack_has_no_plain_key_collisions(self) -> None:
         roots = {
             "SOL": ROOT / "src/stable",
-            "PP": ROOT.parent / "prosper-or-perish-upstream" / "mod" / "Prosper or Perish (Population Growth & Food Rework)",
+            "PP": pp.PP_ROOT,
             "COMPATCH": ROOT / "src/sol_pp_compatibility_submod",
         }
         objects = {}
