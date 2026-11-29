@@ -559,7 +559,7 @@ def _render_effects(rows: List[Dict[str, object]]) -> str:
     from sol_substitution import render_location_spending
     text = _read(STABLE_EFFECTS)
     combined_rows = _combined_good_rows(rows)
-    refresh = _generate_refresh_block(combined_rows, profile=load_jtg_profile())
+    refresh = _generate_refresh_block(combined_rows, profile=load_jtg_profile(), target="sol_jtg_compatibility_submod")
     block_start, block_end = _find_effect_block(text)
     text = text[:block_start] + refresh + text[block_end:]
 

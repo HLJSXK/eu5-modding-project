@@ -587,7 +587,7 @@ def _render_values_and_refresh(
     values += 'REPLACE:'+render_target_goods_ready([g for g,_,q in rows],target='sol_mnt_compatibility_submod')
     values += render_ui_ready([g for g,_,q in rows],target='sol_mnt_compatibility_submod').replace('sol_pp_ui_ready_display =', 'REPLACE:sol_pp_ui_ready_display =').replace('sol_engel_ui_ready_display =', 'REPLACE:sol_engel_ui_ready_display =')
 
-    refresh = _generate_refresh_block(rows, calibrated_base=False)
+    refresh = _generate_refresh_block(rows, target="sol_mnt_compatibility_submod")
     refresh = refresh.replace(
         "sol_refresh_market_pop_demand_maps = {",
         "REPLACE:sol_refresh_market_pop_demand_maps = {",

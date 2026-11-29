@@ -97,6 +97,7 @@ class EngelTests(unittest.TestCase):
         for pop in POPS:
             for good,price in m.prices.items():
                 rt.maps[(f'sol_market_good_spending_{pop}_{good}',id(m))]=rt.quantities[f'sol_unit_consumption_{pop}_{good}']*min(price,rt.prices[good])
+        rt.sum_base_spending(m)
         country=Scope('country')
         pops={'nobles':2*scale,'clergy':3*scale,'burghers':4*scale,'laborers':5*scale,'peasants':7*scale,'soldiers':2*scale}
         loc=Scope('location',owner=country,market=m,pops=pops)
@@ -264,6 +265,7 @@ class EngelTests(unittest.TestCase):
         rt,c,l,m=self.fixture();l.pops={'nobles':5}
         # The budget display stays populated when no goods can be allocated.
         for g in rt.prices:rt.maps[('sol_market_consumes_'+g,id(m))]=0
+        rt.refresh_factors(m)
         rt.run('sol_refresh_country_substitution',c);self.finalize(rt,c)
         self.assertEqual(c.variables['sol_engel_total_allocated_sum'],0)
         self.assertGreater(c.variables['sol_engel_total_sum'],0)
@@ -397,6 +399,7 @@ class EngelTests(unittest.TestCase):
         self.assertEqual(first,[g.identity for g in c.lists['sol_engel_total_goods_order']])
         # Remove all supply: no stale positive rows may remain.
         for g in rt.prices:rt.maps[('sol_market_consumes_'+g,id(m))]=0
+        rt.refresh_factors(m)
         rt.run('sol_refresh_country_substitution',c);self.assert_sorted_goods(rt,c)
         self.assertEqual(rt.value('sol_engel_target_goods_ready_display',c),1)
         self.assertFalse(c.lists.get('sol_engel_total_goods_order',[]))
@@ -410,7 +413,7 @@ class EngelTests(unittest.TestCase):
         rt, country, location, _ = self.fixture()
         refresh = 'sol_refresh_country_substitution'
         rt.run(refresh, country)
-        expected = {k: v for k, v in country.variables.items() if k.startswith(('sol_sub_size_', 'sol_sub_multiplier_', 'sol_good_effective_', 'sol_sub_hud_good_'))}
+        expected = {k: v for k, v in country.variables.items() if k.startswith(('sol_sub_size_', 'sol_sub_multiplier_', 'sol_good_effective_'))}
         markers = ('sol_engel_target_goods_v2_ready', 'sol_engel_goods_order_v3_ready', 'sol_engel_goods_ui_schema')
         for marker in markers:
             # Even a partial old save with just one of the three markers must clear.
@@ -434,7 +437,11 @@ class EngelTests(unittest.TestCase):
                 self.assertEqual(rt.value('sol_engel_ready_display', location), 1)
                 self.assertEqual(rt.value('sol_pp_ready_display', location), 1)
                 self.assertGreater(country.variables['sol_engel_commoners_sum'], 0)
-                self.assertEqual({key: country.variables[key] for key in expected}, expected)
+                for key, value in expected.items():
+                    self.assertAlmostEqual(country.variables[key], value, places=5, msg=key)
+                self.assertFalse(any(k.startswith('sol_sub_hud_good_') for k in country.variables))
+                self.assertEqual(rt.calls['sol_clear_substitution_hud_goods'] - before['sol_clear_substitution_hud_goods'], 1)
+                self.assertEqual(rt.calls['sol_refresh_substitution_hud_goods'], before['sol_refresh_substitution_hud_goods'])
                 self.assertFalse(rt.local_context)
             country.human = True
             rt.run(refresh, country)
@@ -510,7 +517,8 @@ class EngelTests(unittest.TestCase):
                 keep.append(n)
             return keep
         refresh = 'sol_refresh_country_substitution'
-        other.effects[refresh] = strip(other.effects[refresh])
+        for effect in (refresh, "sol_sub_allocate_market"):
+            other.effects[effect] = strip(other.effects[effect])
         rt.run('sol_refresh_country_substitution',c);other.run('sol_refresh_country_substitution',c2)
         self.assertEqual({k:v for k,v in c.variables.items() if not k.startswith('sol_engel_')},{k:v for k,v in c2.variables.items() if not k.startswith('sol_engel_')})
         self.assertEqual(l.variables,l2.variables)
@@ -553,6 +561,7 @@ class EngelTests(unittest.TestCase):
                     for key in rt.maps:
                         if key[0].startswith('sol_market_good_spending_'):
                             rt.maps[key] = 0
+                    rt.sum_base_spending(market)
                 rt.effects['sol_country_demand_log_refresh'] = []
                 for i in range(1, size - 1):
                     country.locations.append(Scope('location', owner=country, market=market,
@@ -657,6 +666,7 @@ class EngelTests(unittest.TestCase):
                     subs=profile.subscriptions
                     extra=jtg.SUBSTITUTION_OUTPUT
                 rt=EngelRuntime()
+                rt.target = target
                 rt.prices={g:p for g,p,_ in rows}
                 rt.quantities={f'sol_unit_consumption_{p}_{g}':round(q[p],5) for g,_,q in rows for p in POPS}
                 base = 'sol_standalone' if target == 'sol_standalone' else 'stable'

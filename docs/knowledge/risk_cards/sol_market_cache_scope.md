@@ -2,9 +2,11 @@
 
 Evidence date: 2026-11-15. This card applies the existing shared rule `market_scope_set_variable_unsupported`; it does not define a duplicate anti-pattern ID or claim in-game repair acceptance.
 
-## Active no-profile implementation (2026-11-19)
+## Active market cache (2026-11-30)
 
-The active refresh uses market-keyed population maps for six subscribed occupations and their commoner subtotal, plus three adjusted-population maps per active Engel pool. Each country removes all 19 scratch keys after processing its market. The seven annual base-spending maps persist alongside their market-good costs. The country/market unit-spending cache carries a country owner guard. Historical diet/profile maps below document the storage and macro failures that informed this contract. The current path uses no profile buckets, lookup or cleanup. See [current demand authority](sol_demand_budgets.md).
+Annual refresh stores supply, spending and substitution factors under actual market keys. It writes zero for unsupplied goods and stamps completion after publishing all factors and unit costs. Stable and standalone share schema 4201. PP uses 4202, M&T 4203 and JTG 4204. Country refresh probes every present market and rebuilds the world tables if any marker is absent or stale. Spending misses on a current market read base costs and nonzero effective-demand adjustments directly. Legacy misses guard individual keys.
+
+A single-market country keeps its seven population totals and twelve adjusted populations in locals. A multi-market country collects the same quantities with 19 market-keyed scratch maps and removes each entry after loading it. Both paths allocate inside the actual market and clear their local totals. Historical diet/profile maps below document earlier storage and macro failures. See [current demand authority](sol_demand_budgets.md).
 
 ## Capability comes before API registration
 

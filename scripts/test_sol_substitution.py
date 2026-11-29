@@ -7,6 +7,7 @@ from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -20,6 +21,19 @@ from gen_market_unit_consumption import _load_good_rows
 from sol_engel_runtime import ACTIVE_POOLS, fmt
 from sol_substitution import CORE, GROUPS, CONFIG, POPS, HUD_GOODS, HUD_ICON_PREFIX, price_weight, response, aggregate, render_country_runtime, render_location_spending, render_modifiers, render_values, market_details
 from gen_whole_group_baskets import validate_baskets, read_quantities, load_subscriptions, round_component
+
+
+@lru_cache(maxsize=None)
+def shipped_market_refresh(target):
+    from gen_market_unit_consumption import _find_effect_block
+    filename = {
+        'sol_pp_compatibility_submod': 'zz_A_SOL_economy_effects.txt',
+        'sol_mnt_compatibility_submod': 'zz_SOL_MnT_compat_effects.txt',
+        'sol_jtg_compatibility_submod': 'zz_A_SOL_economy_effects.txt',
+    }.get(target, 'A_SOL_economy_effects.txt')
+    source = (ROOT / 'src' / target / 'in_game/common/scripted_effects' / filename).read_text(encoding='utf-8-sig')
+    start, end = _find_effect_block(source)
+    return parse(source[start:end])[0].value
 
 
 @dataclass(eq=False)
@@ -55,6 +69,8 @@ class Runtime:
         self.quantities = {f'sol_unit_consumption_{pop}_{good}': round(q[pop], 5)
                            for good, _, q in rows for pop in POPS}
         self.prices = {good: price for good, price, _ in rows}
+        self.target = "stable"
+        self.world_markets = []
         self.maps = {}
         self.saved = {}
         self.enabled = enabled
@@ -138,6 +154,7 @@ class Runtime:
         if node.startswith('global_variable_map('):
             name, key = node[len('global_variable_map('):-1].split('|')
             return self.maps[(name, id(self.value(key, scope)))]
+        if node.startswith('goods_supply_in_market(goods:'): return scope.supply.get(node[len('goods_supply_in_market(goods:'):-1], 0)
         if node.startswith('market_price(goods:'): return getattr(scope, 'prices', self.prices)[node[len('market_price(goods:'):-1]]
         if node.startswith('default_price(goods:'): return self.prices[node[len('default_price(goods:'):-1]]
         if node == 'local_commoner_population': return sum(scope.pops.get(p, 0.) for p in ('laborers', 'peasants', 'soldiers'))
@@ -344,6 +361,9 @@ class Runtime:
                 body = [n for n in val if n.key not in ('limit', 'max', 'order_by', 'check_range_bounds')]
                 for loc in eligible[:int(fields['max'])]:
                     self.execute(body, loc)
+            elif key == 'every_market_in_world':
+                for market in self.world_markets:
+                    self.execute(val, market)
             elif key == 'every_market_present_in_country':
                 limits = next((n.value for n in val if n.key == 'limit'), [])
                 markets = dict.fromkeys(loc.market for loc in scope.locations if loc.market is not None)
@@ -378,12 +398,36 @@ class Runtime:
 
     def market(self, weights, supplied=None):
         market = Scope('market')
-        self.maps[('sol_market_substitute_cache', id(market))] = 1
+        self.world_markets.append(market)
         supplied = set(weights) if supplied is None else supplied
-        for good, weight in weights.items():
-            self.maps[(f'sol_market_substitute_weight_{good}', id(market))] = weight
-            self.maps[(f'sol_market_consumes_{good}', id(market))] = int(good in supplied)
+        market.supply = {good: 1 for good in supplied}
+        ratios = {.25: 2.5, .5: 2, .75: 1.5, 1: 1, 1.25: .75, 1.5: .5, 2: .3}
+        market.prices = {g: p * ratios[weights.get(g, 1)] for g, p in self.prices.items()}
+        # Seed the numerical input maps, then execute the shipped table publisher.
+        for good in set(CORE) | self.prices.keys():
+            self.maps[f'sol_market_consumes_{good}', id(market)] = int(good in supplied)
+            self.maps[f'sol_market_substitute_weight_{good}', id(market)] = weights.get(good, 1)
+            for pop in POPS:
+                if self.quantities.get(f'sol_unit_consumption_{pop}_{good}', 0) > 0:
+                    self.maps[f'sol_market_good_spending_{pop}_{good}', id(market)] = 0
+        for pop in POPS:
+            self.maps['sol_market_base_spending_'+pop, id(market)] = 0
+        self.refresh_factors(market)
         return market
+
+    def refresh_factors(self, market):
+        body = next(n.value for n in shipped_market_refresh(self.target) if n.key == 'every_market_in_world')
+        start = next(i for i, n in enumerate(body) if n.key == 'set_local_variable'
+                     and n.value[0].value == 'sol_sub_group_count')
+        end = next(i for i, n in enumerate(body) if n.key == 'add_to_global_variable_map'
+                   and n.value[0].value == 'sol_market_substitute_cache')
+        self.saved['sol_market_cache'] = market
+        self.execute(body[start:end+1], market)
+
+    def sum_base_spending(self, market):
+        for pop in POPS:
+            self.maps['sol_market_base_spending_'+pop, id(market)] = sum(
+                self.maps.get((f'sol_market_good_spending_{pop}_{g}', id(market)), 0) for g in self.prices)
 
 
 class SubstitutionTests(unittest.TestCase):
@@ -491,6 +535,7 @@ class SubstitutionTests(unittest.TestCase):
         other.locations = [otherloc]
         rt.maps[('sol_market_good_spending_nobles_cloth', id(loc.market))] = 10
         rt.maps[('sol_market_good_spending_nobles_leather', id(loc.market))] = 20
+        rt.sum_base_spending(loc.market)
         for owner, location in ((country, loc), (other, otherloc)):
             rt.run('sol_refresh_country_substitution', owner)
             rt.run('sol_compute_substitute_unit_spending', location)
@@ -552,6 +597,7 @@ class SubstitutionTests(unittest.TestCase):
     def test_missing_supply_and_pp_frozen_goods(self):
         rt, country, loc = self.fixture({'cloth': .5, 'leather': 1})
         rt.maps[('sol_market_consumes_leather', id(loc.market))] = 0
+        rt.refresh_factors(loc.market)
         rt.run('sol_refresh_country_substitution', country)
         # With only cloth supplied its current and neutral group weights coincide.
         self.assertEqual(country.variables['sol_sub_multiplier_cloth'], 1)
@@ -570,6 +616,7 @@ class SubstitutionTests(unittest.TestCase):
                 rt, country, loc = self.fixture({'olives': 2, 'salt': 1, 'sugar': 1})
                 loc.pops = pops
                 rt.maps['sol_market_consumes_sugar', id(loc.market)] = 0
+                rt.refresh_factors(loc.market)
                 rt.run('sol_refresh_country_substitution', country)
                 q = {g: row for g, _, row in self.rows}
                 weights = {'olives': 2, 'salt': 1, 'sugar': 1}
@@ -604,6 +651,7 @@ class SubstitutionTests(unittest.TestCase):
         start = next(i for i, n in enumerate(refresh) if writes(n, 'sol_sub_size_cloth'))
         stop = next(i for i in range(start, len(refresh)) if refresh[i].key == 'remove_local_variable' and refresh[i].value == 'sol_sub_base_cloth')
         rt.maps[('sol_market_good_spending_nobles_cloth', id(loc.market))] = 10
+        rt.sum_base_spending(loc.market)
         for magnitude in (.01999, .02, .02001):
             for sign in (-1, 1):
                 with self.subTest(magnitude=magnitude, sign=sign):
@@ -620,7 +668,7 @@ class SubstitutionTests(unittest.TestCase):
                         self.assertEqual(rt.auto_strength('cloth', country), size)
                     rt.maps.pop(('sol_country_market_spending_owner', id(loc.market)), None)
                     rt.run('sol_compute_substitute_unit_spending', loc)
-                    self.assertEqual(loc.variables['sol_unit_spending_nobles'], 10*(magnitude + size))
+                    self.assertAlmostEqual(loc.variables['sol_unit_spending_nobles'], 10*(magnitude + size))
 
     def test_engel_targets_and_published_sizes_across_prices_and_shortages(self):
         # The current beta algorithm observes fixed-reference targets. The old
@@ -634,11 +682,12 @@ class SubstitutionTests(unittest.TestCase):
                 loc.market.prices = {g: p*(.5 if i%2 else 1.7) for i, (g, p) in enumerate(rt.prices.items())}
                 for good in CORE:
                     rt.maps['sol_market_consumes_'+good, id(loc.market)] = int(supplied)
+                rt.refresh_factors(loc.market)
                 rt.run('sol_refresh_country_substitution', country)
                 for good in CORE:
                     base = 90*rt.quantities['sol_unit_consumption_nobles_'+good]*rt.prices[good]
                     target = country.variables['sol_engel_total_good_'+good]
-                    multiplier = target/base if base and supplied and external > -1 else 1
+                    multiplier = target/base if base and supplied else 1
                     self.assertAlmostEqual(country.variables['sol_sub_multiplier_'+good], multiplier)
                     raw = (multiplier-1)*(1+external)
                     delta = raw if abs(raw) >= .02 else 0
@@ -652,6 +701,7 @@ class SubstitutionTests(unittest.TestCase):
         for good, price, quantities in self.rows:
             for pop in POPS:
                 rt.maps[(f'sol_market_good_spending_{pop}_{good}', id(loc.market))] = quantities[pop] * price
+        rt.sum_base_spending(loc.market)
         rt.run('sol_compute_substitute_unit_spending', loc)
         for pop in POPS:
             expected = sum(quantities[pop] * price * country.variables.get('sol_good_effective_' + good, 1)

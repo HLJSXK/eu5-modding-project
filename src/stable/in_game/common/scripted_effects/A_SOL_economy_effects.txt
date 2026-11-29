@@ -277,6 +277,7 @@ sol_refresh_market_pop_demand_maps = {
 	# Also tracks which goods have suppressed demand (market_price > default_price).
 	every_market_in_world = {
 		save_scope_as = sol_market_cache
+		remove_from_global_variable_map = { name = sol_market_substitute_cache key = scope:sol_market_cache }
 		# Country-adjusted totals must not survive a price/supply map refresh.
 		remove_from_global_variable_map = { name = sol_country_market_spending_owner key = scope:sol_market_cache }
 		set_local_variable = { name = sol_market_nobles_unit_spending value = 0 }
@@ -3226,8 +3227,773 @@ sol_refresh_market_pop_demand_maps = {
 		remove_from_global_variable_map = { name = sol_market_unit_spending_tribesmen key = scope:sol_market_cache }
 		add_to_global_variable_map = { name = sol_market_unit_spending_tribesmen key = scope:sol_market_cache value = local_var:sol_market_tribesmen_unit_spending }
 
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_cloth|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_cloth|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_leather|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_leather|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { local_var:sol_sub_group_count > 0 } set_local_variable = { name = sol_sub_factor value = { value = 2 divide = local_var:sol_sub_group_count } } }
+		remove_from_global_variable_map = { name = sol_market_sub_gv_basic_clothing key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gv_basic_clothing key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_cloth|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 2 multiply = "global_variable_map(sol_market_substitute_weight_cloth|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_basic_clothing_cloth key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_basic_clothing_cloth key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_leather|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_leather|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_leather key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_leather key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_lumber|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_lumber|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_masonry|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_masonry|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_tools|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_tools|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_pottery|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_pottery|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { local_var:sol_sub_group_count > 0 } set_local_variable = { name = sol_sub_factor value = { value = 4 divide = local_var:sol_sub_group_count } } }
+		remove_from_global_variable_map = { name = sol_market_sub_gv_crude_goods key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gv_crude_goods key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_lumber|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 4 multiply = "global_variable_map(sol_market_substitute_weight_lumber|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_crude_goods_lumber key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_crude_goods_lumber key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_masonry|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_masonry|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_masonry key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_masonry key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_tools|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_tools|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_tools key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_tools key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_pottery|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 4 multiply = "global_variable_map(sol_market_substitute_weight_pottery|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_crude_goods_pottery key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_crude_goods_pottery key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_wheat|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_wheat|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_rice|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_rice|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_millet|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_millet|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_maize|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_maize|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_potato|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_potato|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_legumes|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_legumes|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_wheat|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_wheat|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_wheat key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_wheat key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_rice|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_rice|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_rice key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_rice key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_millet|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_millet|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_millet key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_millet key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_maize|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_maize|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_maize key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_maize key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_potato|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_potato|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_potato key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_potato key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_legumes|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_legumes|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_legumes key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_legumes key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_fish|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_fish|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_wild_game|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_wild_game|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_fruit|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_fruit|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { local_var:sol_sub_group_count > 0 } set_local_variable = { name = sol_sub_factor value = { value = 4 divide = local_var:sol_sub_group_count } } }
+		remove_from_global_variable_map = { name = sol_market_sub_gv_luxury_food key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gv_luxury_food key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_fish|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 4 multiply = "global_variable_map(sol_market_substitute_weight_fish|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_luxury_food_fish key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_luxury_food_fish key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_wild_game|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 4 multiply = "global_variable_map(sol_market_substitute_weight_wild_game|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_luxury_food_wild_game key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_luxury_food_wild_game key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_fruit|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_fruit|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_fruit key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_fruit key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_sugar|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_sugar|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_salt|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_salt|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_olives|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_olives|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_sugar|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_sugar|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_sugar key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_sugar key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_salt|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_salt|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_salt key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_salt key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_olives|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_olives|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_olives key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_olives key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_lumber|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_lumber|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_coal|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_coal|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_beeswax|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_beeswax|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { local_var:sol_sub_group_count > 0 } set_local_variable = { name = sol_sub_factor value = { value = 3 divide = local_var:sol_sub_group_count } } }
+		remove_from_global_variable_map = { name = sol_market_sub_gv_heating key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gv_heating key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_lumber|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 3 multiply = "global_variable_map(sol_market_substitute_weight_lumber|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_heating_lumber key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_heating_lumber key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_coal|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_coal|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_coal key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_coal key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_beeswax|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 3 multiply = "global_variable_map(sol_market_substitute_weight_beeswax|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_heating_beeswax key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_heating_beeswax key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_furniture|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_furniture|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_pottery|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_pottery|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_glass|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_glass|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_paper|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_paper|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_beeswax|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_beeswax|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { local_var:sol_sub_group_count > 0 } set_local_variable = { name = sol_sub_factor value = { value = 5 divide = local_var:sol_sub_group_count } } }
+		remove_from_global_variable_map = { name = sol_market_sub_gv_household key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gv_household key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_furniture|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_furniture|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_furniture key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_furniture key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_pottery|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 5 multiply = "global_variable_map(sol_market_substitute_weight_pottery|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_household_pottery key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_household_pottery key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_glass|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 5 multiply = "global_variable_map(sol_market_substitute_weight_glass|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_household_glass key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_household_glass key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_paper|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 5 multiply = "global_variable_map(sol_market_substitute_weight_paper|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_household_paper key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_household_paper key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_beeswax|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 5 multiply = "global_variable_map(sol_market_substitute_weight_beeswax|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_household_beeswax key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_household_beeswax key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_cloth|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_cloth|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_fine_cloth|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_fine_cloth|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { local_var:sol_sub_group_count > 0 } set_local_variable = { name = sol_sub_factor value = { value = 2 divide = local_var:sol_sub_group_count } } }
+		remove_from_global_variable_map = { name = sol_market_sub_gv_standard_clothing key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gv_standard_clothing key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_cloth|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 2 multiply = "global_variable_map(sol_market_substitute_weight_cloth|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_standard_clothing_cloth key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_standard_clothing_cloth key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_fine_cloth|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 2 multiply = "global_variable_map(sol_market_substitute_weight_fine_cloth|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_standard_clothing_fine_cloth key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_standard_clothing_fine_cloth key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_wine|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_wine|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_beer|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_beer|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_liquor|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_liquor|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_tobacco|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_tobacco|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { local_var:sol_sub_group_count > 0 } set_local_variable = { name = sol_sub_factor value = { value = 4 divide = local_var:sol_sub_group_count } } }
+		remove_from_global_variable_map = { name = sol_market_sub_gv_intoxicants key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gv_intoxicants key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_wine|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 4 multiply = "global_variable_map(sol_market_substitute_weight_wine|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_intoxicants_wine key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_intoxicants_wine key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_beer|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_beer|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_beer key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_beer key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_liquor|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_liquor|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_liquor key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_liquor key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_tobacco|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_tobacco|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_tobacco key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_tobacco key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_tea|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_tea|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_coffee|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_coffee|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_wine|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_wine|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_cocoa|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_cocoa|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { local_var:sol_sub_group_count > 0 } set_local_variable = { name = sol_sub_factor value = { value = 4 divide = local_var:sol_sub_group_count } } }
+		remove_from_global_variable_map = { name = sol_market_sub_gv_luxury_drinks key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gv_luxury_drinks key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_tea|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_tea|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_tea key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_tea key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_coffee|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_coffee|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_coffee key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_coffee key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_wine|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 4 multiply = "global_variable_map(sol_market_substitute_weight_wine|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_luxury_drinks_wine key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_luxury_drinks_wine key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_cocoa|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_cocoa|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_cocoa key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_cocoa key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_fine_cloth|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_fine_cloth|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_fur|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_fur|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_porcelain|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_porcelain|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_lacquerware|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_lacquerware|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_marble|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_marble|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_glass|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_glass|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { local_var:sol_sub_group_count > 0 } set_local_variable = { name = sol_sub_factor value = { value = 6 divide = local_var:sol_sub_group_count } } }
+		remove_from_global_variable_map = { name = sol_market_sub_gv_luxury_goods key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gv_luxury_goods key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_fine_cloth|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 6 multiply = "global_variable_map(sol_market_substitute_weight_fine_cloth|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_luxury_goods_fine_cloth key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_luxury_goods_fine_cloth key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_fur|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_fur|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_fur key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_fur key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_porcelain|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_porcelain|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_porcelain key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_porcelain key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_lacquerware|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_lacquerware|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_lacquerware key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_lacquerware key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_marble|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_marble|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_marble key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_marble key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_glass|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 6 multiply = "global_variable_map(sol_market_substitute_weight_glass|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_luxury_goods_glass key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_luxury_goods_glass key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_fish|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_fish|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_wild_game|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_wild_game|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_livestock|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_livestock|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { local_var:sol_sub_group_count > 0 } set_local_variable = { name = sol_sub_factor value = { value = 3 divide = local_var:sol_sub_group_count } } }
+		remove_from_global_variable_map = { name = sol_market_sub_gv_protein key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gv_protein key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_fish|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 3 multiply = "global_variable_map(sol_market_substitute_weight_fish|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_protein_fish key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_protein_fish key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_wild_game|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 3 multiply = "global_variable_map(sol_market_substitute_weight_wild_game|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_protein_wild_game key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_protein_wild_game key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_livestock|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_livestock|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_livestock key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_livestock key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_saffron|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_saffron|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_pepper|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_pepper|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_cloves|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_cloves|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_chili|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_chili|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_saffron|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_saffron|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_saffron key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_saffron key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_pepper|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_pepper|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_pepper key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_pepper key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_cloves|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_cloves|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_cloves key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_cloves key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_chili|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_chili|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_chili key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_chili key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_goods_gold|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_goods_gold|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_silver|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_silver|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_jewelry|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_jewelry|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_goods_gold|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_goods_gold|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_goods_gold key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_goods_gold key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_silver|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_silver|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_silver key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_silver key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_jewelry|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_jewelry|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_jewelry key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_jewelry key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_amber|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_amber|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_gems|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_gems|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_ivory|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_ivory|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_pearls|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_pearls|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_amber|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_amber|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_amber key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_amber key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_gems|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_gems|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_gems key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_gems key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_ivory|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_ivory|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_ivory key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_ivory key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_pearls|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_pearls|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_pearls key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_pearls key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_medicaments|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_medicaments|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_mercury|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_mercury|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { local_var:sol_sub_group_count > 0 } set_local_variable = { name = sol_sub_factor value = { value = 2 divide = local_var:sol_sub_group_count } } }
+		remove_from_global_variable_map = { name = sol_market_sub_gv_medicine key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gv_medicine key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_medicaments|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_medicaments|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_medicaments key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_medicaments key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_mercury|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 2 multiply = "global_variable_map(sol_market_substitute_weight_mercury|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_medicine_mercury key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_medicine_mercury key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_incense|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_incense|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_mercury|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_mercury|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { local_var:sol_sub_group_count > 0 } set_local_variable = { name = sol_sub_factor value = { value = 2 divide = local_var:sol_sub_group_count } } }
+		remove_from_global_variable_map = { name = sol_market_sub_gv_ritual key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gv_ritual key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_incense|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_incense|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_incense key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_incense key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_mercury|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 2 multiply = "global_variable_map(sol_market_substitute_weight_mercury|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_ritual_mercury key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_ritual_mercury key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_weaponry|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_weaponry|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_firearms|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_firearms|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_weaponry|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_weaponry|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_weaponry key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_weaponry key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_firearms|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_firearms|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_firearms key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_firearms key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_horses|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_horses|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_camels|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_camels|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_elephants|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_elephants|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_horses|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_horses|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_horses key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_horses key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_camels|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_camels|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_camels key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_camels key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_elephants|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_elephants|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_elephants key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_elephants key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_group_count value = 0 }
+		set_local_variable = { name = sol_sub_group_weight value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_paper|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_paper|scope:sol_market_cache)" }
+		}
+		if = { limit = { "global_variable_map(sol_market_consumes_books|scope:sol_market_cache)" > 0 }
+			change_local_variable = { name = sol_sub_group_count add = 1 }
+			change_local_variable = { name = sol_sub_group_weight add = "global_variable_map(sol_market_substitute_weight_books|scope:sol_market_cache)" }
+		}
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { local_var:sol_sub_group_count > 0 } set_local_variable = { name = sol_sub_factor value = { value = 2 divide = local_var:sol_sub_group_count } } }
+		remove_from_global_variable_map = { name = sol_market_sub_gv_knowledge key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gv_knowledge key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_paper|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = 2 multiply = "global_variable_map(sol_market_substitute_weight_paper|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gu_knowledge_paper key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gu_knowledge_paper key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		set_local_variable = { name = sol_sub_factor value = 0 }
+		if = { limit = { "global_variable_map(sol_market_consumes_books|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }
+			set_local_variable = { name = sol_sub_factor value = { value = local_var:sol_sub_group_count multiply = "global_variable_map(sol_market_substitute_weight_books|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight } }
+		}
+		remove_from_global_variable_map = { name = sol_market_sub_gr_books key = scope:sol_market_cache }
+		add_to_global_variable_map = { name = sol_market_sub_gr_books key = scope:sol_market_cache value = local_var:sol_sub_factor }
+		remove_local_variable = sol_sub_group_count
+		remove_local_variable = sol_sub_group_weight
+		remove_local_variable = sol_sub_factor
 		remove_from_global_variable_map = { name = sol_market_substitute_cache key = scope:sol_market_cache }
-		add_to_global_variable_map = { name = sol_market_substitute_cache key = scope:sol_market_cache value = 1 }
+		add_to_global_variable_map = { name = sol_market_substitute_cache key = scope:sol_market_cache value = 4201 }
 		# Local variables persist beyond this recurring market pass; clear all scratch values.
 		remove_local_variable = sol_market_nobles_unit_spending
 		remove_local_variable = sol_market_clergy_unit_spending

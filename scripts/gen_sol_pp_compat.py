@@ -699,7 +699,7 @@ def _replace_once(text: str, old: str, new: str, label: str) -> str:
 def _render_effects(rows: List[Tuple[str, float, Dict[str, float]]]) -> str:
     from sol_substitution import render_country_runtime, render_location_spending
     text = _read(STABLE_EFFECTS)
-    refresh = _generate_refresh_block(rows, calibrated_base=False)
+    refresh = _generate_refresh_block(rows, target="sol_pp_compatibility_submod")
     save_scope = "\t\tsave_scope_as = sol_market_cache"
     refresh = _replace_once(
         refresh,
