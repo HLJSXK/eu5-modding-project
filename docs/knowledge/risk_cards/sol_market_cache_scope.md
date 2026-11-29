@@ -4,7 +4,7 @@ Evidence date: 2026-11-15. This card applies the existing shared rule `market_sc
 
 ## Active no-profile implementation (2026-11-19)
 
-The active refresh uses market-keyed population and adjusted-population maps for each pop type and Engel class. The country/market unit-spending cache carries a country owner guard. Historical diet/profile maps below document the storage and macro failures that informed this contract. The current path uses no profile buckets, lookup or cleanup. See [current demand authority](sol_demand_budgets.md).
+The active refresh uses market-keyed population maps for six subscribed occupations and their commoner subtotal, plus three adjusted-population maps per active Engel pool. Each country removes all 19 scratch keys after processing its market. The seven annual base-spending maps persist alongside their market-good costs. The country/market unit-spending cache carries a country owner guard. Historical diet/profile maps below document the storage and macro failures that informed this contract. The current path uses no profile buckets, lookup or cleanup. See [current demand authority](sol_demand_budgets.md).
 
 ## Capability comes before API registration
 

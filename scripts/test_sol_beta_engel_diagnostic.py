@@ -7,7 +7,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 from test_sol_substitution import Runtime,Scope,parse
 from sol_substitution import CORE,POPS,GROUPS,CONFIG,render_country_runtime,render_location_spending,render_values,render_modifiers
-from sol_engel_runtime import GROUP_CLASS
+from sol_engel_runtime import ACTIVE_POOLS, GROUP_CLASS
 from gen_market_unit_consumption import _load_good_rows
 ROOT=Path(__file__).resolve().parents[1]
 BASELINE=ROOT/'docs/analysis/beta_engel_no_identity_20261118/beta_source_6e8897f3.py'
@@ -17,7 +17,7 @@ exec(compile(BASELINE.read_text(encoding='utf-8'),str(BASELINE),'exec'),BETA)
 class FactorRuntime(Runtime):
     def run(self,effect,scope):
         if effect=='sol_engel_prepare_location':
-            for pop in POPS:
+            for pop in ACTIVE_POOLS:
                 for cls in ('need','daily','luxury'):
                     scope.variables[f'sol_engel_factor_{pop}_{cls}']=scope.variables.get('test_'+cls,1.)
             return
@@ -64,8 +64,10 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
             if target=='sol_jtg_compatibility_submod':text+='\n'+(ROOT/'src'/target/'in_game/common/scripted_effects/zz_A_SOL_economy_effects.txt').read_text(encoding='utf-8-sig')
         rt.effects={n.key.removeprefix('REPLACE:'):n.value for n in parse(text)}
         rt.prices={g:price for g,price,q in rows};rt.quantities={f'sol_unit_consumption_{p}_{g}':q[p] for g,price,q in rows for p in POPS}
-        rt.script_values={n.key:n.value for n in parse(render_values(extra_goods=spend.get('extra_goods',()),profile=profile))}
-        rt.auto_modifiers={n.key:n.value for n in parse(BETA['render_modifiers'](extra_goods=spend.get('extra_goods',()),profile=profile))}
+        values = BETA['render_values'] if beta else render_values
+        modifiers = BETA['render_modifiers'] if beta else render_modifiers
+        rt.script_values={n.key:n.value for n in parse(values(extra_goods=spend.get('extra_goods',()),profile=profile))}
+        rt.auto_modifiers={n.key:n.value for n in parse(modifiers(extra_goods=spend.get('extra_goods',()),profile=profile))}
         return rt
 
     def scenario(self,rt,rows,shortage=False):
@@ -76,7 +78,7 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
             loc=Scope('location',owner=country,market=market,pops={p:amount*(j+1) for j,p in enumerate(POPS)})
             country.locations.append(loc)
             for g,price,q in rows:
-                for p in POPS:rt.maps[(f'sol_market_good_spending_{p}_{g}',id(market))]=q[p]*price
+                for p in POPS:rt.maps[(f'sol_market_good_spending_{p}_{g}',id(market))]=q[p]*price*rt.maps['sol_market_consumes_'+g,id(market)]
         return country
 
     def economic(self,c):
@@ -92,7 +94,20 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
                     for enabled in (True,True,False,True):
                         current.enabled=old.enabled=enabled
                         current.run('sol_refresh_country_substitution',a);old.run('sol_refresh_country_substitution',b)
-                        self.assertEqual(self.economic(a),self.economic(b))
+                        # Apply only the new publication threshold to beta's independent
+                        # result. Its next refresh and its spending engine see the same delta.
+                        for good, _, _ in rows:
+                            size_key = 'sol_sub_size_' + good
+                            if size_key in b.variables and abs(b.variables[size_key]) < .02:
+                                del b.variables[size_key]
+                                b.variables['sol_good_effective_' + good] = b.variables['sol_sub_external_' + good]
+                        actual, expected = self.economic(a), self.economic(b)
+                        self.assertEqual(actual.keys(), expected.keys())
+                        for key, value in expected.items():
+                            if key.startswith('sol_sub_hud_'):
+                                self.assertEqual(actual[key], value)
+                            else:
+                                self.assertAlmostEqual(actual[key], value, delta=.00001, msg=key)
                         for la,lb in zip(a.locations,b.locations):
                             current.run('sol_compute_substitute_unit_spending',la);old.run('sol_compute_substitute_unit_spending',lb)
                             for pop in POPS:self.assertAlmostEqual(la.variables['sol_unit_spending_'+pop],lb.variables['sol_unit_spending_'+pop])
@@ -147,22 +162,53 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
                     amount=(first.pops[pop]+second.pops[pop])*q[pop]*price;B[g]+=amount;T[g]+=amount*cur[g]/neutral[g]
         for g in CORE:self.assertAlmostEqual(c.variables['sol_sub_multiplier_'+g],T[g]/B[g] if B[g]>0 else 1.,msg=g)
 
+    def test_commoner_average_with_disjoint_occupations_and_soldier_drinks(self):
+        from gen_whole_group_baskets import groups_for_pop
+        rows = _load_good_rows()
+        rt = self.runtime(rows, {}, {}, None)
+        country = Scope('country')
+        weights = dict.fromkeys(rt.prices, 1) | {'wine': 2, 'coffee': .5}
+        market = rt.market(weights)
+        census = [('laborers', 4, .5), ('peasants', 9, 2), ('soldiers', 2, 3)]
+        for pop, count, factor in census:
+            loc = Scope('location', owner=country, market=market, pops={pop: count})
+            loc.variables.update(test_need=factor, test_daily=1, test_luxury=1/factor)
+            country.locations.append(loc)
+        rt.run('sol_refresh_country_substitution', country)
+        total = sum(n for _, n, _ in census)
+        averages = {'need': sum(n*f for _, n, f in census)/total,
+                    'daily': 1, 'luxury': sum(n/f for _, n, f in census)/total}
+        self.assertEqual(groups_for_pop('laborers'), groups_for_pop('peasants'))
+        self.assertNotIn('luxury_drinks', groups_for_pop('peasants'))
+        self.assertIn('luxury_drinks', groups_for_pop('soldiers'))
+        for good, price, quantities in rows:
+            expected = 0
+            for pop, count, _ in census:
+                current = neutral = 0
+                for group, members in groups_for_pop(pop).items():
+                    if good in members:
+                        size = CONFIG['historical_sizes'][group]
+                        current += size * weights[good] / sum(weights[g] for g in members) * averages[GROUP_CLASS[group]]
+                        neutral += size / len(members)
+                if neutral:
+                    expected += count * quantities[pop] * price * current / neutral
+            self.assertAlmostEqual(country.variables['sol_engel_total_good_'+good], expected, msg=good)
+        self.assertFalse(rt.local_context)
+
     def test_actual_curve_lookup_and_shared_pool_are_live(self):
         rows=_load_good_rows();rt=Runtime(rows);rt.neutral_engel=False
         c=self.scenario(rt,rows);first=c.locations[0]
         first.variables['test_y']=.5;c.locations=[first]
         rt.run('sol_refresh_country_substitution',c)
         before_multipliers={g:c.variables['sol_sub_multiplier_'+g] for g in CORE}
-        before={p:tuple(first.variables[f'sol_engel_factor_{p}_{k}'] for k in ('need','daily','luxury')) for p in POPS}
-        for p in ('laborers','peasants','soldiers'):
-            self.assertAlmostEqual(first.variables['sol_engel_commoners_y'],.5)
+        before={p:tuple(first.variables[f'sol_engel_factor_{p}_{k}'] for k in ('need','daily','luxury')) for p in ACTIVE_POOLS}
+        self.assertAlmostEqual(first.variables['sol_engel_commoners_y'],.5)
         first.variables['test_y']=2.
         rt.run('sol_refresh_country_substitution',c)
         self.assertAlmostEqual(first.variables['sol_engel_commoners_y'],2.)
-        for p in POPS:
+        for p in ACTIVE_POOLS:
             after=tuple(first.variables[f'sol_engel_factor_{p}_{k}'] for k in ('need','daily','luxury'))
-            if sum(price*q[p] for g,price,q in rows)>0:self.assertNotEqual(before[p],after)
-            else:self.assertEqual(after,(1.,1.,1.))
+            self.assertNotEqual(before[p],after)
         self.assertNotEqual(before_multipliers,{g:c.variables['sol_sub_multiplier_'+g] for g in CORE})
         self.assertFalse(rt.local_context)
 

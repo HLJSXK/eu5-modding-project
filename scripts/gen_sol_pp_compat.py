@@ -504,7 +504,7 @@ def _render_values(rows: List[Tuple[str, float, Dict[str, float]]]) -> str:
             text,
         )
     text += "\n# Silk participates in the PP-only luxury_goods substitution group.\n"
-    text += "sol_substitute_silk_scale = {\n\tvalue = 0\n\tif = { limit = { sol_substitution_is_on = yes has_variable = sol_sub_size_silk } value = var:sol_sub_size_silk }\n}\n"
+    text += "sol_substitute_silk_scale = {\n\tvalue = 0\n\tif = { limit = { has_variable = sol_sub_size_silk } value = var:sol_sub_size_silk }\n}\n"
     text += "sol_substitute_silk_display = {\n\tvalue = 1\n\tif = { limit = { has_variable = sol_sub_multiplier_silk } value = var:sol_sub_multiplier_silk }\n}\n"
     from sol_engel_runtime import render_good_display_values
     text += render_good_display_values('silk')
@@ -813,7 +813,7 @@ def _render_auto_modifiers() -> str:
         "sol_substitute_silk = {",
         "\tcategory = country",
         "\trequires_real = no",
-        "\tpotential_trigger = { sol_substitution_is_on = yes has_variable = sol_sub_size_silk }",
+        "\tpotential_trigger = { has_variable = sol_sub_size_silk }",
         "\tscales_with = sol_substitute_silk_scale",
         "\tglobal_silk_pop_demand = 1",
         "}",

@@ -1,6 +1,7 @@
 """Execute trade allocation and its real income integration against economic fixtures."""
 from collections import Counter
-from decimal import Decimal, ROUND_DOWN
+from decimal import Decimal, ROUND_DOWN, ROUND_FLOOR
+import operator
 from pathlib import Path
 import sys
 import unittest
@@ -14,6 +15,8 @@ from sol_trade_income_source import ESTATES, render_effects, render_values
 from sol_economy_effects_source import ScriptWriter, emit_section_20_location_pop_demand, emit_section_32_country_demand_driver
 
 ROOT = Path(__file__).resolve().parents[1]
+FIXED_OPS = {"add": operator.add, "subtract": operator.sub, "multiply": operator.mul,
+             "divide": operator.truediv, "min": max, "max": min}
 
 
 class TradeRuntime(WealthRuntime):
@@ -35,16 +38,22 @@ class TradeRuntime(WealthRuntime):
 
     def value(self, node, scope, initial=0.):
         if isinstance(node, list) and self.fixed:
-            value = initial
+            value = Decimal(str(initial))
             for op in node:
                 if op.key == "if":
                     limits = next((n.value for n in op.value if n.key == "limit"), [])
                     if self.condition(limits, scope):
-                        value = self.value([n for n in op.value if n.key != "limit"], scope, value)
+                        branch = [n for n in op.value if n.key != "limit"]
+                        value = Decimal(str(self.value(branch, scope, value)))
+                elif op.key == "floor":
+                    value = value.to_integral_value(rounding=ROUND_FLOOR)
                 else:
-                    value = super().value([op], scope, value)
-                    value = float(Decimal(str(value)).quantize(Decimal("0.00001"), rounding=ROUND_DOWN))
-            return value
+                    # Truncate decimal arithmetic directly. A binary float addition
+                    # before quantization can spuriously lose a full fixed-point unit.
+                    rhs = Decimal(str(self.value(op.value, scope)))
+                    value = rhs if op.key == "value" else FIXED_OPS[op.key](value, rhs)
+                    value = value.quantize(Decimal("0.00001"), rounding=ROUND_DOWN)
+            return float(value)
         if isinstance(node, str):
             if node.startswith("owner.") and not node.startswith("owner.estate_tax_percentage:"):
                 return self.value(node[6:], scope.owner)
@@ -96,6 +105,55 @@ class TradeTests(unittest.TestCase):
             self.assertEqual(rt.value("local_burghers_gdp_display", p), 22)
             self.assertEqual(p.variables["sol_location_raw_demand_scale"], 47 * 1.25 / 4)
             self.assertEqual(rt.local_context, {})
+
+    def test_prepared_funds_match_display_values_at_fixed_precision(self):
+        for target in ("stable", "sol_standalone"):
+            rt = TradeRuntime(target, fixed=True)
+            # Use the original transfer-bearing denominator as the display oracle.
+            old_total = parse(
+                "add = local_nobles_effective_tax_share add = local_clergy_tax_share "
+                "add = local_burghers_tax_share add = local_commoner_effective_tax_share "
+                "add = local_tribesmen_tax_share min = 0.01"
+            )
+            shipped_total = rt.script_values["local_total_tax_share"]
+            rt.script_values["local_total_tax_share"] = old_total
+            for local_rights, global_rights, wealth, tax, pressure, empty, owned in (
+                (.04, -.2, 90.375, 53.125, .25, False, True),
+                (.21, .34, 84.625, 15.75, -.125, False, True),
+                (.85, .55, 3.5, 29.125, -1.25, False, True),
+                (.8, .2, 60, 20, 0, True, True),
+                (.76, .1, 60, 20, 0, False, False),
+            ):
+                with self.subTest(target=target, rights=local_rights, owned=owned):
+                    c = fixture()
+                    c.external.update(zip(TAX_KEYS, (.125, .375, .625, .75, .25)))
+                    c.modifiers["global_peasant_enfranchisment"] = global_rights
+                    c.variables["gls_savings_pressure_adjustment"] = pressure
+                    loc = c.locations[0]
+                    loc.external.update(location_potential_tax_base=wealth, location_tax_base=tax)
+                    loc.modifiers["local_peasant_enfranchisment"] = local_rights
+                    loc.pops = {} if empty else dict(nobles=.25, clergy=.5, burghers=.125,
+                        peasants=2.375, soldiers=.25, laborers=.0625, tribesmen=1.5)
+                    loc.variables["sol_location_estate_building_maintenance_nobles"] = 72.375
+                    if not owned:
+                        loc.owner = None
+                    rt.run("sol_prepare_country_trade_income", c)
+                    rt.run("sol_prepare_location_funds", loc)
+                    self.assertEqual(rt.value(shipped_total, loc), rt.value(old_total, loc))
+                    multiplier = max(0, 1 + (pressure if owned else 0))
+                    self.assertEqual(loc.variables["sol_location_liquid_funds_multiplier"], multiplier)
+                    for estate, display in zip(ESTATES, ("noble", "clergy", "burghers", "commoner", "tribesmen")):
+                        prefix = f"sol_location_{estate}"
+                        self.assertEqual(loc.variables[prefix + "_income"], rt.value(f"local_sol_{estate}_income_display", loc))
+                        net = rt.value(f"local_{display}_gdp_display", loc)
+                        self.assertEqual(loc.variables[prefix + "_net_income"], net)
+                        expected = rt.value(parse(f"value = {net} multiply = {multiplier}"), loc)
+                        self.assertEqual(loc.variables[prefix + "_liquid_funds"], expected)
+                    total = rt.value("local_gdp", loc)
+                    self.assertEqual(loc.variables["sol_location_total_income"], total)
+                    self.assertEqual(loc.variables["sol_location_liquid_funds"],
+                                     rt.value(parse(f"value = {total} multiply = {multiplier}"), loc))
+                    self.assertFalse(rt.local_context)
 
     def test_idempotence_and_zero_reset(self):
         rt, c = TradeRuntime(), fixture()

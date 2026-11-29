@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'ai_gui_assessment/renderer'))
 from pdx import parse
 from gen_market_unit_consumption import _load_good_rows
-from sol_engel_runtime import fmt
+from sol_engel_runtime import ACTIVE_POOLS, fmt
 from sol_substitution import CORE, GROUPS, CONFIG, POPS, HUD_GOODS, HUD_ICON_PREFIX, price_weight, response, aggregate, render_country_runtime, render_location_spending, render_modifiers, render_values, market_details
 from gen_whole_group_baskets import validate_baskets, read_quantities, load_subscriptions, round_component
 
@@ -51,7 +51,7 @@ class Runtime:
             raise AssertionError(f'{scope.kind} Stores Variables: no ({operation})')
 
     def __init__(self, rows, enabled=True, *, removed_goods=(), engel=False):
-        self.effects = {n.key: n.value for n in parse(render_country_runtime(rows, removed_goods=removed_goods) + render_location_spending(rows))}
+        self.effects = {n.key: n.value for n in parse(render_country_runtime(rows, removed_goods=removed_goods) + render_location_spending(rows, removed_goods=removed_goods))}
         self.quantities = {f'sol_unit_consumption_{pop}_{good}': round(q[pop], 5)
                            for good, _, q in rows for pop in POPS}
         self.prices = {good: price for good, price, _ in rows}
@@ -140,6 +140,7 @@ class Runtime:
             return self.maps[(name, id(self.value(key, scope)))]
         if node.startswith('market_price(goods:'): return getattr(scope, 'prices', self.prices)[node[len('market_price(goods:'):-1]]
         if node.startswith('default_price(goods:'): return self.prices[node[len('default_price(goods:'):-1]]
+        if node == 'local_commoner_population': return sum(scope.pops.get(p, 0.) for p in ('laborers', 'peasants', 'soldiers'))
         if node == 'num_locations': return len(scope.locations)
         if node == 'current_year': return 1337
         if node == 'market': return scope.market
@@ -200,7 +201,7 @@ class Runtime:
 
     def run(self, effect, scope):
         if effect == 'sol_engel_prepare_location' and self.neutral_engel:
-            for p in POPS:
+            for p in ACTIVE_POOLS:
                 for c in ('need','daily','luxury'): scope.variables[f'sol_engel_factor_{p}_{c}']=1.
             return
         if effect == 'sol_prepare_location_funds' and not self.engel:
@@ -336,6 +337,13 @@ class Runtime:
                 limits = next((n.value for n in val if n.key == 'limit'), [])
                 for loc in scope.locations:
                     if self.condition(limits, loc): self.execute(val, loc)
+            elif key == 'ordered_owned_location':
+                fields = {n.key: n.value for n in val}
+                eligible = [loc for loc in scope.locations if self.condition(fields['limit'], loc)]
+                eligible.sort(key=lambda loc: self.value(fields['order_by'], loc), reverse=True)
+                body = [n for n in val if n.key not in ('limit', 'max', 'order_by', 'check_range_bounds')]
+                for loc in eligible[:int(fields['max'])]:
+                    self.execute(body, loc)
             elif key == 'every_market_present_in_country':
                 limits = next((n.value for n in val if n.key == 'limit'), [])
                 markets = dict.fromkeys(loc.market for loc in scope.locations if loc.market is not None)
@@ -420,35 +428,37 @@ class SubstitutionTests(unittest.TestCase):
         rt.run('sol_refresh_country_substitution', country)
         q = {g: row for g, _, row in self.rows}
         active = {g for g in CORE if q[g]['nobles'] > 0}
-        expected = response(weights, active, pop='nobles', quantities={g: rt.quantities['sol_unit_consumption_nobles_' + g] for g in CORE}, prices=rt.prices)
+        expected = response(weights, active, pop='nobles')
         for good in CORE: self.assertAlmostEqual(country.variables['sol_sub_multiplier_' + good], expected[good])
 
     def test_generated_two_markets_and_no_self_accumulation(self):
         rt, country, loc = self.fixture({'cloth': .5, 'leather': 1}, {'cloth': -.75})
-        loc2 = Scope('location', market=rt.market({'cloth': 2, 'leather': 1}), owner=country, pops={'nobles': 30})
+        loc2 = Scope('location', market=rt.market({'cloth': 2, 'leather': 1}), owner=country, pops={'nobles': 5})
         country.locations.append(loc2)
         rt.run('sol_refresh_country_substitution', country)
         # Cloth overlaps basic_clothing and standard_clothing; the lone cloth
         # in the latter contributes 2 to both current and neutral sums.
-        q = {g: row['nobles'] for g, _, row in self.rows}
-        ds = [response(w, set(w), pop='nobles', quantities=q, prices=rt.prices, external=None)['cloth'] for w in ({'cloth': .5, 'leather': 1}, {'cloth': 2, 'leather': 1})]
-        expected = (90 * ds[0] + 30 * ds[1]) / 120
+        ds = [response(w, set(w), pop='nobles')['cloth'] for w in ({'cloth': .5, 'leather': 1}, {'cloth': 2, 'leather': 1})]
+        expected = (90 * ds[0] + 5 * ds[1]) / 95
         self.assertAlmostEqual(country.variables['sol_sub_multiplier_cloth'], expected)
-        size = expected - 1
+        raw_size = (expected - 1) * .25
+        self.assertGreaterEqual(abs(raw_size), .02)
+        size = raw_size
         self.assertAlmostEqual(rt.auto_strength('cloth', country), size)
         rt.run('sol_refresh_country_substitution', country)
         self.assertAlmostEqual(rt.auto_strength('cloth', country), size)
         rt.enabled = False
+        self.assertAlmostEqual(rt.auto_strength('cloth', country), size)
         rt.run('sol_refresh_country_substitution', country)
         self.assertFalse(country.modifiers)
         self.assertFalse(any(k.startswith('sol_sub_') or k.startswith('sol_substitute_') for k in country.variables))
-        self.assertEqual(country.variables['sol_good_effective_cloth'], 1)
+        self.assertEqual(country.variables['sol_good_effective_cloth'], .25)
 
     def test_no_supply_single_member_zero_external_and_empty_country(self):
         rt, country, loc = self.fixture({'cloth': .5}, {'cloth': -1.5})
         rt.run('sol_refresh_country_substitution', country)
         self.assertFalse(country.modifiers)
-        self.assertGreater(country.variables['sol_good_effective_cloth'], 0) # Legacy external demand no longer participates.
+        self.assertEqual(country.variables['sol_good_effective_cloth'], 0)
         country.external.clear()
         rt.run('sol_refresh_country_substitution', country)
         self.assertFalse(country.modifiers)
@@ -465,6 +475,7 @@ class SubstitutionTests(unittest.TestCase):
         rt, country, loc = self.fixture({'cloth': 1})
         rt.effects['tier'] = parse('\n'.join(market_details('cloth', ['nobles'])))
         rt.saved['sol_market_cache'] = loc.market
+        rt.local_context['sol_market_nobles_unit_spending'] = 0
         for ratio in (2.3, 1.7, 1.3, .85, .65, .4, 2.30001, 1.70001, 1.30001, .84999, .64999, .39999):
             rt.local_context.update(sol_market_actual_price_cloth=ratio * rt.prices['cloth'], sol_market_effective_price_cloth=min(ratio, 1) * rt.prices['cloth'], sol_market_consumes_cloth_count=1)
             rt.run('tier', loc.market)
@@ -486,7 +497,7 @@ class SubstitutionTests(unittest.TestCase):
             expected = 10 * owner.variables['sol_good_effective_cloth'] + 20 * owner.variables['sol_good_effective_leather']
             self.assertAlmostEqual(location.variables['sol_unit_spending_nobles'], expected)
             self.assertFalse(location.local)
-        self.assertAlmostEqual(loc.variables['sol_unit_spending_nobles'], otherloc.variables['sol_unit_spending_nobles']) # Legacy external demand is ignored in both countries.
+        self.assertLess(loc.variables['sol_unit_spending_nobles'], otherloc.variables['sol_unit_spending_nobles'])
         loc.market = None
         rt.run('sol_compute_substitute_unit_spending', loc)
         self.assertEqual(loc.variables['sol_unit_spending_nobles'], 0)
@@ -508,24 +519,24 @@ class SubstitutionTests(unittest.TestCase):
         rt.run('sol_refresh_country_substitution', country)
         check_hud()
         self.assertNotAlmostEqual(rt.auto_strength('cloth', country), before)
-        self.assertAlmostEqual(country.variables['sol_sub_external_cloth'], 1)
+        self.assertAlmostEqual(country.variables['sol_sub_external_cloth'], .25)
         self.assertAlmostEqual(country.variables['sol_good_effective_cloth'],
-                               1 + rt.auto_strength('cloth', country))
+                               .25 + rt.auto_strength('cloth', country))
         rt.run('sol_clear_country_substitution', country)
         self.assertFalse(country.variables)
         self.assertEqual(rt.auto_strength('cloth', country), 0)
 
     def test_hud_goods_cache_discards_stale_slots_and_missing_data(self):
         rt = Runtime(self.rows)
-        country = Scope('country', variables={'sol_substitute_initialized': 1,'sol_sub_components_initialized':1})
+        country = Scope('country', variables={'sol_substitute_initialized': 1})
         for good in CORE:
-            country.variables['sol_sub_allocation_multiplier_' + good] = 1.25
+            country.variables['sol_sub_multiplier_' + good] = 1.25
         rt.run('sol_refresh_substitution_hud_goods', country)
         self.assertEqual([country.variables[f'sol_sub_hud_good_{n}'] for n in range(1, 7)],
                          [HUD_ICON_PREFIX + g for g in HUD_GOODS[:6]])
         for good in CORE:
-            country.variables.pop('sol_sub_allocation_multiplier_' + good)
-        country.variables['sol_sub_allocation_multiplier_' + HUD_GOODS[-1]] = 1.00001
+            country.variables.pop('sol_sub_multiplier_' + good)
+        country.variables['sol_sub_multiplier_' + HUD_GOODS[-1]] = 1.00001
         rt.run('sol_refresh_substitution_hud_goods', country)
         self.assertEqual(country.variables['sol_sub_hud_good_1'], HUD_ICON_PREFIX + HUD_GOODS[-1])
         self.assertFalse(any(f'sol_sub_hud_good_{n}' in country.variables for n in range(2, 7)))
@@ -542,12 +553,9 @@ class SubstitutionTests(unittest.TestCase):
         rt, country, loc = self.fixture({'cloth': .5, 'leather': 1})
         rt.maps[('sol_market_consumes_leather', id(loc.market))] = 0
         rt.run('sol_refresh_country_substitution', country)
-        from test_sol_substitution_budget import oracle
-        from gen_whole_group_baskets import groups_for_pop
-        quantities={g:rt.quantities['sol_unit_consumption_nobles_'+g] for g in CORE}
-        expected=oracle(groups_for_pop('nobles'),quantities,rt.prices,dict.fromkeys(CORE,1),dict.fromkeys(CORE,1),{'cloth'})
-        self.assertAlmostEqual(country.variables['sol_sub_multiplier_cloth'],expected['cloth'])
-        self.assertGreater(country.variables['sol_sub_multiplier_cloth'],1)
+        # With only cloth supplied its current and neutral group weights coincide.
+        self.assertEqual(country.variables['sol_sub_multiplier_cloth'], 1)
+        self.assertNotIn('sol_sub_size_cloth', country.variables)
         from gen_sol_pp_compat import _compat_good_rows
         pp = Runtime(_compat_good_rows(), removed_goods={'lumber'})
         pp.maps[('sol_market_good_spending_nobles_silk', id(loc.market))] = 3
@@ -565,12 +573,12 @@ class SubstitutionTests(unittest.TestCase):
                 rt.run('sol_refresh_country_substitution', country)
                 q = {g: row for g, _, row in self.rows}
                 weights = {'olives': 2, 'salt': 1, 'sugar': 1}
-                ds = {pop: response(weights, {'olives', 'salt'}, pop=pop, quantities={g: q[g][pop] for g in weights}, prices=rt.prices) for pop in pops}
+                ds = {pop: response(weights, {'olives', 'salt'}, pop=pop) for pop in pops}
                 for good in ('olives', 'salt'):
                     base = sum(n * q[good][pop] for pop, n in pops.items())
                     expected = sum(n * q[good][pop] * ds[pop][good] for pop, n in pops.items()) / base
                     self.assertAlmostEqual(country.variables['sol_sub_multiplier_' + good], expected)
-                self.assertAlmostEqual(country.variables['sol_sub_multiplier_sugar'], 0)
+                self.assertAlmostEqual(country.variables['sol_sub_multiplier_sugar'], 1)
 
     def test_unsubscribed_groups_do_not_change_overlap_response(self):
         rt, country, loc = self.fixture(dict.fromkeys(CORE, 1) | {'wine': 2})
@@ -578,40 +586,65 @@ class SubstitutionTests(unittest.TestCase):
         rt.run('sol_refresh_country_substitution', country)
         # Laborers' wine belongs only to intoxicants; supplied luxury drinks
         # must not dilute it. Mercury belongs only to medicine for laborers.
-        q = {g: row['laborers'] for g, _, row in self.rows}
-        expected = response(dict.fromkeys(CORE, 1) | {'wine': 2}, set(CORE), pop='laborers', quantities=q, prices=rt.prices)
+        expected = response(dict.fromkeys(CORE, 1) | {'wine': 2}, set(CORE), pop='laborers')
         self.assertAlmostEqual(country.variables['sol_sub_multiplier_wine'], expected['wine'])
-        runtime = render_country_runtime(self.rows)
-        laborers = runtime.split('\nsol_diet_allocate_laborers = {\n', 1)[1].split(
-            '\nsol_diet_allocate_peasants = {\n', 1)[0]
+        from gen_whole_group_baskets import groups_for_pop
+        memberships = groups_for_pop('laborers')
+        self.assertEqual([g for g, members in memberships.items() if 'mercury' in members], ['medicine'])
         for good in ('tea', 'coffee', 'cocoa', 'fine_cloth', 'incense'):
-            self.assertNotIn('sol_sub_neutral_' + good, laborers)
-        self.assertEqual(laborers.count('name = sol_sub_neutral_mercury value = 1'), 1)
+            self.assertNotIn('sol_sub_size_' + good, country.variables)
 
-    def actual_output(self, rt, country):
-        return sum(
-            amount * rt.quantities[f'sol_unit_consumption_{pop}_{good}']
-            * getattr(loc.market, 'prices', rt.prices)[good] * (1 + rt.auto_strength(good, country))
-            for loc in country.locations for pop, amount in loc.pops.items() for good in CORE
-        )
+    def test_size_dead_zone_matches_native_scale_effective_and_unit_spending(self):
+        rt, country, loc = self.fixture({'cloth': 1})
+        # Execute the emitted per-good publication block on exact signed boundary
+        # inputs, independent of floating-point group allocations in this fixture.
+        refresh = rt.effects['sol_refresh_country_substitution']
+        def writes(node, name):
+            return node.key == 'set_variable' and any(n.key == 'name' and n.value == name for n in node.value)
+        start = next(i for i, n in enumerate(refresh) if writes(n, 'sol_sub_size_cloth'))
+        stop = next(i for i in range(start, len(refresh)) if refresh[i].key == 'remove_local_variable' and refresh[i].value == 'sol_sub_base_cloth')
+        rt.maps[('sol_market_good_spending_nobles_cloth', id(loc.market))] = 10
+        for magnitude in (.01999, .02, .02001):
+            for sign in (-1, 1):
+                with self.subTest(magnitude=magnitude, sign=sign):
+                    country.variables.update(sol_sub_size_cloth=.4, sol_sub_external_cloth=magnitude,
+                                             sol_sub_multiplier_cloth=1+sign, sol_substitute_max_size=0)
+                    rt.execute(refresh[start:stop], country)
+                    size = sign*magnitude if magnitude >= .02 else 0
+                    self.assertEqual('sol_sub_size_cloth' in country.variables, magnitude >= .02)
+                    self.assertEqual(country.variables['sol_substitute_max_size'], abs(size))
+                    self.assertEqual(country.variables['sol_good_effective_cloth'], magnitude + size)
+                    for enabled in (False, True):
+                        rt.enabled = enabled
+                        self.assertEqual(rt.value('sol_substitute_cloth_scale', country), size)
+                        self.assertEqual(rt.auto_strength('cloth', country), size)
+                    rt.maps.pop(('sol_country_market_spending_owner', id(loc.market)), None)
+                    rt.run('sol_compute_substitute_unit_spending', loc)
+                    self.assertEqual(loc.variables['sol_unit_spending_nobles'], 10*(magnitude + size))
 
-    def test_fixed_budget_actual_output_and_unmet_across_sol_weights_prices(self):
-        for y,zero,supplied in ((.25,False,None),(1,False,None),(3.5,False,None),(12,False,None),(2,True,None),(2,False,set())):
-            with self.subTest(y=y,zero=zero,supplied=supplied):
-                rt,country,loc=self.fixture(dict.fromkeys(CORE,1))
-                rt.neutral_engel=False
-                loc.variables['test_y']=y
-                loc.market.prices={g:p*(.5 if i%2 else 1.7) for i,(g,p) in enumerate(rt.prices.items())}
-                if zero: country.diet=dict.fromkeys(CORE,-1)
-                if supplied is not None:
-                    for g in CORE: rt.maps[('sol_market_consumes_'+g,id(loc.market))]=int(g in supplied)
-                rt.run('sol_refresh_country_substitution',country)
-                expected=sum(rt.quantities['sol_unit_consumption_nobles_'+g]*rt.prices[g]*90 for g in CORE)*y
-                actual=self.actual_output(rt,country)
-                self.assertAlmostEqual(actual+country.variables['sol_sub_unmet_budget_total'],expected,delta=max(.01,expected*.00002))
-                if zero or supplied==set(): self.assertAlmostEqual(actual,0,delta=.00001)
+    def test_engel_targets_and_published_sizes_across_prices_and_shortages(self):
+        # The current beta algorithm observes fixed-reference targets. The old
+        # fixed-money/identity contract is recorded in test_sol_substitution_budget.
+        for y, external, supplied in ((.25, 0, True), (1, 0, True), (3.5, 0, True),
+                                       (12, 0, True), (2, -1, True), (2, 0, False)):
+            with self.subTest(y=y, external=external, supplied=supplied):
+                rt, country, loc = self.fixture(dict.fromkeys(CORE, 1), dict.fromkeys(CORE, external))
+                rt.neutral_engel = False
+                loc.variables['test_y'] = y
+                loc.market.prices = {g: p*(.5 if i%2 else 1.7) for i, (g, p) in enumerate(rt.prices.items())}
+                for good in CORE:
+                    rt.maps['sol_market_consumes_'+good, id(loc.market)] = int(supplied)
+                rt.run('sol_refresh_country_substitution', country)
+                for good in CORE:
+                    base = 90*rt.quantities['sol_unit_consumption_nobles_'+good]*rt.prices[good]
+                    target = country.variables['sol_engel_total_good_'+good]
+                    multiplier = target/base if base and supplied and external > -1 else 1
+                    self.assertAlmostEqual(country.variables['sol_sub_multiplier_'+good], multiplier)
+                    raw = (multiplier-1)*(1+external)
+                    delta = raw if abs(raw) >= .02 else 0
+                    self.assertAlmostEqual(rt.auto_strength(good, country), delta)
+                    self.assertAlmostEqual(country.variables['sol_good_effective_'+good], 1+external+delta)
                 self.assertFalse(rt.local_context)
-                self.assertFalse(any(name.startswith('sol_diet_') and not name.startswith('sol_diet_loc_') for _,name in rt.scoped_maps))
 
     def test_location_spending_matches_country_adjusted_market_basket(self):
         rt, country, loc = self.fixture(dict.fromkeys(CORE, 1) | {'wine': 2})
@@ -724,11 +757,19 @@ class SubstitutionTests(unittest.TestCase):
         rt.enabled = True
         self.assertEqual(rt.value('sol_substitute_status_display', country), 1)
 
-    def test_budget_conservation_90_10(self):
-        d = response({'a': .5, 'b': 1}, {'a', 'b'}, {'g': ['a', 'b']}, quantities={'a': 90, 'b': 10})
-        self.assertAlmostEqual(d['a'], 10/11)
-        self.assertAlmostEqual(d['b'], 20/11)
-        self.assertAlmostEqual(90*d['a'] + 10*d['b'], 100)
+    def test_beta_group_weights_and_historical_fixed_budget_oracle(self):
+        # The retired model preserves a 90/10 money budget; beta normalizes
+        # against equal neutral group weights. Keep the two contracts explicit.
+        from test_sol_substitution_budget import oracle
+        neutral = dict.fromkeys(('a', 'b'), 1)
+        historical = oracle({'g': ['a', 'b']}, {'a': 90, 'b': 10}, neutral, neutral,
+                            {'a': .5, 'b': 1}, set(neutral))
+        self.assertAlmostEqual(historical['a'], 10/11)
+        self.assertAlmostEqual(historical['b'], 20/11)
+        self.assertAlmostEqual(90*historical['a'] + 10*historical['b'], 100)
+        d = response({'a': .5, 'b': 1}, {'a', 'b'}, {'g': ['a', 'b']}, {'g': 2})
+        self.assertAlmostEqual(d['a'], 2/3)
+        self.assertAlmostEqual(d['b'], 4/3)
 
     def test_interface_coverage_and_packaging(self):
         types = (ROOT / '.eu5-base/reference_game_files/game/main_menu/common/modifier_type_definitions/00_modifier_types.txt').read_text(encoding='utf-8-sig')
