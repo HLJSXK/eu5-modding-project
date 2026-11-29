@@ -3919,8 +3919,6 @@ sol_solve_country_pop_demand_solver = {
 	set_variable = { name = sol_country_baseline_spending_tribesmen value = 0 }
 	set_variable = { name = sol_country_baseline_lower value = 0 }
 	set_variable = { name = sol_country_baseline_spending_total value = 0 }
-	sol_country_demand_clear_matrix = yes
-	sol_country_demand_cache_original_matrix = yes
 	set_variable = { name = sol_country_demand_rhs_nobles value = 0 }
 	set_variable = { name = sol_country_demand_rhs_clergy value = 0 }
 	set_variable = { name = sol_country_demand_rhs_burghers value = 0 }
@@ -4078,9 +4076,13 @@ sol_solve_country_pop_demand_solver = {
 	if = { limit = { var:sol_country_class_count_3 > 0 } change_variable = { name = sol_country_demand_anchor_count add = 1 } }
 	if = { limit = { var:sol_country_class_count_4 > 0 } change_variable = { name = sol_country_demand_anchor_count add = 1 } }
 	if = {
-		limit = { var:sol_country_base_spending_total > 0.00001 }
+		limit = { var:sol_country_base_spending_total <= 0.00001 }
 		sol_country_demand_clear_matrix = yes
-		sol_country_demand_fill_class_matrix = yes
+		sol_country_demand_cache_original_matrix = yes
+		set_variable = { name = sol_b_1 value = 0 }
+		set_variable = { name = sol_b_2 value = 0 }
+		set_variable = { name = sol_b_3 value = 0 }
+		set_variable = { name = sol_b_4 value = 0 }
 	}
 	if = {
 		limit = { num_locations > 0 var:sol_country_base_spending_total <= 0.00001 }
@@ -4089,9 +4091,6 @@ sol_solve_country_pop_demand_solver = {
 	}
 	else_if = {
 		limit = { num_locations > 0 var:sol_country_base_spending_total > 0.00001 }
-		# Keep approximation inputs available even when exact is disabled in CMF.
-		set_variable = { name = sol_country_demand_target_lower value = { value = var:sol_country_demand_target_commoners add = var:sol_country_demand_target_tribesmen } }
-		set_variable = { name = sol_country_baseline_lower value = { value = var:sol_country_baseline_spending_commoners add = var:sol_country_baseline_spending_tribesmen } }
 		if = {
 			limit = {
 				OR = {
@@ -4102,7 +4101,17 @@ sol_solve_country_pop_demand_solver = {
 			}
 			sol_country_demand_solve_classes = yes
 		}
-		else = { set_variable = { name = sol_country_demand_solve_status value = -9 } }
+		else = {
+			# Keep approximation inputs available even when exact is disabled in CMF.
+			set_variable = { name = sol_country_demand_target_lower value = { value = var:sol_country_demand_target_commoners add = var:sol_country_demand_target_tribesmen } }
+			set_variable = { name = sol_country_baseline_lower value = { value = var:sol_country_baseline_spending_commoners add = var:sol_country_baseline_spending_tribesmen } }
+			set_variable = { name = sol_b_1 value = { value = var:sol_country_demand_target_nobles subtract = var:sol_country_baseline_spending_nobles } }
+			set_variable = { name = sol_b_2 value = { value = var:sol_country_demand_target_clergy subtract = var:sol_country_baseline_spending_clergy } }
+			set_variable = { name = sol_b_3 value = { value = var:sol_country_demand_target_burghers subtract = var:sol_country_baseline_spending_burghers } }
+			set_variable = { name = sol_b_4 value = { value = var:sol_country_demand_target_commoners subtract = var:sol_country_baseline_spending_commoners } }
+			sol_country_demand_fill_class_matrix = yes
+			set_variable = { name = sol_country_demand_solve_status value = -9 }
+		}
 		set_variable = { name = sol_country_demand_exact_status value = var:sol_country_demand_solve_status }
 		sol_country_demand_solve_approximation = yes
 	}
@@ -4119,35 +4128,36 @@ sol_solve_country_pop_demand_solver = {
 	sol_country_demand_log_refresh = yes
 }
 
+# Location scope. Ownership repair and the scheduled country apply share this write.
+sol_apply_cached_location_modifiers = {
+	if = {
+		limit = { NOT = { has_variable = sol_location_pop_demand_modifier_size } }
+		set_variable = { name = sol_location_pop_demand_modifier_size value = 0 }
+	}
+	add_location_modifier = {
+		modifier = sol_local_pop_demand_modifier
+		months = owner.sol_country_location_modifier_months
+		mode = replace
+		size = var:sol_location_pop_demand_modifier_size
+	}
+	sol_apply_location_living_standard_modifiers = yes
+}
+
 sol_apply_local_pop_demand_modifiers = {
 	sol_oos_trace_country = { stage = apply_begin }
-	# Country goods modifiers are permanent and updated only by substitution refresh.
-	# root = country. Writes the one-month modifier from each location's already-cached
-	# sol_location_pop_demand_modifier_size without re-solving. Split out of
-	# sol_update_local_pop_demand_modifiers so AI countries under the reduced-frequency
-	# setting can keep the modifier alive monthly while paying the solve only yearly:
-	# a stale coefficient is acceptable, a lapsed modifier is not, because pop demand
-	# would fall back to the bare demand_add baseline for the rest of the year.
 	if = {
-		limit = { num_locations > 0 }
+		limit = { any_owned_location = { is_land = yes } }
 		every_owned_location = {
 			limit = { is_land = yes }
-			# Newly acquired/settled locations may have no SOL cache even when the
-			# country has solved before. Neutral size 0 is safe until its next solve.
-			# Keep this check in the existing apply traversal; never re-solve AI here.
-			if = {
-				limit = { NOT = { has_variable = sol_location_pop_demand_modifier_size } }
-				set_variable = { name = sol_location_pop_demand_modifier_size value = 0 }
-			}
-			add_location_modifier = {
-				modifier = sol_local_pop_demand_modifier
-				months = 1
-				mode = replace
-				size = var:sol_location_pop_demand_modifier_size
-			}
-			sol_apply_location_living_standard_modifiers = yes
+			sol_apply_cached_location_modifiers = yes
 		}
+		if = {
+			limit = { sol_country_location_modifier_months = 15 }
+			set_variable = { name = sol_ai_long_mod_applied value = 1 }
+		}
+		else = { remove_variable = sol_ai_long_mod_applied }
 	}
+	else = { remove_variable = sol_ai_long_mod_applied }
 	sol_oos_trace_country = { stage = apply_end }
 }
 
@@ -6472,25 +6482,25 @@ sol_ls_finalize_country_living_standard = {
 	}
 }
 
-# Location scope. Read the scheduled SOL cache in the existing monthly apply pass.
-# No new traversal or calculation cadence; an absent cache is neutral.
+# Location scope. Apply the scheduled SOL cache for the current owner.
+# An absent cache clears all living-standard feedback.
 sol_apply_location_living_standard_modifiers = {
 	if = {
 		limit = { has_variable = sol_location_sol }
 		add_location_modifier = {
 			modifier = sol_living_standard_migration_modifier
-			months = 1
+			months = owner.sol_country_location_modifier_months
 			mode = replace
 			size = { value = var:sol_location_sol multiply = 0.02 min = 0 max = 0.5 }
 		}
 		if = {
 			limit = { var:sol_location_sol < 0.1 }
-			add_location_modifier = { modifier = sol_living_standard_low_growth_modifier months = 1 mode = replace }
+			add_location_modifier = { modifier = sol_living_standard_low_growth_modifier months = owner.sol_country_location_modifier_months mode = replace }
 			remove_location_modifier = sol_living_standard_high_growth_modifier
 		}
 		else_if = {
 			limit = { var:sol_location_sol > 10 }
-			add_location_modifier = { modifier = sol_living_standard_high_growth_modifier months = 1 mode = replace }
+			add_location_modifier = { modifier = sol_living_standard_high_growth_modifier months = owner.sol_country_location_modifier_months mode = replace }
 			remove_location_modifier = sol_living_standard_low_growth_modifier
 		}
 		else = {

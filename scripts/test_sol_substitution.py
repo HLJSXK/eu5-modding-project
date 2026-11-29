@@ -333,10 +333,10 @@ class Runtime:
                     self.execute([n for n in val if n.key!='variable'],Scope('flag',identity=item))
             elif key == 'every_pop':
                 raise AssertionError('substitution must never visit individual pops')
-            elif key == 'every_owned_location':
+            elif key in ('every_owned_location', 'every_country'):
                 limits = next((n.value for n in val if n.key == 'limit'), [])
-                for loc in scope.locations:
-                    if self.condition(limits, loc): self.execute(val, loc)
+                for item in (scope.locations if key == 'every_owned_location' else self.countries):
+                    if self.condition(limits, item): self.execute(val, item)
             elif key == 'ordered_owned_location':
                 fields = {n.key: n.value for n in val}
                 eligible = [loc for loc in scope.locations if self.condition(fields['limit'], loc)]

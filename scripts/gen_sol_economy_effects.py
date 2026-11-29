@@ -95,7 +95,7 @@ def _auxiliary_outputs(target: str) -> dict[Path, str]:
     root = REPO_ROOT / "src" / target
     outputs = {
         root / "in_game/common/scripted_effects/SOL_oos_trace_effects.txt": render_oos_effects(),
-        _values_output_path(target): render_living_standard_values(),
+        _values_output_path(target): render_living_standard_values(target),
         root / "in_game/common/script_values/SOL_trade_income_values.txt": render_trade_income_values(),
         root / "main_menu/common/static_modifiers/SOL_living_standard_modifiers.txt": render_feedback_modifiers(),
         root / "main_menu/common/modifier_type_definitions/SOL_living_standard_modifier_types.txt": render_modifier_types(),

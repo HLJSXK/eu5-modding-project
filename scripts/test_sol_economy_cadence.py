@@ -15,6 +15,11 @@ from test_sol_substitution import Runtime, Scope, parse
 ROOT = Path(__file__).resolve().parent.parent
 SIZE = 'sol_location_pop_demand_modifier_size'
 STATUS = 'sol_country_demand_solve_status'
+MARKER = 'sol_ai_long_mod_applied'
+MAINTENANCE = 'sol_estate_building_maintenance_initialized'
+MONTHLY = 'sol_local_pop_demand_monthly_pulse'
+YEARLY = 'sol_ai_yearly_pop_demand_pulse'
+REPAIR = 'sol_repair_location_modifiers_on_owner_change'
 TARGETS = ('stable', 'sol_standalone')
 
 
@@ -37,25 +42,38 @@ class CadenceRuntime(Runtime):
         self.master = True
         self.calls = Counter()
         self.native_writes = []
+        self.month = 0  # May 1337 is month zero.
+        self.expiry = {}
+        self.countries = []
+        self.native_definitions = {}
+        self.script_values.update({n.key: n.value for n in read_nodes(
+            ROOT/'src'/target/'in_game/common/script_values/SOL_living_standard_values.txt')})
+        if target == 'stable':
+            path = ROOT/'src/stable/in_game/common/scripted_effects/SOL_cmm_effects.txt'
+            self.cmm_effects = {n.key: n.value for n in read_nodes(path)}
+            self.effects['sol_invalidate_reduced_ai_modifier_markers'] = self.cmm_effects['sol_invalidate_reduced_ai_modifier_markers']
+            self.effects['cmm_sync_bool_alias'] = []
         self.actions = {n.key:n.value for n in read_nodes(
             ROOT/'src'/target/'in_game/common/on_action/SOL_economy_on_actions.txt')}
         economy = {n.key:n.value for n in read_nodes(
             ROOT/'src'/target/'in_game/common/scripted_effects/A_SOL_economy_effects.txt')}
-        for name in ('sol_apply_local_pop_demand_modifiers','sol_update_local_pop_demand_modifiers',
+        for name in ('sol_apply_cached_location_modifiers', 'sol_apply_local_pop_demand_modifiers','sol_update_local_pop_demand_modifiers',
                      'sol_apply_location_living_standard_modifiers', 'sol_clear_location_living_standard_modifiers'):
             self.effects[name] = deepcopy(economy[name])
-        # Keep the generated size expression and metadata; adapt only the native
-        # modifier write, which the shared offline fixture does not implement.
+        # Record durations at the native modifier boundary; execute the original
+        # write so size, replacement and removal still come from the packaged script.
         def adapt(nodes):
             for node in nodes:
                 if node.key == 'add_location_modifier':
-                    self.native_definition = {n.key:n.value for n in node.value}
-                    node.key = 'fixture_native_location_write'
-                    node.value = 'yes'
-                elif isinstance(node.value,list):
+                    fields = {n.key: n.value for n in node.value}
+                    name = 'fixture_write_' + fields['modifier']
+                    self.native_definitions[name] = fields
+                    self.effects[name] = [deepcopy(node)]
+                    node.key, node.value = name, 'yes'
+                elif isinstance(node.value, list):
                     adapt(node.value)
-        adapt(self.effects['sol_apply_local_pop_demand_modifiers'])
-        self.effects['fixture_native_location_write'] = []
+        adapt(self.effects['sol_apply_cached_location_modifiers'])
+        adapt(self.effects['sol_apply_location_living_standard_modifiers'])
         self.effects['sol_update_estate_building_maintenance'] = []
         # The actual numerical solver is covered separately. This boundary stub
         # makes every recomputation visible and supplies a fresh location result.
@@ -68,13 +86,21 @@ class CadenceRuntime(Runtime):
         ''')
 
     def value(self,node,scope,initial=0.):
-        if node == 'current_date' or node == '1337.5.1':
-            return 1
+        if node == 'current_date':
+            return self.month
+        if node == '1337.5.1':
+            return 0
+        if isinstance(node, str) and node.startswith('owner.'):
+            return self.value(node[6:], scope.owner)
         if node == 'total_population':
             return 1 if scope.locations else 0
         return super().value(node,scope,initial)
 
     def test(self,node,scope):
+        if node.key == 'any_owned_location':
+            return any(self.condition(node.value, loc) for loc in scope.locations)
+        if node.key == 'has_global_variable' and node.value == 'sol_sol_on_enabled':
+            return self.master
         if node.key == 'sol_ai_reduced_freq_is_on':
             return self.reduced == (node.value == 'yes')
         if node.key == 'sol_sol_is_on':
@@ -85,13 +111,12 @@ class CadenceRuntime(Runtime):
         self.calls[name] += 1
         if name == 'sol_check_substitution_snapshot':
             raise AssertionError('Monthly cadence must never poll the snapshot')
-        if name == 'fixture_native_location_write':
-            definition=self.native_definition
-            assert definition['months']=='1' and definition['mode']=='replace'
-            size=self.value(definition['size'],scope)
-            scope.modifiers[definition['modifier']]=size
-            self.native_writes.append((scope,size))
-            return
+        if name in self.native_definitions:
+            fields = self.native_definitions[name]
+            assert fields['mode'] == 'replace'
+            self.expiry[scope, fields['modifier']] = self.month + self.value(fields['months'], scope)
+            if fields['modifier'] == 'sol_local_pop_demand_modifier':
+                self.native_writes.append((scope, self.value(fields['size'], scope)))
         return super().run(name,scope)
 
     def pulse(self,name,country):
@@ -99,6 +124,23 @@ class CadenceRuntime(Runtime):
         conditions=next((n.value for n in action if n.key=='trigger'),[])
         if self.condition(conditions,country):
             self.execute(block(action,'effect'),country)
+            return True
+        return False
+
+    def advance_month(self):
+        self.month += 1
+        for (loc, modifier), until in list(self.expiry.items()):
+            if until <= self.month:
+                loc.modifiers.pop(modifier, None)
+                del self.expiry[loc, modifier]
+
+    def callback(self, setting, compat=None):
+        effects = self.cmm_effects
+        if compat:
+            path = next((ROOT/'src'/compat/'in_game/common/scripted_effects').glob('*cmm_effects.txt'))
+            effects = {n.key.removeprefix('REPLACE:'): n.value for n in read_nodes(path)}
+        switch = block(effects['sol_handle_cmf_callback'], 'switch')
+        self.execute(block(switch, 'flag:sol__' + setting), Scope('global'))
 
 
 def country(human=False,cached=True):
@@ -180,13 +222,15 @@ class LifecycleRuntime(Runtime):
 
 
 class CadenceTests(unittest.TestCase):
-    def test_feedback_reapplies_ai_cache_monthly_and_refreshes_on_anniversary(self):
+    def test_feedback_survives_skipped_months_and_refreshes_on_anniversary(self):
         for target in TARGETS:
             rt, c = CadenceRuntime(target), country()
             place = c.locations[0]
             place.variables['sol_location_sol'] = 2
+            self.assertTrue(rt.pulse(MONTHLY, c))
             for _ in range(12):
-                rt.pulse('sol_local_pop_demand_monthly_pulse', c)
+                rt.advance_month()
+                self.assertFalse(rt.pulse(MONTHLY, c))
                 self.assertAlmostEqual(place.modifiers['sol_living_standard_migration_modifier'], .04)
                 self.assertNotIn('sol_living_standard_high_growth_modifier', place.modifiers)
             self.assertEqual(rt.calls['sol_solve_country_pop_demand'], 0)
@@ -194,6 +238,8 @@ class CadenceTests(unittest.TestCase):
             self.assertEqual(rt.calls['sol_solve_country_pop_demand'], 1)
             self.assertAlmostEqual(place.modifiers['sol_living_standard_migration_modifier'], .24)
             self.assertEqual(place.modifiers['sol_living_standard_high_growth_modifier'], 1)
+            self.assertEqual(c.variables[MARKER], 1)
+            self.assertTrue(all(rt.expiry[place, mod] == 27 for mod in place.modifiers))
 
     def test_feedback_and_demand_clear_on_disabled_monthly_pulse(self):
         rt, c = CadenceRuntime('stable'), country()
@@ -204,6 +250,7 @@ class CadenceTests(unittest.TestCase):
         rt.master = False
         rt.pulse('sol_substitution_cleanup_monthly_pulse', c)
         self.assertFalse(place.modifiers)
+        self.assertNotIn(MARKER, c.variables)
         self.assertEqual(rt.calls['sol_solve_country_pop_demand'], 0)
 
     def test_ai_cached_months_ignore_all_snapshot_changes_and_substitution_modes(self):
@@ -219,7 +266,7 @@ class CadenceTests(unittest.TestCase):
                         rt.pulse('sol_local_pop_demand_monthly_pulse',c)
                     self.assertEqual(rt.calls['sol_solve_country_pop_demand'],0)
                     self.assertEqual(rt.calls['sol_check_substitution_snapshot'],0)
-                    self.assertEqual(len(rt.native_writes),24)
+                    self.assertEqual(len(rt.native_writes),2)
                     self.assertEqual([l.variables[SIZE] for l in c.locations],[0.6,-0.4])
 
     def test_humans_recompute_each_month(self):
@@ -247,7 +294,7 @@ class CadenceTests(unittest.TestCase):
                 c.locations[0].variables.clear()
                 for _ in range(2):rt.pulse('sol_local_pop_demand_monthly_pulse',c)
                 self.assertEqual(rt.calls['sol_solve_country_pop_demand'],1)
-                self.assertEqual([v for _,v in rt.native_writes],[0.25,0.25])
+                self.assertEqual([v for _,v in rt.native_writes],[0.25])
 
     def test_missing_location_is_neutral_until_annual_update(self):
         for target in TARGETS:
@@ -280,6 +327,121 @@ class CadenceTests(unittest.TestCase):
                 c.human=False
                 rt.pulse('sol_local_pop_demand_monthly_pulse',c)
                 self.assertEqual(rt.calls['sol_solve_country_pop_demand'],1)
+
+    def test_old_save_and_date_gated_bootstrap(self):
+        for target in TARGETS:
+            rt, c = CadenceRuntime(target), country()
+            rt.month = -2
+            self.assertTrue(rt.pulse(MONTHLY, c))
+            self.assertEqual(c.variables[MARKER], 1)
+            self.assertNotIn(MAINTENANCE, c.variables)
+            rt.advance_month()
+            self.assertFalse(rt.pulse(MONTHLY, c))
+            rt.advance_month()
+            self.assertTrue(rt.pulse(MONTHLY, c))
+            self.assertEqual(c.variables[MAINTENANCE], 1)
+            self.assertFalse(rt.pulse(MONTHLY, c))
+            self.assertEqual(rt.calls['sol_update_estate_building_maintenance'], 1)
+            self.assertEqual(rt.calls['sol_solve_country_pop_demand'], 0)
+
+    def test_ineligible_country_reenters_after_a_long_gap(self):
+        for target in TARGETS:
+            rt, c = CadenceRuntime(target), country()
+            rt.pulse(MONTHLY, c)
+            loc = c.locations.pop()
+            rt.pulse('sol_substitution_cleanup_monthly_pulse', c)
+            self.assertNotIn(MARKER, c.variables)
+            for _ in range(16):
+                rt.advance_month()
+            c.locations.append(loc)
+            self.assertTrue(rt.pulse(MONTHLY, c))
+            self.assertEqual(rt.expiry[loc, 'sol_local_pop_demand_modifier'], rt.month + 15)
+
+            sea = Scope('sea', owner=c)
+            c.locations = [sea]
+            rt.pulse(REPAIR, sea)
+            rt.run('sol_apply_local_pop_demand_modifiers', c)
+            self.assertFalse(sea.modifiers)
+            self.assertNotIn(MARKER, c.variables)
+
+    def test_takeover_replaces_durations_and_country_marker(self):
+        for target in TARGETS:
+            rt, c = CadenceRuntime(target), country()
+            for human, months in [(False, 15), (True, 1), (False, 15)]:
+                c.human = human
+                self.assertTrue(rt.pulse(MONTHLY, c))
+                place = c.locations[0]
+                self.assertTrue(all(rt.expiry[place, m] == months for m in place.modifiers))
+                self.assertEqual(MARKER in c.variables, not human)
+            self.assertFalse(rt.pulse(MONTHLY, c))
+
+    def test_owner_change_only_repairs_transferred_land(self):
+        for target in TARGETS:
+            rt = CadenceRuntime(target)
+            hook = block(rt.actions['on_location_changed_owner'], 'on_actions')
+            self.assertEqual([n.key for n in hook], [REPAIR])
+            place = Scope('location')
+            for human, size, sol, growth, months in [
+                (False, None, 0, 'low', 15), (True, -0.25, 12, 'high', 1),
+                (False, -0.25, None, None, 15),
+            ]:
+                owner = country(human)
+                place.owner = owner
+                if size is not None:
+                    place.variables[SIZE] = size
+                if sol is None:
+                    place.variables.pop('sol_location_sol')
+                else:
+                    place.variables['sol_location_sol'] = sol
+                rt.pulse(REPAIR, place)
+                expected = {'sol_local_pop_demand_modifier'}
+                if growth:
+                    expected.update({'sol_living_standard_migration_modifier', f'sol_living_standard_{growth}_growth_modifier'})
+                self.assertEqual(set(place.modifiers), expected)
+                self.assertEqual(place.modifiers['sol_local_pop_demand_modifier'], size or 0)
+                self.assertTrue(all(rt.expiry[place, m] == months for m in expected))
+                self.assertNotIn(MARKER, owner.variables)
+            place.owner = None
+            rt.pulse(REPAIR, place)
+            self.assertFalse(place.modifiers)
+            self.assertEqual(rt.operations['every_owned_location'], 0)
+            self.assertEqual(rt.calls['sol_solve_country_pop_demand'], 0)
+            if target == 'stable':
+                place.owner = country()
+                rt.reduced = False
+                rt.pulse(REPAIR, place)
+                self.assertEqual(rt.expiry[place, 'sol_local_pop_demand_modifier'], 1)
+                rt.master = False
+                rt.pulse(REPAIR, place)
+                self.assertFalse(place.modifiers)
+
+    def test_cmm_callbacks_in_base_and_overrides(self):
+        for compat in (None, 'sol_pp_compatibility_submod', 'sol_mnt_compatibility_submod'):
+            rt, c = CadenceRuntime('stable'), country()
+            rt.countries = [c]
+            rt.pulse(MONTHLY, c)
+            # Toggle twice before a tick: the old marker must not survive.
+            rt.reduced = False
+            rt.callback('ai_reduced_freq', compat)
+            rt.reduced = True
+            rt.callback('ai_reduced_freq', compat)
+            self.assertNotIn(MARKER, c.variables)
+            self.assertTrue(rt.pulse(MONTHLY, c))
+            self.assertFalse(rt.pulse(MONTHLY, c))
+            rt.reduced = False
+            rt.callback('ai_reduced_freq', compat)
+            self.assertTrue(rt.pulse(MONTHLY, c))
+            self.assertNotIn(MARKER, c.variables)
+            place = c.locations[0]
+            self.assertTrue(all(rt.expiry[place, m] == 1 for m in place.modifiers))
+            rt.reduced = True
+            rt.callback('ai_reduced_freq', compat)
+            self.assertTrue(rt.pulse(MONTHLY, c))
+            self.assertTrue(all(rt.expiry[place, m] == 15 for m in place.modifiers))
+            rt.master = False
+            rt.callback('sol_on', compat)
+            self.assertNotIn(MARKER, c.variables)
+            self.assertFalse(place.modifiers)
 
     def test_explicit_full_mod_monthly_ai_option_is_preserved(self):
         rt=CadenceRuntime('stable',reduced=False);c=country()

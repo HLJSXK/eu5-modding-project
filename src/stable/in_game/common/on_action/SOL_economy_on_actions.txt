@@ -1,7 +1,7 @@
 ﻿### ============================================================
 ### SECTION: Monthly Country Pulse
 ### ============================================================
-# EU5 1.3 population demand is driven by a location modifier, refreshed monthly.
+# Reduced AI renews on its country anniversary. Monthly ticks repair missing state.
 
 monthly_country_pulse = {
 	on_actions = {
@@ -16,6 +16,16 @@ sol_local_pop_demand_monthly_pulse = {
 		total_population > 0
 		num_locations > 0
 		sol_sol_is_on = yes
+		OR = {
+			is_human = yes
+			sol_ai_reduced_freq_is_on = no
+			NOT = { has_variable = sol_country_demand_solve_status }
+			NOT = { has_variable = sol_ai_long_mod_applied }
+			AND = {
+				current_date >= 1337.5.1
+				NOT = { has_variable = sol_estate_building_maintenance_initialized }
+			}
+		}
 	}
 	effect = {
 		# Initialize the yearly estate-building maintenance cache if missing.
@@ -27,36 +37,36 @@ sol_local_pop_demand_monthly_pulse = {
 			sol_update_estate_building_maintenance = yes
 			set_variable = { name = sol_estate_building_maintenance_initialized value = 1 }
 		}
-		# Reduced-frequency AI deliberately keeps its last economic result until
-		# its yearly pulse. Do not scan territory, markets or goods for dirtiness.
-		# Native post-lobby initialization and setting callbacks own immediate refreshes.
-		# Humans, and AI on the normal cadence, re-solve then apply every month.
-		# AI under reduced frequency skips the solve and re-applies the coefficients
-		# cached by its own yearly pulse. The modifier is always written monthly so
-		# no country can ever be left without one — see sol_apply_local_pop_demand_modifiers.
+		# An old save or a controller change can reuse this country's last solve.
 		if = {
 			limit = {
 				OR = {
 					is_human = yes
-					AND = {
-						is_ai = yes
-						sol_ai_reduced_freq_is_on = no
-					}
+					sol_ai_reduced_freq_is_on = no
+					NOT = { has_variable = sol_country_demand_solve_status }
 				}
 			}
 			sol_update_local_pop_demand_modifiers = yes
 		}
-		else = {
-			# No country solve yet (first month of a new game or a freshly
-			# formed country): solve once so
-			# the very first applied modifier is initialized. An acquired location
-			# missing its own coefficient gets a neutral fallback in the apply pass;
-			# it does not force a complete AI country solve before the anniversary.
-			if = {
-				limit = { NOT = { has_variable = sol_country_demand_solve_status } }
-				sol_solve_country_pop_demand = yes
-			}
-			sol_apply_local_pop_demand_modifiers = yes
+		else = { sol_apply_local_pop_demand_modifiers = yes }
+	}
+}
+
+# Native location root. A transfer repairs only this location and cannot stamp a country.
+on_location_changed_owner = {
+	on_actions = { sol_repair_location_modifiers_on_owner_change }
+}
+
+sol_repair_location_modifiers_on_owner_change = {
+	effect = {
+		if = {
+			limit = { OR = { NOT = { exists = owner } sol_sol_is_on = no } }
+			remove_location_modifier = sol_local_pop_demand_modifier
+			sol_clear_location_living_standard_modifiers = yes
+		}
+		else_if = {
+			limit = { is_land = yes }
+			sol_apply_cached_location_modifiers = yes
 		}
 	}
 }
@@ -75,12 +85,6 @@ yearly_country_pulse = {
 }
 
 sol_ai_yearly_pop_demand_pulse = {
-	# Only runs for AI countries with the "Reduce AI calculation frequency" CMF setting on.
-	# It owns the expensive part — the country-level solve — and fires once per year on the
-	# country's own anniversary date, which staggers the cost across the whole calendar.
-	# Applying the result stays monthly (sol_local_pop_demand_monthly_pulse), so the
-	# modifier never lapses and a stale coefficient is the worst case, never a missing one.
-	# Human countries are never affected by this setting and always solve monthly.
 	trigger = {
 		total_population > 0
 		num_locations > 0
@@ -89,8 +93,6 @@ sol_ai_yearly_pop_demand_pulse = {
 		sol_ai_reduced_freq_is_on = yes
 	}
 	effect = {
-		# Solve and apply together so the fresh coefficients take effect immediately
-		# rather than waiting for next month's apply-only pass.
 		sol_update_local_pop_demand_modifiers = yes
 	}
 }
@@ -216,7 +218,14 @@ sol_ae_new_age = {
 sol_substitution_cleanup_monthly_pulse = {
 	trigger = { OR = { sol_sol_is_on = no num_locations = 0 total_population = 0 } }
 	effect = {
+		remove_variable = sol_ai_long_mod_applied
 		sol_clear_country_substitution = yes
-		if = { limit = { sol_sol_is_on = no } every_owned_location = { remove_location_modifier = sol_local_pop_demand_modifier sol_clear_location_living_standard_modifiers = yes } }
+		if = {
+			limit = { sol_sol_is_on = no }
+			every_owned_location = {
+				remove_location_modifier = sol_local_pop_demand_modifier
+				sol_clear_location_living_standard_modifiers = yes
+			}
+		}
 	}
 }
