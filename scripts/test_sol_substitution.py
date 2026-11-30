@@ -36,6 +36,15 @@ def shipped_market_refresh(target):
     return parse(source[start:end])[0].value
 
 
+@lru_cache(maxsize=1)
+def spending_reader():
+    path = ROOT / 'src/stable/in_game/common/scripted_effects/A_SOL_economy_effects.txt'
+    demand = next(n.value for n in parse(path.read_text(encoding='utf-8-sig'))
+                  if n.key == 'sol_compute_location_pop_demand')
+    cleanup = [n for n in demand if n.key == 'remove_local_variable' and n.value.startswith('sol_unit_spending_')]
+    return demand[:2], cleanup
+
+
 @dataclass(eq=False)
 class Scope:
     kind: str
@@ -87,6 +96,14 @@ class Runtime:
         self.goods_scopes = {}
         self.globals = {'sol_market_substitution_initialized': 2.}
         self.neutral_engel = not engel
+
+    def measure_unit_spending(self, location):
+        """Execute the shipped demand reader and its cleanup without running the solver."""
+        read, cleanup = spending_reader()
+        self.execute(read, location)
+        result = {pop: self.local_context['sol_unit_spending_' + pop] for pop in POPS}
+        self.execute(cleanup, location)
+        return result
 
     def auto_strength(self, good, scope):
         fields = {n.key: n.value for n in self.auto_modifiers.get('sol_substitute_' + good, [])}
@@ -540,16 +557,18 @@ class SubstitutionTests(unittest.TestCase):
         rt.maps[('sol_market_good_spending_nobles_cloth', id(loc.market))] = 10
         rt.maps[('sol_market_good_spending_nobles_leather', id(loc.market))] = 20
         rt.sum_base_spending(loc.market)
+        by_location = {}
         for owner, location in ((country, loc), (other, otherloc)):
             rt.run('sol_refresh_country_substitution', owner)
-            rt.run('sol_compute_substitute_unit_spending', location)
+            spending = rt.measure_unit_spending(location)
+            by_location[location] = spending['nobles']
             expected = 10 * owner.variables['sol_good_effective_cloth'] + 20 * owner.variables['sol_good_effective_leather']
-            self.assertAlmostEqual(location.variables['sol_unit_spending_nobles'], expected)
+            self.assertAlmostEqual(spending['nobles'], expected)
             self.assertFalse(location.local)
-        self.assertLess(loc.variables['sol_unit_spending_nobles'], otherloc.variables['sol_unit_spending_nobles'])
+        self.assertLess(by_location[loc], by_location[otherloc])
         loc.market = None
-        rt.run('sol_compute_substitute_unit_spending', loc)
-        self.assertEqual(loc.variables['sol_unit_spending_nobles'], 0)
+        spending = rt.measure_unit_spending(loc)
+        self.assertEqual(spending['nobles'], 0)
 
     def test_periodic_refresh_rebuilds_market_population_and_external_inputs(self):
         rt, country, loc = self.fixture({'cloth': .5, 'leather': 1})
@@ -610,8 +629,8 @@ class SubstitutionTests(unittest.TestCase):
         pp = Runtime(_compat_good_rows(), removed_goods={'lumber'})
         pp.maps[('sol_market_good_spending_nobles_silk', id(loc.market))] = 3
         pp.maps[('sol_market_good_spending_nobles_lumber', id(loc.market))] = 999
-        pp.run('sol_compute_substitute_unit_spending', loc)
-        self.assertEqual(loc.variables['sol_unit_spending_nobles'], 3)
+        spending = pp.measure_unit_spending(loc)
+        self.assertEqual(spending['nobles'], 3)
 
     def test_commoner_condiments_substitute_with_no_sugar(self):
         for pops in ({'peasants': 100}, {'laborers': 100}, {'soldiers': 100},
@@ -671,8 +690,8 @@ class SubstitutionTests(unittest.TestCase):
                         self.assertEqual(rt.value('sol_substitute_cloth_scale', country), size)
                         self.assertEqual(rt.auto_strength('cloth', country), size)
                     rt.maps.pop(('sol_country_market_spending_owner', id(loc.market)), None)
-                    rt.run('sol_compute_substitute_unit_spending', loc)
-                    self.assertAlmostEqual(loc.variables['sol_unit_spending_nobles'], 10*(magnitude + size))
+                    spending = rt.measure_unit_spending(loc)
+                    self.assertAlmostEqual(spending['nobles'], 10*(magnitude + size))
 
     def test_engel_targets_and_published_sizes_across_prices_and_shortages(self):
         # The current beta algorithm observes fixed-reference targets. The old
@@ -706,11 +725,11 @@ class SubstitutionTests(unittest.TestCase):
             for pop in POPS:
                 rt.maps[(f'sol_market_good_spending_{pop}_{good}', id(loc.market))] = quantities[pop] * price
         rt.sum_base_spending(loc.market)
-        rt.run('sol_compute_substitute_unit_spending', loc)
+        spending = rt.measure_unit_spending(loc)
         for pop in POPS:
             expected = sum(quantities[pop] * price * country.variables.get('sol_good_effective_' + good, 1)
                            for good, price, quantities in self.rows)
-            self.assertAlmostEqual(loc.variables['sol_unit_spending_' + pop], expected)
+            self.assertAlmostEqual(spending[pop], expected)
         self.assertFalse(rt.local_context)
 
     def test_whole_group_invariants_for_generated_targets(self):

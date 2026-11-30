@@ -1,5 +1,6 @@
 """Execute emitted Engel effects against independent budget and UI-cost oracles."""
 import math
+import re
 import subprocess
 import sys
 import unittest
@@ -12,7 +13,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 from gen_market_unit_consumption import _load_good_rows
 from gen_whole_group_baskets import GROUPS, SUBSCRIBED, POPS
-from sol_engel_runtime import ACTIVE_POOLS, BREAKPOINTS, POOLS, PP_UI_FIELDS, CLASSES, GROUP_CLASS, coefficients, pool, fmt
+from sol_engel_runtime import ACTIVE_POOLS, RETIRED_LOCATION_VARS, BREAKPOINTS, POOLS, PP_UI_FIELDS, CLASSES, GROUP_CLASS, coefficients, pool, fmt
 from test_sol_substitution import Runtime, Scope, parse
 from test_sol_substitution_budget import oracle
 
@@ -111,6 +112,92 @@ class EngelTests(unittest.TestCase):
         country.locations=[loc]
         return rt,country,loc,m
 
+    def test_retired_location_scratch_in_all_deploy_files(self):
+        names = set(RETIRED_LOCATION_VARS)
+        expected = {
+            'sol_location_savings_pressure_adjustment', 'sol_location_liquid_funds_multiplier', 'sol_location_total_income',
+            *(f'sol_location_{pool}_{field}' for pool in POOLS for field in ('income', 'net_income')),
+            *(f'sol_unit_spending_{pop}' for pop in POPS),
+            *(f'sol_location_{pop}_base_spending' for pop in ('peasants', 'laborers', 'soldiers', 'lower')),
+            *(f'sol_engel_{pool}_{field}' for pool in POOLS for field in ('basket', 'y', 'fraction', 'segment')),
+        }
+        self.assertEqual(names, expected)
+        token = re.compile(r'\b(?:' + '|'.join(sorted(names)) + r')\b')
+        segment_getter = re.compile(r'\bsol_engel_(?:' + '|'.join(POOLS) + r')_segment_display\b')
+        for target in ('stable', 'sol_standalone', 'sol_pp_compatibility_submod',
+                       'sol_mnt_compatibility_submod', 'sol_jtg_compatibility_submod'):
+            for path in (ROOT/'src'/target).rglob('*'):
+                if path.suffix not in ('.txt', '.gui', '.yml'):
+                    continue
+                source = path.read_text(encoding='utf-8-sig')
+                self.assertIsNone(segment_getter.search(source), path)
+                if not token.search(source):
+                    continue
+                self.assertEqual(path.parent.name, 'scripted_effects', path)
+                for effect in parse(source):
+                    name = effect.key.removeprefix('REPLACE:')
+                    local_writes, local_reads = set(), set()
+                    def audit(nodes, parents=()):
+                        for node in nodes:
+                            if node.is_block():
+                                if node.key in ('set_variable', 'change_variable', 'set_local_variable', 'change_local_variable'):
+                                    field = next(n.value for n in node.value if n.key == 'name')
+                                    if field in names:
+                                        self.assertIn(node.key, ('set_local_variable', 'change_local_variable'), (path, field))
+                                        self.assertTrue(set(parents) <= {'if', 'else', 'else_if'}, (name, parents))
+                                        local_writes.add(field)
+                                audit(node.value, (*parents, node.key))
+                            for text in (node.key, node.value):
+                                if isinstance(text, str) and (match := token.search(text)):
+                                    field = match[0]
+                                    if text == 'local_var:' + field:
+                                        local_reads.add(field)
+                                        self.assertFalse(any(p in ('market', 'owner', 'prev') or
+                                                             p.startswith(('scope:', 'var:')) for p in parents))
+                                    else:
+                                        self.assertIn(node.key, ('name', 'remove_variable', 'remove_local_variable', 'has_variable'),
+                                                      (path.name, name, text))
+                                        if node.key == 'has_variable':
+                                            self.assertTrue(name == 'sol_retire_location_scratch' or
+                                                (name, field) == ('sol_pp_prepare_location', 'sol_engel_nobles_y'))
+                    audit(effect.value)
+                    clean = {n.value for n in effect.value if n.key == 'remove_local_variable'}
+                    self.assertLessEqual(local_reads, local_writes, (path, name))
+                    self.assertEqual(local_writes, clean & names, (path, name))
+
+    def test_scratch_migration_self_extinguishes_and_preserves_legacy_pp_guard(self):
+        rt, country, loc, _ = self.fixture()
+        # Every single-field partial save must extinguish, including middle fields.
+        for name in RETIRED_LOCATION_VARS:
+            loc.variables = {name: 42, 'keep': 7}
+            rt.run('sol_retire_location_scratch', loc)
+            self.assertEqual(loc.variables, {'keep': 7}, name)
+            before = rt.operations.copy()
+            rt.run('sol_retire_location_scratch', loc)
+            self.assertEqual(rt.operations, before)
+        snapshots = []
+        for legacy in (False, True):
+            active, owner, site, _ = self.fixture()
+            if legacy:
+                site.variables.update(dict.fromkeys(RETIRED_LOCATION_VARS, 999))
+            active.run('sol_solve_country_pop_demand', owner)
+            self.assertFalse(set(RETIRED_LOCATION_VARS).intersection(site.variables))
+            snapshots.append(site.variables)
+        self.assertEqual(*snapshots)
+        # A marketless old save with only nobles_y identifying its stale Engel state.
+        loc.market = None
+        loc.variables = dict(sol_engel_nobles_y=1, sol_engel_factor_nobles_need=2)
+        rt.run('sol_compute_location_pop_demand', loc)
+        self.assertNotIn('sol_engel_factor_nobles_need', loc.variables)
+        self.assertFalse(set(RETIRED_LOCATION_VARS).intersection(loc.variables))
+        self.assertFalse(rt.local_context)
+        for master, active in ((True, 'sol_engel_locations_prepared'), (False, 'sol_pp_locations_prepared')):
+            rt.master = master
+            country.variables = {active: 1}
+            loc.variables = dict.fromkeys(RETIRED_LOCATION_VARS, 17)
+            rt.run('sol_clear_country_substitution', country)
+            self.assertFalse(set(RETIRED_LOCATION_VARS).intersection(loc.variables))
+
     def test_curve_oracle_and_tail(self):
         rows=_load_good_rows()
         tables=coefficients(rows,GROUPS,SUBSCRIBED)
@@ -140,9 +227,16 @@ class EngelTests(unittest.TestCase):
         # Count executed y comparisons so a second dispatch or a linear scan
         # cannot satisfy the same numerical knot assertions.
         probes = Counter()
+        observed = {}
+        run = rt.run
+        def observe(effect, scope):
+            if effect == 'sol_engel_prepare_budget_location':
+                observed.update(rt.local_context)
+            run(effect, scope)
+        rt.run = observe
         test = rt.test
         def count(node, scope):
-            if node.key.startswith('var:sol_engel_') and node.key.endswith('_y') and node.op == '<':
+            if node.key.startswith('local_var:sol_engel_') and node.key.endswith('_y') and node.op == '<':
                 probes[node.key] += 1
             return test(node, scope)
         rt.test = count
@@ -154,16 +248,17 @@ class EngelTests(unittest.TestCase):
                     loc.variables[f'sol_location_{estate}_liquid_funds'] = y
                 probes.clear()
                 rt.run('sol_engel_prepare_location', loc)
-                self.assertEqual(probes, {f'var:sol_engel_{e}_y': 4 for e in ACTIVE_POOLS})
+                self.assertEqual(probes, {f'local_var:sol_engel_{e}_y': 4 for e in ACTIVE_POOLS})
                 if y == 1:
                     for e in ACTIVE_POOLS:
                         for c in CLASSES:
                             self.assertEqual(loc.variables[f'sol_engel_factor_{e}_{c}'], 1)
-                for field in ('basket', 'y', 'segment', 'fraction'):
-                    self.assertEqual(loc.variables['sol_engel_tribesmen_'+field], 0)
+                self.assertFalse(rt.local_context)
+                self.assertFalse(set(RETIRED_LOCATION_VARS).intersection(loc.variables))
+                self.assertEqual(observed['sol_engel_tribesmen_segment'], 0)
                 for estate in ACTIVE_POOLS:
-                    self.assertEqual(loc.variables[f'sol_engel_{estate}_segment'], segment)
-                    self.assertAlmostEqual(loc.variables[f'sol_engel_{estate}_fraction'], fraction)
+                    self.assertEqual(observed[f'sol_engel_{estate}_segment'], segment)
+                    self.assertAlmostEqual(observed[f'sol_engel_{estate}_fraction'], fraction)
 
     def test_emitted_fixed_point_endpoints_are_continuous(self):
         rt=EngelRuntime()
@@ -194,17 +289,17 @@ class EngelTests(unittest.TestCase):
         rt,c,l,m=self.fixture()
         rt.run('sol_refresh_country_substitution',c)
         self.assertEqual(rt.calls['sol_prepare_location_funds'],1)
-        self.assertAlmostEqual(l.variables['sol_engel_commoners_y'],1.37)
+        self.assertAlmostEqual(rt.value('sol_engel_commoners_y_display', l),1.37)
         expected=independent_factors(pool_classes(_load_good_rows(),GROUPS,SUBSCRIBED,'commoners'),1.37)
         for category, factor in zip(CLASSES, expected):
             self.assertAlmostEqual(l.variables[f'sol_engel_factor_commoners_{category}'],factor,delta=3e-5)
         self.assertEqual(sum(k.startswith('sol_engel_factor_') for k in l.variables), 12)
         self.assertEqual(POINTS[9:11], (1.35, 1.8))
         self.assertEqual(segment_index(1.37)+1, 10)
-        self.assertEqual(l.variables['sol_engel_commoners_segment'],10)
+        self.assertNotIn('sol_engel_commoners_segment', l.variables)
         rt.run('sol_compute_location_pop_demand',l)
         self.assertEqual(rt.calls['sol_prepare_location_funds'],1)
-        self.assertEqual(l.variables['sol_engel_tribesmen_basket'],0)
+        self.assertNotIn('sol_engel_tribesmen_basket', l.variables)
 
     def finalize(self, rt, country):
         # The standalone finalizer has no preceding country budget begin/accumulation.
@@ -250,9 +345,9 @@ class EngelTests(unittest.TestCase):
     def test_zero_funds_zero_reference_missing_market_and_disabled(self):
         rt,c,l,m=self.fixture(y=0);rt.run('sol_refresh_country_substitution',c);self.finalize(rt,c)
         self.assertEqual(rt.value('sol_engel_ready_display',l),1)
-        self.assertGreater(l.variables['sol_engel_nobles_basket'],0)
+        self.assertGreater(rt.value('sol_engel_nobles_basket_display', l),0)
         self.assertEqual(rt.value('sol_engel_nobles_sum_display',l),0)
-        self.assertEqual(l.variables['sol_engel_tribesmen_basket'],0)
+        self.assertNotIn('sol_engel_tribesmen_basket', l.variables)
         self.assertEqual(rt.value('sol_engel_tribesmen_sum_display',l),0)
         self.assertEqual(c.variables['sol_engel_total_allocated_sum'],0)
         rt.enabled=False;rt.run('sol_refresh_country_substitution',c)
@@ -565,7 +660,7 @@ class EngelTests(unittest.TestCase):
                 rt.effects.update(math)
                 if baseline:
                     rt.effects.update({k: v for k, v in old.items() if k.startswith(('sol_pp_', 'sol_engel_'))})
-                    for name in ('sol_compute_location_pop_demand', 'sol_solve_country_pop_demand', 'sol_solve_country_pop_demand_raw_only',
+                    for name in ('sol_compute_substitute_unit_spending', 'sol_compute_location_pop_demand', 'sol_solve_country_pop_demand', 'sol_solve_country_pop_demand_raw_only',
                                  'sol_solve_country_pop_demand_solver', 'sol_engel_finalize_country'):
                         rt.effects[name] = old[name]
                 if no_base:
@@ -605,7 +700,7 @@ class EngelTests(unittest.TestCase):
                 self.assertNotIn('sol_engel_country_budget_prepared', country.variables)
                 self.assertFalse(rt.local_context)
                 snapshots.append([{k: v for k, v in scope.variables.items()
-                                   if not k.startswith(('sol_pp_', 'sol_engel_')) or k.startswith('sol_engel_factor_')}
+                                   if k not in RETIRED_LOCATION_VARS and (not k.startswith(('sol_pp_', 'sol_engel_')) or k.startswith('sol_engel_factor_'))}
                                   for scope in [country, *country.locations]])
             self.assertEqual(*snapshots)
 
@@ -708,7 +803,7 @@ class EngelTests(unittest.TestCase):
                 rt.run('sol_refresh_country_substitution',country)
                 reference=float(fmt(baseline))
                 expected_y=baseline*2.4/reference
-                self.assertAlmostEqual(loc.variables['sol_engel_nobles_y'],expected_y)
+                self.assertAlmostEqual(rt.value('sol_engel_nobles_y_display', loc),expected_y)
                 expected=independent_factors(independent_classes(rows,groups,subs,'nobles'),expected_y)
                 for category,value in zip(CLASSES,expected):
                     self.assertAlmostEqual(loc.variables['sol_engel_factor_nobles_'+category],value,delta=5e-5)

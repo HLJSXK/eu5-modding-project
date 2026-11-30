@@ -172,7 +172,7 @@ def spending_miss_goods(rows, effective_goods, external_goods, *, delta):
             else:
                 lines.append(f"\tif = {{ limit = {{ {market_key_guard(name, key)} }} {change} }}")
         lines.append("}")
-    return ["\t\t\t\t\t" + line for line in lines]
+    return ["\t\t\t\t" + line for line in lines]
 
 
 def render_location_spending(rows, replace: bool = False, extra_goods=(), removed_goods=(), external_goods=(), *, profile=None, diet_target="stable") -> str:
@@ -180,40 +180,34 @@ def render_location_spending(rows, replace: bool = False, extra_goods=(), remove
              "\t# Location scope; reuse country-adjusted unit spending within each market.",
              "\t# Country/world market refresh invalidates the market-keyed owner map."]
     lines += ["\towner ?= { save_scope_as = sol_spending_country }",
-              "\tif = { limit = { exists = market exists = owner }",
-              "\t\tmarket = {",
-              "\t\t\tsave_scope_as = sol_location_market",
-              '\t\t\tif = { limit = { NOT = { AND = { has_global_variable_map = sol_country_market_spending_owner is_key_in_global_variable_map = { name = sol_country_market_spending_owner target = scope:sol_location_market } "global_variable_map(sol_country_market_spending_owner|scope:sol_location_market)" = scope:sol_spending_country } } }']
+              "\tmarket = {",
+              "\t\tsave_scope_as = sol_location_market",
+              '\t\tif = { limit = { NOT = { AND = { has_global_variable_map = sol_country_market_spending_owner is_key_in_global_variable_map = { name = sol_country_market_spending_owner target = scope:sol_location_market } "global_variable_map(sol_country_market_spending_owner|scope:sol_location_market)" = scope:sol_spending_country } } }']
     rows = [row for row in rows if row[0] not in removed_goods]
     subscribed = [p for p in POPS if any(round(q[p], 5) > 0 for _, _, q in rows)]
     effective_goods = set(CORE if profile is None else profile.goods) | set(extra_goods)
     fallback_goods = set(external_goods) | (set(profile.goods) if profile is not None else set())
     key = "scope:sol_location_market"
-    lines.append(f"\t\t\t\tif = {{ limit = {{ {market_complete(diet_target, key)} }}")
+    lines.append(f"\t\t\tif = {{ limit = {{ {market_complete(diet_target, key)} }}")
     for pop in POPS:
         value = f'"global_variable_map(sol_market_base_spending_{pop}|{key})"' if pop in subscribed else "0"
-        lines.append(f"\t\t\t\t\tset_local_variable = {{ name = sol_spending_cache_{pop} value = {value} }}")
+        lines.append(f"\t\t\t\tset_local_variable = {{ name = sol_spending_cache_{pop} value = {value} }}")
     lines.extend(spending_miss_goods(rows, effective_goods, fallback_goods, delta=True))
-    lines += ["\t\t\t\t\tremove_local_variable = sol_sub_delta", "\t\t\t\t}", "\t\t\t\telse = {"]
+    lines += ["\t\t\t\tremove_local_variable = sol_sub_delta", "\t\t\t}", "\t\t\telse = {"]
     for pop in POPS:
-        lines.append(f"\t\t\t\t\tset_local_variable = {{ name = sol_spending_cache_{pop} value = 0 }}")
+        lines.append(f"\t\t\t\tset_local_variable = {{ name = sol_spending_cache_{pop} value = 0 }}")
     lines.extend(spending_miss_goods(rows, effective_goods, fallback_goods, delta=False))
-    lines.append("\t\t\t\t}")
-    lines.append("\t\t\t\tremove_local_variable = sol_sub_effective")
+    lines.append("\t\t\t}")
+    lines.append("\t\t\tremove_local_variable = sol_sub_effective")
     for pop in POPS:
         name = f"sol_country_market_spending_{pop}"
-        lines += [f"\t\t\t\tremove_from_global_variable_map = {{ name = {name} key = scope:sol_location_market }}",
-                  f"\t\t\t\tadd_to_global_variable_map = {{ name = {name} key = scope:sol_location_market value = local_var:sol_spending_cache_{pop} }}",
-                  f"\t\t\t\tremove_local_variable = sol_spending_cache_{pop}"]
-    lines += ["\t\t\t\tremove_from_global_variable_map = { name = sol_country_market_spending_owner key = scope:sol_location_market }",
-              "\t\t\t\tadd_to_global_variable_map = { name = sol_country_market_spending_owner key = scope:sol_location_market value = scope:sol_spending_country }",
-              "\t\t\t}", "\t\t}"]
-    for pop in POPS:
-        lines.append(f'\t\tset_variable = {{ name = sol_unit_spending_{pop} value = "global_variable_map(sol_country_market_spending_{pop}|scope:sol_location_market)" }}')
-    lines += ["\t}", "\telse = {"]
-    for pop in POPS:
-        lines.append(f"\t\tset_variable = {{ name = sol_unit_spending_{pop} value = 0 }}")
-    lines += ["\t}", "}"]
+        lines += [f"\t\t\tremove_from_global_variable_map = {{ name = {name} key = scope:sol_location_market }}",
+                  f"\t\t\tadd_to_global_variable_map = {{ name = {name} key = scope:sol_location_market value = local_var:sol_spending_cache_{pop} }}",
+                  f"\t\t\tremove_local_variable = sol_spending_cache_{pop}"]
+    lines += ["\t\t\tremove_from_global_variable_map = { name = sol_country_market_spending_owner key = scope:sol_location_market }",
+              "\t\t\tadd_to_global_variable_map = { name = sol_country_market_spending_owner key = scope:sol_location_market value = scope:sol_spending_country }",
+              "\t\t}", "\t}"]
+    lines.append("}")
     return "\n".join(lines) + "\n"
 
 
@@ -441,7 +435,7 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
              "\tsol_engel_clear_country = yes",
              "\tif = { limit = { sol_sol_is_on = no }",
              "\t\tif = { limit = { OR = { has_variable = sol_pp_locations_prepared has_variable = sol_pp_ready has_variable = sol_pp_ui_schema } }",
-             "\t\t\tevery_owned_location = { sol_pp_clear = yes }",
+             "\t\t\tevery_owned_location = { sol_pp_clear = yes sol_retire_location_scratch = yes }",
              "\t\t\tsol_pp_clear = yes", "\t\t\tremove_variable = sol_pp_locations_prepared",
              "\t\t}", "\t}",
              "\t# Empty/inactive countries without SOL state need no repeated cleanup.",

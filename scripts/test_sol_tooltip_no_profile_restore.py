@@ -1,4 +1,5 @@
 """Full restored tooltips observe beta+Engel results; no identity system returns."""
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -28,8 +29,12 @@ class TooltipRestoreTests(unittest.TestCase):
                        'sol_jtg_compatibility_submod':['zz_SOL_JTG_substitution.txt','zz_A_SOL_economy_effects.txt']}.get(target,[])
                 names += ['src/'+target+'/in_game/common/scripted_effects/'+name for name in extra]
                 for name in names:
-                    path=BEFORE/name if (BEFORE/name).exists() else ROOT/name
-                    before.effects.update({n.key.removeprefix('REPLACE:'):n.value for n in parse(path.read_text(encoding='utf-8-sig'))})
+                    path = BEFORE/name
+                    # Generated pre-restore samples are optional; pin the last persisted reader
+                    # for clean checkouts so the comparison always has an independent reference.
+                    data = path.read_bytes() if path.exists() else subprocess.check_output(
+                        ['git', 'show', f'346c3f0f1cc77517e36baa38f2eb31cbf813eb77:{name}'], cwd=ROOT)
+                    before.effects.update({n.key.removeprefix('REPLACE:'): n.value for n in parse(data.decode('utf-8-sig'))})
                 a=helper.scenario(current,rows);b=helper.scenario(before,rows)
                 for loc in (*a.locations,*b.locations):loc.variables.update(test_need=.5,test_daily=1.5,test_luxury=2.)
                 for enabled in (True,True,False,True):
@@ -37,9 +42,10 @@ class TooltipRestoreTests(unittest.TestCase):
                     current.run('sol_refresh_country_substitution',a);before.run('sol_refresh_country_substitution',b)
                     self.assertEqual(helper.economic(a),helper.economic(b))
                     for la,lb in zip(a.locations,b.locations):
-                        current.run('sol_compute_substitute_unit_spending',la);before.run('sol_compute_substitute_unit_spending',lb)
+                        spending = current.measure_unit_spending(la)
+                        before.run('sol_compute_substitute_unit_spending',lb)
                         for pop in ('nobles','clergy','burghers','laborers','peasants','soldiers','tribesmen'):
-                            self.assertAlmostEqual(la.variables['sol_unit_spending_'+pop],lb.variables['sol_unit_spending_'+pop])
+                            self.assertAlmostEqual(spending[pop],lb.variables['sol_unit_spending_'+pop])
                     self.assertFalse(current.local_context)
                 # Country row amounts must be the exact observed T sums, not recomputed market-price costs.
                 quantities = {good: q for good, _, q in rows}

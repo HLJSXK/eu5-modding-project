@@ -3618,7 +3618,7 @@ REPLACE:sol_clear_country_substitution = {
 	sol_engel_clear_country = yes
 	if = { limit = { sol_sol_is_on = no }
 		if = { limit = { OR = { has_variable = sol_pp_locations_prepared has_variable = sol_pp_ready has_variable = sol_pp_ui_schema } }
-			every_owned_location = { sol_pp_clear = yes }
+			every_owned_location = { sol_pp_clear = yes sol_retire_location_scratch = yes }
 			sol_pp_clear = yes
 			remove_variable = sol_pp_locations_prepared
 		}
@@ -6489,622 +6489,730 @@ REPLACE:sol_pp_clear = {
 }
 # Generated Engel lookup: fixed reference basket, target-local coefficients.
 REPLACE:sol_engel_refresh_reference = { set_variable = { name = sol_engel_active value = 1 } }
+REPLACE:sol_retire_location_scratch = {
+	if = { limit = { OR = {
+				has_variable = sol_location_savings_pressure_adjustment
+				has_variable = sol_location_liquid_funds_multiplier
+				has_variable = sol_location_nobles_income
+				has_variable = sol_location_nobles_net_income
+				has_variable = sol_location_clergy_income
+				has_variable = sol_location_clergy_net_income
+				has_variable = sol_location_burghers_income
+				has_variable = sol_location_burghers_net_income
+				has_variable = sol_location_commoners_income
+				has_variable = sol_location_commoners_net_income
+				has_variable = sol_location_tribesmen_income
+				has_variable = sol_location_tribesmen_net_income
+				has_variable = sol_location_total_income
+				has_variable = sol_unit_spending_nobles
+				has_variable = sol_unit_spending_clergy
+				has_variable = sol_unit_spending_burghers
+				has_variable = sol_unit_spending_laborers
+				has_variable = sol_unit_spending_peasants
+				has_variable = sol_unit_spending_soldiers
+				has_variable = sol_unit_spending_tribesmen
+				has_variable = sol_location_laborers_base_spending
+				has_variable = sol_location_peasants_base_spending
+				has_variable = sol_location_soldiers_base_spending
+				has_variable = sol_location_lower_base_spending
+				has_variable = sol_engel_nobles_basket
+				has_variable = sol_engel_nobles_y
+				has_variable = sol_engel_nobles_segment
+				has_variable = sol_engel_nobles_fraction
+				has_variable = sol_engel_clergy_basket
+				has_variable = sol_engel_clergy_y
+				has_variable = sol_engel_clergy_segment
+				has_variable = sol_engel_clergy_fraction
+				has_variable = sol_engel_burghers_basket
+				has_variable = sol_engel_burghers_y
+				has_variable = sol_engel_burghers_segment
+				has_variable = sol_engel_burghers_fraction
+				has_variable = sol_engel_commoners_basket
+				has_variable = sol_engel_commoners_y
+				has_variable = sol_engel_commoners_segment
+				has_variable = sol_engel_commoners_fraction
+				has_variable = sol_engel_tribesmen_segment
+				has_variable = sol_engel_tribesmen_basket
+				has_variable = sol_engel_tribesmen_y
+				has_variable = sol_engel_tribesmen_fraction
+			} }
+		remove_variable = sol_location_savings_pressure_adjustment
+		remove_variable = sol_location_liquid_funds_multiplier
+		remove_variable = sol_location_nobles_income
+		remove_variable = sol_location_nobles_net_income
+		remove_variable = sol_location_clergy_income
+		remove_variable = sol_location_clergy_net_income
+		remove_variable = sol_location_burghers_income
+		remove_variable = sol_location_burghers_net_income
+		remove_variable = sol_location_commoners_income
+		remove_variable = sol_location_commoners_net_income
+		remove_variable = sol_location_tribesmen_income
+		remove_variable = sol_location_tribesmen_net_income
+		remove_variable = sol_location_total_income
+		remove_variable = sol_unit_spending_nobles
+		remove_variable = sol_unit_spending_clergy
+		remove_variable = sol_unit_spending_burghers
+		remove_variable = sol_unit_spending_laborers
+		remove_variable = sol_unit_spending_peasants
+		remove_variable = sol_unit_spending_soldiers
+		remove_variable = sol_unit_spending_tribesmen
+		remove_variable = sol_location_laborers_base_spending
+		remove_variable = sol_location_peasants_base_spending
+		remove_variable = sol_location_soldiers_base_spending
+		remove_variable = sol_location_lower_base_spending
+		remove_variable = sol_engel_nobles_basket
+		remove_variable = sol_engel_nobles_y
+		remove_variable = sol_engel_nobles_segment
+		remove_variable = sol_engel_nobles_fraction
+		remove_variable = sol_engel_clergy_basket
+		remove_variable = sol_engel_clergy_y
+		remove_variable = sol_engel_clergy_segment
+		remove_variable = sol_engel_clergy_fraction
+		remove_variable = sol_engel_burghers_basket
+		remove_variable = sol_engel_burghers_y
+		remove_variable = sol_engel_burghers_segment
+		remove_variable = sol_engel_burghers_fraction
+		remove_variable = sol_engel_commoners_basket
+		remove_variable = sol_engel_commoners_y
+		remove_variable = sol_engel_commoners_segment
+		remove_variable = sol_engel_commoners_fraction
+		remove_variable = sol_engel_tribesmen_segment
+		remove_variable = sol_engel_tribesmen_basket
+		remove_variable = sol_engel_tribesmen_y
+		remove_variable = sol_engel_tribesmen_fraction
+	}
+}
 REPLACE:sol_engel_prepare_location = {
+	# @validate_local_variable_cleanup
 	sol_prepare_location_funds = yes
 	set_variable = { name = sol_engel_funds_prepared value = 1 }
-	set_variable = { name = sol_engel_tribesmen_basket value = 0 }
-	set_variable = { name = sol_engel_tribesmen_y value = 0 }
-	set_variable = { name = sol_engel_tribesmen_segment value = 0 }
-	set_variable = { name = sol_engel_tribesmen_fraction value = 0 }
-	set_variable = { name = sol_engel_nobles_basket value = var:sol_pp_nobles_basket }
-	if = { limit = { var:sol_engel_nobles_basket > 0 }
-		set_variable = { name = sol_engel_nobles_y value = { value = var:sol_location_nobles_liquid_funds divide = var:sol_engel_nobles_basket min = 0 } }
-		if = { limit = { var:sol_engel_nobles_y < 1.00000 }
-			if = { limit = { var:sol_engel_nobles_y < 0.20000 }
-				if = { limit = { var:sol_engel_nobles_y < 0.10000 }
-					if = { limit = { var:sol_engel_nobles_y < 0.05000 }
-						set_variable = { name = sol_engel_nobles_segment value = 1 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 0.00000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.35257 add = 0.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.07884 add = 0.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 0.01763 add = 0.00000 min = 0 } }
+	set_local_variable = { name = sol_engel_tribesmen_segment value = 0 }
+	set_local_variable = { name = sol_engel_nobles_basket value = var:sol_pp_nobles_basket }
+	if = { limit = { local_var:sol_engel_nobles_basket > 0 }
+		set_local_variable = { name = sol_engel_nobles_y value = { value = var:sol_location_nobles_liquid_funds divide = local_var:sol_engel_nobles_basket min = 0 } }
+		if = { limit = { local_var:sol_engel_nobles_y < 1.00000 }
+			if = { limit = { local_var:sol_engel_nobles_y < 0.20000 }
+				if = { limit = { local_var:sol_engel_nobles_y < 0.10000 }
+					if = { limit = { local_var:sol_engel_nobles_y < 0.05000 }
+						set_local_variable = { name = sol_engel_nobles_segment value = 1 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 0.00000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.35257 add = 0.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.07884 add = 0.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 0.01763 add = 0.00000 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_nobles_segment value = 2 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 0.05000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.14072 add = 0.35257 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.07715 add = 0.07884 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 0.03170 add = 0.01763 min = 0 } }
+						set_local_variable = { name = sol_engel_nobles_segment value = 2 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 0.05000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.14072 add = 0.35257 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.07715 add = 0.07884 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 0.03170 add = 0.01763 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_nobles_y < 0.15000 }
-						set_variable = { name = sol_engel_nobles_segment value = 3 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 0.10000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.09020 add = 0.49329 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.06999 add = 0.15599 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 0.03819 add = 0.04933 min = 0 } }
+					if = { limit = { local_var:sol_engel_nobles_y < 0.15000 }
+						set_local_variable = { name = sol_engel_nobles_segment value = 3 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 0.10000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.09020 add = 0.49329 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.06999 add = 0.15599 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 0.03819 add = 0.04933 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_nobles_segment value = 4 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 0.15000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.06579 add = 0.58349 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.06439 add = 0.22598 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 0.04234 add = 0.08752 min = 0 } }
+						set_local_variable = { name = sol_engel_nobles_segment value = 4 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 0.15000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.06579 add = 0.58349 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.06439 add = 0.22598 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 0.04234 add = 0.08752 min = 0 } }
 					}
 				}
 			}
 			else = {
-				if = { limit = { var:sol_engel_nobles_y < 0.45000 }
-					if = { limit = { var:sol_engel_nobles_y < 0.30000 }
-						set_variable = { name = sol_engel_nobles_segment value = 5 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 0.20000 divide = 0.10000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.09315 add = 0.64928 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.11627 add = 0.29037 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 0.09287 add = 0.12986 min = 0 } }
+				if = { limit = { local_var:sol_engel_nobles_y < 0.45000 }
+					if = { limit = { local_var:sol_engel_nobles_y < 0.30000 }
+						set_local_variable = { name = sol_engel_nobles_segment value = 5 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 0.20000 divide = 0.10000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.09315 add = 0.64928 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.11627 add = 0.29037 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 0.09287 add = 0.12986 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_nobles_segment value = 6 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 0.30000 divide = 0.15000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.09131 add = 0.74243 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.15265 add = 0.40664 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 0.15245 add = 0.22273 min = 0 } }
+						set_local_variable = { name = sol_engel_nobles_segment value = 6 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 0.30000 divide = 0.15000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.09131 add = 0.74243 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.15265 add = 0.40664 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 0.15245 add = 0.22273 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_nobles_y < 0.65000 }
-						set_variable = { name = sol_engel_nobles_segment value = 7 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 0.45000 divide = 0.20000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.07933 add = 0.83374 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.17685 add = 0.55929 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 0.21832 add = 0.37518 min = 0 } }
+					if = { limit = { local_var:sol_engel_nobles_y < 0.65000 }
+						set_local_variable = { name = sol_engel_nobles_segment value = 7 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 0.45000 divide = 0.20000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.07933 add = 0.83374 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.17685 add = 0.55929 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 0.21832 add = 0.37518 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_nobles_segment value = 8 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 0.65000 divide = 0.35000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.08693 add = 0.91307 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.26386 add = 0.73614 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 0.40650 add = 0.59350 min = 0 } }
+						set_local_variable = { name = sol_engel_nobles_segment value = 8 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 0.65000 divide = 0.35000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.08693 add = 0.91307 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.26386 add = 0.73614 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 0.40650 add = 0.59350 min = 0 } }
 					}
 				}
 			}
 		}
 		else = {
-			if = { limit = { var:sol_engel_nobles_y < 3.20000 }
-				if = { limit = { var:sol_engel_nobles_y < 1.80000 }
-					if = { limit = { var:sol_engel_nobles_y < 1.35000 }
-						set_variable = { name = sol_engel_nobles_segment value = 9 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 1.00000 divide = 0.35000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.05599 add = 1.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.22694 add = 1.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 0.42558 add = 1.00000 min = 0 } }
+			if = { limit = { local_var:sol_engel_nobles_y < 3.20000 }
+				if = { limit = { local_var:sol_engel_nobles_y < 1.80000 }
+					if = { limit = { local_var:sol_engel_nobles_y < 1.35000 }
+						set_local_variable = { name = sol_engel_nobles_segment value = 9 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 1.00000 divide = 0.35000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.05599 add = 1.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.22694 add = 1.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 0.42558 add = 1.00000 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_nobles_segment value = 10 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 1.35000 divide = 0.45000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.04982 add = 1.05599 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.25666 add = 1.22694 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 0.56488 add = 1.42558 min = 0 } }
+						set_local_variable = { name = sol_engel_nobles_segment value = 10 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 1.35000 divide = 0.45000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.04982 add = 1.05599 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.25666 add = 1.22694 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 0.56488 add = 1.42558 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_nobles_y < 2.40000 }
-						set_variable = { name = sol_engel_nobles_segment value = 11 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 1.80000 divide = 0.60000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.04594 add = 1.10581 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.30068 add = 1.48360 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 0.77373 add = 1.99046 min = 0 } }
+					if = { limit = { local_var:sol_engel_nobles_y < 2.40000 }
+						set_local_variable = { name = sol_engel_nobles_segment value = 11 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 1.80000 divide = 0.60000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.04594 add = 1.10581 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.30068 add = 1.48360 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 0.77373 add = 1.99046 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_nobles_segment value = 12 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 2.40000 divide = 0.80000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.04203 add = 1.15175 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.35123 add = 1.78428 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 1.05592 add = 2.76419 min = 0 } }
+						set_local_variable = { name = sol_engel_nobles_segment value = 12 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 2.40000 divide = 0.80000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.04203 add = 1.15175 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.35123 add = 1.78428 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 1.05592 add = 2.76419 min = 0 } }
 					}
 				}
 			}
 			else = {
-				if = { limit = { var:sol_engel_nobles_y < 5.70000 }
-					if = { limit = { var:sol_engel_nobles_y < 4.30000 }
-						set_variable = { name = sol_engel_nobles_segment value = 13 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 3.20000 divide = 1.10000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.03920 add = 1.19378 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.42125 add = 2.13551 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 1.48169 add = 3.82011 min = 0 } }
+				if = { limit = { local_var:sol_engel_nobles_y < 5.70000 }
+					if = { limit = { local_var:sol_engel_nobles_y < 4.30000 }
+						set_local_variable = { name = sol_engel_nobles_segment value = 13 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 3.20000 divide = 1.10000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.03920 add = 1.19378 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.42125 add = 2.13551 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 1.48169 add = 3.82011 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_nobles_segment value = 14 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 4.30000 divide = 1.40000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.03376 add = 1.23298 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.46755 add = 2.55676 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 1.91865 add = 5.30180 min = 0 } }
+						set_local_variable = { name = sol_engel_nobles_segment value = 14 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 4.30000 divide = 1.40000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.03376 add = 1.23298 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.46755 add = 2.55676 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 1.91865 add = 5.30180 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_nobles_y < 7.60000 }
-						set_variable = { name = sol_engel_nobles_segment value = 15 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 5.70000 divide = 1.90000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.03102 add = 1.26674 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.55336 add = 3.02431 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 2.64250 add = 7.22045 min = 0 } }
+					if = { limit = { local_var:sol_engel_nobles_y < 7.60000 }
+						set_local_variable = { name = sol_engel_nobles_segment value = 15 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 5.70000 divide = 1.90000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.03102 add = 1.26674 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.55336 add = 3.02431 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 2.64250 add = 7.22045 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_nobles_segment value = 16 }
-						set_variable = { name = sol_engel_nobles_fraction value = { value = var:sol_engel_nobles_y subtract = 7.60000 divide = 2.40000 } }
-						set_variable = { name = sol_engel_factor_nobles_need value = { value = var:sol_engel_nobles_fraction multiply = 0.02653 add = 1.29776 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_daily value = { value = var:sol_engel_nobles_fraction multiply = 0.61010 add = 3.57767 min = 0 } }
-						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = var:sol_engel_nobles_fraction multiply = 3.37994 add = 9.86295 min = 0 } }
+						set_local_variable = { name = sol_engel_nobles_segment value = 16 }
+						set_local_variable = { name = sol_engel_nobles_fraction value = { value = local_var:sol_engel_nobles_y subtract = 7.60000 divide = 2.40000 } }
+						set_variable = { name = sol_engel_factor_nobles_need value = { value = local_var:sol_engel_nobles_fraction multiply = 0.02653 add = 1.29776 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_daily value = { value = local_var:sol_engel_nobles_fraction multiply = 0.61010 add = 3.57767 min = 0 } }
+						set_variable = { name = sol_engel_factor_nobles_luxury value = { value = local_var:sol_engel_nobles_fraction multiply = 3.37994 add = 9.86295 min = 0 } }
 					}
 				}
 			}
 		}
 	}
 	else = {
-		set_variable = { name = sol_engel_nobles_y value = 0 }
-		set_variable = { name = sol_engel_nobles_segment value = 0 }
-		set_variable = { name = sol_engel_nobles_fraction value = 0 }
+		set_local_variable = { name = sol_engel_nobles_y value = 0 }
+		set_local_variable = { name = sol_engel_nobles_segment value = 0 }
+		set_local_variable = { name = sol_engel_nobles_fraction value = 0 }
 		set_variable = { name = sol_engel_factor_nobles_need value = 1 }
 		set_variable = { name = sol_engel_factor_nobles_daily value = 1 }
 		set_variable = { name = sol_engel_factor_nobles_luxury value = 1 }
 	}
-	set_variable = { name = sol_engel_clergy_basket value = var:sol_pp_clergy_basket }
-	if = { limit = { var:sol_engel_clergy_basket > 0 }
-		set_variable = { name = sol_engel_clergy_y value = { value = var:sol_location_clergy_liquid_funds divide = var:sol_engel_clergy_basket min = 0 } }
-		if = { limit = { var:sol_engel_clergy_y < 1.00000 }
-			if = { limit = { var:sol_engel_clergy_y < 0.20000 }
-				if = { limit = { var:sol_engel_clergy_y < 0.10000 }
-					if = { limit = { var:sol_engel_clergy_y < 0.05000 }
-						set_variable = { name = sol_engel_clergy_segment value = 1 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 0.00000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.18048 add = 0.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.04036 add = 0.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 0.00902 add = 0.00000 min = 0 } }
+	set_local_variable = { name = sol_engel_clergy_basket value = var:sol_pp_clergy_basket }
+	if = { limit = { local_var:sol_engel_clergy_basket > 0 }
+		set_local_variable = { name = sol_engel_clergy_y value = { value = var:sol_location_clergy_liquid_funds divide = local_var:sol_engel_clergy_basket min = 0 } }
+		if = { limit = { local_var:sol_engel_clergy_y < 1.00000 }
+			if = { limit = { local_var:sol_engel_clergy_y < 0.20000 }
+				if = { limit = { local_var:sol_engel_clergy_y < 0.10000 }
+					if = { limit = { local_var:sol_engel_clergy_y < 0.05000 }
+						set_local_variable = { name = sol_engel_clergy_segment value = 1 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 0.00000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.18048 add = 0.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.04036 add = 0.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 0.00902 add = 0.00000 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_clergy_segment value = 2 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 0.05000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.11428 add = 0.18048 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.05285 add = 0.04036 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 0.02046 add = 0.00902 min = 0 } }
+						set_local_variable = { name = sol_engel_clergy_segment value = 2 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 0.05000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.11428 add = 0.18048 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.05285 add = 0.04036 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 0.02046 add = 0.00902 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_clergy_y < 0.15000 }
-						set_variable = { name = sol_engel_clergy_segment value = 3 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 0.10000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.08846 add = 0.29476 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.05521 add = 0.09321 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 0.02800 add = 0.02948 min = 0 } }
+					if = { limit = { local_var:sol_engel_clergy_y < 0.15000 }
+						set_local_variable = { name = sol_engel_clergy_segment value = 3 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 0.10000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.08846 add = 0.29476 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.05521 add = 0.09321 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 0.02800 add = 0.02948 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_clergy_segment value = 4 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 0.15000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.07302 add = 0.38322 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.05562 add = 0.14842 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 0.03377 add = 0.05748 min = 0 } }
+						set_local_variable = { name = sol_engel_clergy_segment value = 4 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 0.15000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.07302 add = 0.38322 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.05562 add = 0.14842 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 0.03377 add = 0.05748 min = 0 } }
 					}
 				}
 			}
 			else = {
-				if = { limit = { var:sol_engel_clergy_y < 0.45000 }
-					if = { limit = { var:sol_engel_clergy_y < 0.30000 }
-						set_variable = { name = sol_engel_clergy_segment value = 5 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 0.20000 divide = 0.10000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.11712 add = 0.45624 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.11000 add = 0.20404 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 0.08076 add = 0.09125 min = 0 } }
+				if = { limit = { local_var:sol_engel_clergy_y < 0.45000 }
+					if = { limit = { local_var:sol_engel_clergy_y < 0.30000 }
+						set_local_variable = { name = sol_engel_clergy_segment value = 5 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 0.20000 divide = 0.10000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.11712 add = 0.45624 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.11000 add = 0.20404 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 0.08076 add = 0.09125 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_clergy_segment value = 6 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 0.30000 divide = 0.15000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.13239 add = 0.57336 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.15939 add = 0.31404 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 0.14558 add = 0.17201 min = 0 } }
+						set_local_variable = { name = sol_engel_clergy_segment value = 6 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 0.30000 divide = 0.15000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.13239 add = 0.57336 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.15939 add = 0.31404 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 0.14558 add = 0.17201 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_clergy_y < 0.65000 }
-						set_variable = { name = sol_engel_clergy_segment value = 7 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 0.45000 divide = 0.20000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.13109 add = 0.70575 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.20125 add = 0.47343 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 0.22636 add = 0.31759 min = 0 } }
+					if = { limit = { local_var:sol_engel_clergy_y < 0.65000 }
+						set_local_variable = { name = sol_engel_clergy_segment value = 7 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 0.45000 divide = 0.20000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.13109 add = 0.70575 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.20125 add = 0.47343 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 0.22636 add = 0.31759 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_clergy_segment value = 8 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 0.65000 divide = 0.35000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.16316 add = 0.83684 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.32532 add = 0.67468 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 0.45605 add = 0.54395 min = 0 } }
+						set_local_variable = { name = sol_engel_clergy_segment value = 8 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 0.65000 divide = 0.35000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.16316 add = 0.83684 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.32532 add = 0.67468 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 0.45605 add = 0.54395 min = 0 } }
 					}
 				}
 			}
 		}
 		else = {
-			if = { limit = { var:sol_engel_clergy_y < 3.20000 }
-				if = { limit = { var:sol_engel_clergy_y < 1.80000 }
-					if = { limit = { var:sol_engel_clergy_y < 1.35000 }
-						set_variable = { name = sol_engel_clergy_segment value = 9 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 1.00000 divide = 0.35000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.11719 add = 1.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.29806 add = 1.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 0.50821 add = 1.00000 min = 0 } }
+			if = { limit = { local_var:sol_engel_clergy_y < 3.20000 }
+				if = { limit = { local_var:sol_engel_clergy_y < 1.80000 }
+					if = { limit = { local_var:sol_engel_clergy_y < 1.35000 }
+						set_local_variable = { name = sol_engel_clergy_segment value = 9 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 1.00000 divide = 0.35000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.11719 add = 1.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.29806 add = 1.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 0.50821 add = 1.00000 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_clergy_segment value = 10 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 1.35000 divide = 0.45000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.11312 add = 1.11719 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.35257 add = 1.29806 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 0.70635 add = 1.50821 min = 0 } }
+						set_local_variable = { name = sol_engel_clergy_segment value = 10 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 1.35000 divide = 0.45000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.11312 add = 1.11719 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.35257 add = 1.29806 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 0.70635 add = 1.50821 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_clergy_y < 2.40000 }
-						set_variable = { name = sol_engel_clergy_segment value = 11 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 1.80000 divide = 0.60000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.11227 add = 1.23031 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.42928 add = 1.65063 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 1.00763 add = 2.21456 min = 0 } }
+					if = { limit = { local_var:sol_engel_clergy_y < 2.40000 }
+						set_local_variable = { name = sol_engel_clergy_segment value = 11 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 1.80000 divide = 0.60000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.11227 add = 1.23031 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.42928 add = 1.65063 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 1.00763 add = 2.21456 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_clergy_segment value = 12 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 2.40000 divide = 0.80000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.10996 add = 1.34258 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.51848 add = 2.07991 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 1.42594 add = 3.22219 min = 0 } }
+						set_local_variable = { name = sol_engel_clergy_segment value = 12 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 2.40000 divide = 0.80000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.10996 add = 1.34258 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.51848 add = 2.07991 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 1.42594 add = 3.22219 min = 0 } }
 					}
 				}
 			}
 			else = {
-				if = { limit = { var:sol_engel_clergy_y < 5.70000 }
-					if = { limit = { var:sol_engel_clergy_y < 4.30000 }
-						set_variable = { name = sol_engel_clergy_segment value = 13 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 3.20000 divide = 1.10000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.10919 add = 1.45254 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.64008 add = 2.59839 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 2.06730 add = 4.64813 min = 0 } }
+				if = { limit = { local_var:sol_engel_clergy_y < 5.70000 }
+					if = { limit = { local_var:sol_engel_clergy_y < 4.30000 }
+						set_local_variable = { name = sol_engel_clergy_segment value = 13 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 3.20000 divide = 1.10000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.10919 add = 1.45254 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.64008 add = 2.59839 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 2.06730 add = 4.64813 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_clergy_segment value = 14 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 4.30000 divide = 1.40000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.09956 add = 1.56173 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.72781 add = 3.23847 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 2.75394 add = 6.71543 min = 0 } }
+						set_local_variable = { name = sol_engel_clergy_segment value = 14 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 4.30000 divide = 1.40000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.09956 add = 1.56173 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.72781 add = 3.23847 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 2.75394 add = 6.71543 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_clergy_y < 7.60000 }
-						set_variable = { name = sol_engel_clergy_segment value = 15 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 5.70000 divide = 1.90000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.09618 add = 1.66129 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.87873 add = 3.96628 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 3.88741 add = 9.46937 min = 0 } }
+					if = { limit = { local_var:sol_engel_clergy_y < 7.60000 }
+						set_local_variable = { name = sol_engel_clergy_segment value = 15 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 5.70000 divide = 1.90000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.09618 add = 1.66129 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.87873 add = 3.96628 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 3.88741 add = 9.46937 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_clergy_segment value = 16 }
-						set_variable = { name = sol_engel_clergy_fraction value = { value = var:sol_engel_clergy_y subtract = 7.60000 divide = 2.40000 } }
-						set_variable = { name = sol_engel_factor_clergy_need value = { value = var:sol_engel_clergy_fraction multiply = 0.08609 add = 1.75747 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_daily value = { value = var:sol_engel_clergy_fraction multiply = 0.98483 add = 4.84501 min = 0 } }
-						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = var:sol_engel_clergy_fraction multiply = 5.07878 add = 13.35678 min = 0 } }
+						set_local_variable = { name = sol_engel_clergy_segment value = 16 }
+						set_local_variable = { name = sol_engel_clergy_fraction value = { value = local_var:sol_engel_clergy_y subtract = 7.60000 divide = 2.40000 } }
+						set_variable = { name = sol_engel_factor_clergy_need value = { value = local_var:sol_engel_clergy_fraction multiply = 0.08609 add = 1.75747 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_daily value = { value = local_var:sol_engel_clergy_fraction multiply = 0.98483 add = 4.84501 min = 0 } }
+						set_variable = { name = sol_engel_factor_clergy_luxury value = { value = local_var:sol_engel_clergy_fraction multiply = 5.07878 add = 13.35678 min = 0 } }
 					}
 				}
 			}
 		}
 	}
 	else = {
-		set_variable = { name = sol_engel_clergy_y value = 0 }
-		set_variable = { name = sol_engel_clergy_segment value = 0 }
-		set_variable = { name = sol_engel_clergy_fraction value = 0 }
+		set_local_variable = { name = sol_engel_clergy_y value = 0 }
+		set_local_variable = { name = sol_engel_clergy_segment value = 0 }
+		set_local_variable = { name = sol_engel_clergy_fraction value = 0 }
 		set_variable = { name = sol_engel_factor_clergy_need value = 1 }
 		set_variable = { name = sol_engel_factor_clergy_daily value = 1 }
 		set_variable = { name = sol_engel_factor_clergy_luxury value = 1 }
 	}
-	set_variable = { name = sol_engel_burghers_basket value = var:sol_pp_burghers_basket }
-	if = { limit = { var:sol_engel_burghers_basket > 0 }
-		set_variable = { name = sol_engel_burghers_y value = { value = var:sol_location_burghers_liquid_funds divide = var:sol_engel_burghers_basket min = 0 } }
-		if = { limit = { var:sol_engel_burghers_y < 1.00000 }
-			if = { limit = { var:sol_engel_burghers_y < 0.20000 }
-				if = { limit = { var:sol_engel_burghers_y < 0.10000 }
-					if = { limit = { var:sol_engel_burghers_y < 0.05000 }
-						set_variable = { name = sol_engel_burghers_segment value = 1 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 0.00000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.21789 add = 0.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.04872 add = 0.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 0.01089 add = 0.00000 min = 0 } }
+	set_local_variable = { name = sol_engel_burghers_basket value = var:sol_pp_burghers_basket }
+	if = { limit = { local_var:sol_engel_burghers_basket > 0 }
+		set_local_variable = { name = sol_engel_burghers_y value = { value = var:sol_location_burghers_liquid_funds divide = local_var:sol_engel_burghers_basket min = 0 } }
+		if = { limit = { local_var:sol_engel_burghers_y < 1.00000 }
+			if = { limit = { local_var:sol_engel_burghers_y < 0.20000 }
+				if = { limit = { local_var:sol_engel_burghers_y < 0.10000 }
+					if = { limit = { local_var:sol_engel_burghers_y < 0.05000 }
+						set_local_variable = { name = sol_engel_burghers_segment value = 1 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 0.00000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.21789 add = 0.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.04872 add = 0.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 0.01089 add = 0.00000 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_burghers_segment value = 2 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 0.05000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.12803 add = 0.21789 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.06067 add = 0.04872 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 0.02370 add = 0.01089 min = 0 } }
+						set_local_variable = { name = sol_engel_burghers_segment value = 2 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 0.05000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.12803 add = 0.21789 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.06067 add = 0.04872 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 0.02370 add = 0.01089 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_burghers_y < 0.15000 }
-						set_variable = { name = sol_engel_burghers_segment value = 3 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 0.10000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.09427 add = 0.34592 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.06109 add = 0.10939 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 0.03144 add = 0.03459 min = 0 } }
+					if = { limit = { local_var:sol_engel_burghers_y < 0.15000 }
+						set_local_variable = { name = sol_engel_burghers_segment value = 3 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 0.10000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.09427 add = 0.34592 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.06109 add = 0.10939 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 0.03144 add = 0.03459 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_burghers_segment value = 4 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 0.15000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.07483 add = 0.44019 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.05984 add = 0.17048 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 0.03697 add = 0.06603 min = 0 } }
+						set_local_variable = { name = sol_engel_burghers_segment value = 4 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 0.15000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.07483 add = 0.44019 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.05984 add = 0.17048 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 0.03697 add = 0.06603 min = 0 } }
 					}
 				}
 			}
 			else = {
-				if = { limit = { var:sol_engel_burghers_y < 0.45000 }
-					if = { limit = { var:sol_engel_burghers_y < 0.30000 }
-						set_variable = { name = sol_engel_burghers_segment value = 5 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 0.20000 divide = 0.10000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.11476 add = 0.51502 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.11462 add = 0.23032 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 0.08593 add = 0.10300 min = 0 } }
+				if = { limit = { local_var:sol_engel_burghers_y < 0.45000 }
+					if = { limit = { local_var:sol_engel_burghers_y < 0.30000 }
+						set_local_variable = { name = sol_engel_burghers_segment value = 5 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 0.20000 divide = 0.10000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.11476 add = 0.51502 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.11462 add = 0.23032 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 0.08593 add = 0.10300 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_burghers_segment value = 6 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 0.30000 divide = 0.15000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.12247 add = 0.62978 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.15968 add = 0.34494 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 0.14958 add = 0.18893 min = 0 } }
+						set_local_variable = { name = sol_engel_burghers_segment value = 6 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 0.30000 divide = 0.15000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.12247 add = 0.62978 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.15968 add = 0.34494 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 0.14958 add = 0.18893 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_burghers_y < 0.65000 }
-						set_variable = { name = sol_engel_burghers_segment value = 7 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 0.45000 divide = 0.20000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.11430 add = 0.75225 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.19402 add = 0.50462 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 0.22475 add = 0.33851 min = 0 } }
+					if = { limit = { local_var:sol_engel_burghers_y < 0.65000 }
+						set_local_variable = { name = sol_engel_burghers_segment value = 7 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 0.45000 divide = 0.20000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.11430 add = 0.75225 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.19402 add = 0.50462 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 0.22475 add = 0.33851 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_burghers_segment value = 8 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 0.65000 divide = 0.35000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.13345 add = 0.86655 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.30136 add = 0.69864 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 0.43674 add = 0.56326 min = 0 } }
+						set_local_variable = { name = sol_engel_burghers_segment value = 8 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 0.65000 divide = 0.35000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.13345 add = 0.86655 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.30136 add = 0.69864 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 0.43674 add = 0.56326 min = 0 } }
 					}
 				}
 			}
 		}
 		else = {
-			if = { limit = { var:sol_engel_burghers_y < 3.20000 }
-				if = { limit = { var:sol_engel_burghers_y < 1.80000 }
-					if = { limit = { var:sol_engel_burghers_y < 1.35000 }
-						set_variable = { name = sol_engel_burghers_segment value = 9 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 1.00000 divide = 0.35000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.09032 add = 1.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.26684 add = 1.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 0.47194 add = 1.00000 min = 0 } }
+			if = { limit = { local_var:sol_engel_burghers_y < 3.20000 }
+				if = { limit = { local_var:sol_engel_burghers_y < 1.80000 }
+					if = { limit = { local_var:sol_engel_burghers_y < 1.35000 }
+						set_local_variable = { name = sol_engel_burghers_segment value = 9 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 1.00000 divide = 0.35000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.09032 add = 1.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.26684 add = 1.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 0.47194 add = 1.00000 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_burghers_segment value = 10 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 1.35000 divide = 0.45000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.08315 add = 1.09032 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.30753 add = 1.26684 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 0.64030 add = 1.47194 min = 0 } }
+						set_local_variable = { name = sol_engel_burghers_segment value = 10 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 1.35000 divide = 0.45000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.08315 add = 1.09032 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.30753 add = 1.26684 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 0.64030 add = 1.47194 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_burghers_y < 2.40000 }
-						set_variable = { name = sol_engel_burghers_segment value = 11 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 1.80000 divide = 0.60000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.07886 add = 1.17347 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.36573 add = 1.57437 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 0.89336 add = 2.11224 min = 0 } }
+					if = { limit = { local_var:sol_engel_burghers_y < 2.40000 }
+						set_local_variable = { name = sol_engel_burghers_segment value = 11 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 1.80000 divide = 0.60000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.07886 add = 1.17347 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.36573 add = 1.57437 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 0.89336 add = 2.11224 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_burghers_segment value = 12 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 2.40000 divide = 0.80000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.07394 add = 1.25233 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.43240 add = 1.94010 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 1.23846 add = 3.00560 min = 0 } }
+						set_local_variable = { name = sol_engel_burghers_segment value = 12 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 2.40000 divide = 0.80000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.07394 add = 1.25233 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.43240 add = 1.94010 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 1.23846 add = 3.00560 min = 0 } }
 					}
 				}
 			}
 			else = {
-				if = { limit = { var:sol_engel_burghers_y < 5.70000 }
-					if = { limit = { var:sol_engel_burghers_y < 4.30000 }
-						set_variable = { name = sol_engel_burghers_segment value = 13 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 3.20000 divide = 1.10000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.07038 add = 1.32627 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.52365 add = 2.37250 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 1.76151 add = 4.24406 min = 0 } }
+				if = { limit = { local_var:sol_engel_burghers_y < 5.70000 }
+					if = { limit = { local_var:sol_engel_burghers_y < 4.30000 }
+						set_local_variable = { name = sol_engel_burghers_segment value = 13 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 3.20000 divide = 1.10000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.07038 add = 1.32627 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.52365 add = 2.37250 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 1.76151 add = 4.24406 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_burghers_segment value = 14 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 4.30000 divide = 1.40000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.06169 add = 1.39665 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.58558 add = 2.89615 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 2.30696 add = 6.00557 min = 0 } }
+						set_local_variable = { name = sol_engel_burghers_segment value = 14 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 4.30000 divide = 1.40000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.06169 add = 1.39665 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.58558 add = 2.89615 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 2.30696 add = 6.00557 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_burghers_y < 7.60000 }
-						set_variable = { name = sol_engel_burghers_segment value = 15 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 5.70000 divide = 1.90000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.05747 add = 1.45834 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.69707 add = 3.48173 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 3.20762 add = 8.31253 min = 0 } }
+					if = { limit = { local_var:sol_engel_burghers_y < 7.60000 }
+						set_local_variable = { name = sol_engel_burghers_segment value = 15 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 5.70000 divide = 1.90000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.05747 add = 1.45834 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.69707 add = 3.48173 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 3.20762 add = 8.31253 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_burghers_segment value = 16 }
-						set_variable = { name = sol_engel_burghers_fraction value = { value = var:sol_engel_burghers_y subtract = 7.60000 divide = 2.40000 } }
-						set_variable = { name = sol_engel_factor_burghers_need value = { value = var:sol_engel_burghers_fraction multiply = 0.04976 add = 1.51581 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_daily value = { value = var:sol_engel_burghers_fraction multiply = 0.77196 add = 4.17880 min = 0 } }
-						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = var:sol_engel_burghers_fraction multiply = 4.13553 add = 11.52015 min = 0 } }
+						set_local_variable = { name = sol_engel_burghers_segment value = 16 }
+						set_local_variable = { name = sol_engel_burghers_fraction value = { value = local_var:sol_engel_burghers_y subtract = 7.60000 divide = 2.40000 } }
+						set_variable = { name = sol_engel_factor_burghers_need value = { value = local_var:sol_engel_burghers_fraction multiply = 0.04976 add = 1.51581 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_daily value = { value = local_var:sol_engel_burghers_fraction multiply = 0.77196 add = 4.17880 min = 0 } }
+						set_variable = { name = sol_engel_factor_burghers_luxury value = { value = local_var:sol_engel_burghers_fraction multiply = 4.13553 add = 11.52015 min = 0 } }
 					}
 				}
 			}
 		}
 	}
 	else = {
-		set_variable = { name = sol_engel_burghers_y value = 0 }
-		set_variable = { name = sol_engel_burghers_segment value = 0 }
-		set_variable = { name = sol_engel_burghers_fraction value = 0 }
+		set_local_variable = { name = sol_engel_burghers_y value = 0 }
+		set_local_variable = { name = sol_engel_burghers_segment value = 0 }
+		set_local_variable = { name = sol_engel_burghers_fraction value = 0 }
 		set_variable = { name = sol_engel_factor_burghers_need value = 1 }
 		set_variable = { name = sol_engel_factor_burghers_daily value = 1 }
 		set_variable = { name = sol_engel_factor_burghers_luxury value = 1 }
 	}
-	set_variable = { name = sol_engel_commoners_basket value = var:sol_pp_commoners_basket }
-	if = { limit = { var:sol_engel_commoners_basket > 0 }
-		set_variable = { name = sol_engel_commoners_y value = { value = var:sol_location_commoners_liquid_funds divide = var:sol_engel_commoners_basket min = 0 } }
-		if = { limit = { var:sol_engel_commoners_y < 1.00000 }
-			if = { limit = { var:sol_engel_commoners_y < 0.20000 }
-				if = { limit = { var:sol_engel_commoners_y < 0.10000 }
-					if = { limit = { var:sol_engel_commoners_y < 0.05000 }
-						set_variable = { name = sol_engel_commoners_segment value = 1 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 0.00000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.08227 add = 0.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 0.01840 add = 0.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 0.00411 add = 0.00000 min = 0 } }
+	set_local_variable = { name = sol_engel_commoners_basket value = var:sol_pp_commoners_basket }
+	if = { limit = { local_var:sol_engel_commoners_basket > 0 }
+		set_local_variable = { name = sol_engel_commoners_y value = { value = var:sol_location_commoners_liquid_funds divide = local_var:sol_engel_commoners_basket min = 0 } }
+		if = { limit = { local_var:sol_engel_commoners_y < 1.00000 }
+			if = { limit = { local_var:sol_engel_commoners_y < 0.20000 }
+				if = { limit = { local_var:sol_engel_commoners_y < 0.10000 }
+					if = { limit = { local_var:sol_engel_commoners_y < 0.05000 }
+						set_local_variable = { name = sol_engel_commoners_segment value = 1 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 0.00000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.08227 add = 0.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 0.01840 add = 0.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 0.00411 add = 0.00000 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_commoners_segment value = 2 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 0.05000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.07198 add = 0.08227 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 0.03038 add = 0.01840 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 0.01131 add = 0.00411 min = 0 } }
+						set_local_variable = { name = sol_engel_commoners_segment value = 2 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 0.05000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.07198 add = 0.08227 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 0.03038 add = 0.01840 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 0.01131 add = 0.00411 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_commoners_y < 0.15000 }
-						set_variable = { name = sol_engel_commoners_segment value = 3 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 0.10000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.06615 add = 0.15425 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 0.03658 add = 0.04878 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 0.01764 add = 0.01542 min = 0 } }
+					if = { limit = { local_var:sol_engel_commoners_y < 0.15000 }
+						set_local_variable = { name = sol_engel_commoners_segment value = 3 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 0.10000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.06615 add = 0.15425 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 0.03658 add = 0.04878 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 0.01764 add = 0.01542 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_commoners_segment value = 4 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 0.15000 divide = 0.05000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.06186 add = 0.22040 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 0.04087 add = 0.08536 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 0.02339 add = 0.03306 min = 0 } }
+						set_local_variable = { name = sol_engel_commoners_segment value = 4 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 0.15000 divide = 0.05000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.06186 add = 0.22040 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 0.04087 add = 0.08536 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 0.02339 add = 0.03306 min = 0 } }
 					}
 				}
 			}
 			else = {
-				if = { limit = { var:sol_engel_commoners_y < 0.45000 }
-					if = { limit = { var:sol_engel_commoners_y < 0.30000 }
-						set_variable = { name = sol_engel_commoners_segment value = 5 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 0.20000 divide = 0.10000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.11400 add = 0.28226 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 0.09081 add = 0.12623 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 0.06243 add = 0.05645 min = 0 } }
+				if = { limit = { local_var:sol_engel_commoners_y < 0.45000 }
+					if = { limit = { local_var:sol_engel_commoners_y < 0.30000 }
+						set_local_variable = { name = sol_engel_commoners_segment value = 5 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 0.20000 divide = 0.10000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.11400 add = 0.28226 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 0.09081 add = 0.12623 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 0.06243 add = 0.05645 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_commoners_segment value = 6 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 0.30000 divide = 0.15000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.15305 add = 0.39626 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 0.15145 add = 0.21704 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 0.12831 add = 0.11888 min = 0 } }
+						set_local_variable = { name = sol_engel_commoners_segment value = 6 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 0.30000 divide = 0.15000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.15305 add = 0.39626 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 0.15145 add = 0.21704 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 0.12831 add = 0.11888 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_commoners_y < 0.65000 }
-						set_variable = { name = sol_engel_commoners_segment value = 7 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 0.45000 divide = 0.20000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.18021 add = 0.54931 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 0.21967 add = 0.36849 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 0.22700 add = 0.24719 min = 0 } }
+					if = { limit = { local_var:sol_engel_commoners_y < 0.65000 }
+						set_local_variable = { name = sol_engel_commoners_segment value = 7 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 0.45000 divide = 0.20000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.18021 add = 0.54931 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 0.21967 add = 0.36849 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 0.22700 add = 0.24719 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_commoners_segment value = 8 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 0.65000 divide = 0.35000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.27048 add = 0.72952 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 0.41184 add = 0.58816 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 0.52581 add = 0.47419 min = 0 } }
+						set_local_variable = { name = sol_engel_commoners_segment value = 8 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 0.65000 divide = 0.35000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.27048 add = 0.72952 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 0.41184 add = 0.58816 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 0.52581 add = 0.47419 min = 0 } }
 					}
 				}
 			}
 		}
 		else = {
-			if = { limit = { var:sol_engel_commoners_y < 3.20000 }
-				if = { limit = { var:sol_engel_commoners_y < 1.80000 }
-					if = { limit = { var:sol_engel_commoners_y < 1.35000 }
-						set_variable = { name = sol_engel_commoners_segment value = 9 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 1.00000 divide = 0.35000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.23093 add = 1.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 0.43021 add = 1.00000 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 0.66175 add = 1.00000 min = 0 } }
+			if = { limit = { local_var:sol_engel_commoners_y < 3.20000 }
+				if = { limit = { local_var:sol_engel_commoners_y < 1.80000 }
+					if = { limit = { local_var:sol_engel_commoners_y < 1.35000 }
+						set_local_variable = { name = sol_engel_commoners_segment value = 9 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 1.00000 divide = 0.35000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.23093 add = 1.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 0.43021 add = 1.00000 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 0.66175 add = 1.00000 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_commoners_segment value = 10 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 1.35000 divide = 0.45000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.25646 add = 1.23093 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 0.56534 add = 1.43021 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 1.01556 add = 1.66175 min = 0 } }
+						set_local_variable = { name = sol_engel_commoners_segment value = 10 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 1.35000 divide = 0.45000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.25646 add = 1.23093 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 0.56534 add = 1.43021 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 1.01556 add = 1.66175 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_commoners_y < 2.40000 }
-						set_variable = { name = sol_engel_commoners_segment value = 11 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 1.80000 divide = 0.60000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.29162 add = 1.48739 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 0.76048 add = 1.99555 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 1.59232 add = 2.67731 min = 0 } }
+					if = { limit = { local_var:sol_engel_commoners_y < 2.40000 }
+						set_local_variable = { name = sol_engel_commoners_segment value = 11 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 1.80000 divide = 0.60000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.29162 add = 1.48739 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 0.76048 add = 1.99555 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 1.59232 add = 2.67731 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_commoners_segment value = 12 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 2.40000 divide = 0.80000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.32627 add = 1.77901 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 1.01002 add = 2.75603 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 2.46728 add = 4.26963 min = 0 } }
+						set_local_variable = { name = sol_engel_commoners_segment value = 12 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 2.40000 divide = 0.80000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.32627 add = 1.77901 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 1.01002 add = 2.75603 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 2.46728 add = 4.26963 min = 0 } }
 					}
 				}
 			}
 			else = {
-				if = { limit = { var:sol_engel_commoners_y < 5.70000 }
-					if = { limit = { var:sol_engel_commoners_y < 4.30000 }
-						set_variable = { name = sol_engel_commoners_segment value = 13 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 3.20000 divide = 1.10000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.36914 add = 2.10528 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 1.36502 add = 3.76605 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 3.90309 add = 6.73691 min = 0 } }
+				if = { limit = { local_var:sol_engel_commoners_y < 5.70000 }
+					if = { limit = { local_var:sol_engel_commoners_y < 4.30000 }
+						set_local_variable = { name = sol_engel_commoners_segment value = 13 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 3.20000 divide = 1.10000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.36914 add = 2.10528 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 1.36502 add = 3.76605 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 3.90309 add = 6.73691 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_commoners_segment value = 14 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 4.30000 divide = 1.40000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.38092 add = 2.47442 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 1.68597 add = 5.13107 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 5.63546 add = 10.64000 min = 0 } }
+						set_local_variable = { name = sol_engel_commoners_segment value = 14 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 4.30000 divide = 1.40000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.38092 add = 2.47442 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 1.68597 add = 5.13107 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 5.63546 add = 10.64000 min = 0 } }
 					}
 				}
 				else = {
-					if = { limit = { var:sol_engel_commoners_y < 7.60000 }
-						set_variable = { name = sol_engel_commoners_segment value = 15 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 5.70000 divide = 1.90000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.41309 add = 2.85534 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 2.19340 add = 6.81704 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 8.56460 add = 16.27546 min = 0 } }
+					if = { limit = { local_var:sol_engel_commoners_y < 7.60000 }
+						set_local_variable = { name = sol_engel_commoners_segment value = 15 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 5.70000 divide = 1.90000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.41309 add = 2.85534 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 2.19340 add = 6.81704 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 8.56460 add = 16.27546 min = 0 } }
 					}
 					else = {
-						set_variable = { name = sol_engel_commoners_segment value = 16 }
-						set_variable = { name = sol_engel_commoners_fraction value = { value = var:sol_engel_commoners_y subtract = 7.60000 divide = 2.40000 } }
-						set_variable = { name = sol_engel_factor_commoners_need value = { value = var:sol_engel_commoners_fraction multiply = 0.41159 add = 3.26843 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_daily value = { value = var:sol_engel_commoners_fraction multiply = 2.62681 add = 9.01044 min = 0 } }
-						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = var:sol_engel_commoners_fraction multiply = 11.96017 add = 24.84006 min = 0 } }
+						set_local_variable = { name = sol_engel_commoners_segment value = 16 }
+						set_local_variable = { name = sol_engel_commoners_fraction value = { value = local_var:sol_engel_commoners_y subtract = 7.60000 divide = 2.40000 } }
+						set_variable = { name = sol_engel_factor_commoners_need value = { value = local_var:sol_engel_commoners_fraction multiply = 0.41159 add = 3.26843 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_daily value = { value = local_var:sol_engel_commoners_fraction multiply = 2.62681 add = 9.01044 min = 0 } }
+						set_variable = { name = sol_engel_factor_commoners_luxury value = { value = local_var:sol_engel_commoners_fraction multiply = 11.96017 add = 24.84006 min = 0 } }
 					}
 				}
 			}
 		}
 	}
 	else = {
-		set_variable = { name = sol_engel_commoners_y value = 0 }
-		set_variable = { name = sol_engel_commoners_segment value = 0 }
-		set_variable = { name = sol_engel_commoners_fraction value = 0 }
+		set_local_variable = { name = sol_engel_commoners_y value = 0 }
+		set_local_variable = { name = sol_engel_commoners_segment value = 0 }
+		set_local_variable = { name = sol_engel_commoners_fraction value = 0 }
 		set_variable = { name = sol_engel_factor_commoners_need value = 1 }
 		set_variable = { name = sol_engel_factor_commoners_daily value = 1 }
 		set_variable = { name = sol_engel_factor_commoners_luxury value = 1 }
 	}
 	sol_engel_prepare_budget_location = yes
+	remove_local_variable = sol_engel_nobles_basket
+	remove_local_variable = sol_engel_nobles_y
+	remove_local_variable = sol_engel_nobles_segment
+	remove_local_variable = sol_engel_nobles_fraction
+	remove_local_variable = sol_engel_clergy_basket
+	remove_local_variable = sol_engel_clergy_y
+	remove_local_variable = sol_engel_clergy_segment
+	remove_local_variable = sol_engel_clergy_fraction
+	remove_local_variable = sol_engel_burghers_basket
+	remove_local_variable = sol_engel_burghers_y
+	remove_local_variable = sol_engel_burghers_segment
+	remove_local_variable = sol_engel_burghers_fraction
+	remove_local_variable = sol_engel_commoners_basket
+	remove_local_variable = sol_engel_commoners_y
+	remove_local_variable = sol_engel_commoners_segment
+	remove_local_variable = sol_engel_commoners_fraction
+	remove_local_variable = sol_engel_tribesmen_segment
 }
 REPLACE:sol_engel_clear_budget = {
 	remove_variable = sol_engel_budget_v2_ready
@@ -7722,6 +7830,7 @@ REPLACE:sol_engel_retire_location_goods = {
 	}
 }
 REPLACE:sol_engel_clear_location = {
+	sol_retire_location_scratch = yes
 	sol_engel_clear_budget = yes
 	sol_engel_retire_location_goods = yes
 	remove_variable = sol_engel_snapshot_nobles

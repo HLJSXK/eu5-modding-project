@@ -2,6 +2,7 @@
 from collections import Counter
 from decimal import Decimal, ROUND_DOWN, ROUND_FLOOR
 import operator
+import subprocess
 from pathlib import Path
 import sys
 import unittest
@@ -9,6 +10,7 @@ import unittest
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+from sol_engel_runtime import POPS, FUNDS_SCRATCH, RETIRED_LOCATION_VARS
 from test_sol_wealth import WealthRuntime, TAX_KEYS
 from test_sol_substitution import Scope, parse
 from sol_trade_income_source import ESTATES, render_effects, render_values
@@ -32,9 +34,17 @@ class TradeRuntime(WealthRuntime):
         emit_section_32_country_demand_driver(writer)
         self.effects.update({n.key: n.value for n in parse("\n".join(writer.lines))})
         # Only unrelated native spending/SOL dependencies are stubbed.
-        self.effects["sol_compute_substitute_unit_spending"] = []
+        self.funds_inputs = {}
+        self.effects["sol_compute_location_pop_demand"][:2] = parse("\n".join(
+            f"set_local_variable = {{ name = sol_unit_spending_{pop} value = 1 }}" for pop in POPS
+        ))
         self.effects["sol_compute_location_living_standard"] = []
         self.effects["sol_ls_accumulate_country_living_standard"] = []
+
+    def run(self, effect, scope):
+        if effect == "sol_pp_prepare_location" and "sol_location_total_income" in self.local_context:
+            self.funds_inputs[scope] = {key: self.local_context[key] for key in FUNDS_SCRATCH}
+        super().run(effect, scope)
 
     def value(self, node, scope, initial=0.):
         if isinstance(node, list) and self.fixed:
@@ -81,8 +91,6 @@ def fixture():
                   pops={"nobles": 1, "clergy": 1, "burghers": 1, "peasants": 1})
         for key, power in zip(ESTATES.values(), powers):
             p.external[f"local_relative_estate_power(estate_type:{key})"] = power
-        for pop in ("nobles", "clergy", "burghers", "laborers", "peasants", "soldiers", "tribesmen"):
-            p.variables[f"sol_unit_spending_{pop}"] = 1
         c.locations.append(p)
     return c
 
@@ -100,7 +108,7 @@ class TradeTests(unittest.TestCase):
             self.assertEqual(shares(c), [[12.5, 12.5, 25, 0, 0], [0, 0, 12.5, 37.5, 0]])
             self.assertEqual(sum(map(sum, shares(c))), c.variables["sol_country_trade_pool"])
             p = c.locations[0]
-            self.assertEqual(p.variables["sol_location_burghers_net_income"], 22)
+            self.assertEqual(rt.funds_inputs[p]["sol_location_burghers_net_income"], 22)
             self.assertEqual(p.variables["sol_location_burghers_liquid_funds"], 27.5)
             self.assertEqual(rt.value("local_burghers_gdp_display", p), 22)
             self.assertEqual(p.variables["sol_location_raw_demand_scale"], 47 * 1.25 / 4)
@@ -141,19 +149,86 @@ class TradeTests(unittest.TestCase):
                     rt.run("sol_prepare_location_funds", loc)
                     self.assertEqual(rt.value(shipped_total, loc), rt.value(old_total, loc))
                     multiplier = max(0, 1 + (pressure if owned else 0))
-                    self.assertEqual(loc.variables["sol_location_liquid_funds_multiplier"], multiplier)
+                    self.assertEqual(rt.funds_inputs[loc]["sol_location_liquid_funds_multiplier"], multiplier)
                     for estate, display in zip(ESTATES, ("noble", "clergy", "burghers", "commoner", "tribesmen")):
                         prefix = f"sol_location_{estate}"
-                        self.assertEqual(loc.variables[prefix + "_income"], rt.value(f"local_sol_{estate}_income_display", loc))
+                        self.assertEqual(rt.funds_inputs[loc][prefix + "_income"], rt.value(f"local_sol_{estate}_income_display", loc))
                         net = rt.value(f"local_{display}_gdp_display", loc)
-                        self.assertEqual(loc.variables[prefix + "_net_income"], net)
+                        self.assertEqual(rt.funds_inputs[loc][prefix + "_net_income"], net)
                         expected = rt.value(parse(f"value = {net} multiply = {multiplier}"), loc)
                         self.assertEqual(loc.variables[prefix + "_liquid_funds"], expected)
                     total = rt.value("local_gdp", loc)
-                    self.assertEqual(loc.variables["sol_location_total_income"], total)
+                    self.assertEqual(rt.funds_inputs[loc]["sol_location_total_income"], total)
                     self.assertEqual(loc.variables["sol_location_liquid_funds"],
                                      rt.value(parse(f"value = {total} multiply = {multiplier}"), loc))
                     self.assertFalse(rt.local_context)
+
+    def test_five_target_location_outputs_equal_pre_localization_at_five_decimals(self):
+        class DecimalRuntime(TradeRuntime):
+            # Preserve five-place values across direct change_(local_)variable additions
+            # as well as inside the value blocks evaluated by TradeRuntime.
+            def value(self, node, scope, initial=0):
+                result = super().value(node, scope, initial)
+                if isinstance(result, (int, float, Decimal)):
+                    return Decimal(str(result)).quantize(Decimal("0.00001"), rounding=ROUND_DOWN)
+                return result
+
+        revision = "346c3f0f1cc77517e36baa38f2eb31cbf813eb77"
+        overlays = {
+            "stable": (), "sol_standalone": (),
+            "sol_pp_compatibility_submod": ("zz_A_SOL_economy_effects.txt",),
+            "sol_mnt_compatibility_submod": ("zz_SOL_MnT_compat_effects.txt",),
+            "sol_jtg_compatibility_submod": ("zz_SOL_JTG_substitution.txt", "zz_A_SOL_economy_effects.txt"),
+        }
+        for target, overrides in overlays.items():
+            base = "sol_standalone" if target == "sol_standalone" else "stable"
+            folder = Path("in_game/common/scripted_effects")
+            paths = [Path("src")/base/folder/name for name in ("A_SOL_economy_effects.txt", "C_SOL_substitution.txt")]
+            paths.extend(Path("src")/target/folder/name for name in overrides)
+            snapshots = []
+            for legacy in (True, False):
+                rt = DecimalRuntime(base, fixed=True)
+                rt.neutral_engel = False
+                for path in paths:
+                    data = (subprocess.check_output(["git", "show", f"{revision}:{path.as_posix()}"], cwd=ROOT)
+                            if legacy else (ROOT/path).read_bytes())
+                    for node in parse(data.decode("utf-8-sig")):
+                        name = node.key.removeprefix("REPLACE:")
+                        if name.startswith(("sol_pp_", "sol_engel_")) or name in (
+                            "sol_prepare_location_funds", "sol_compute_location_pop_demand",
+                            "sol_compute_substitute_unit_spending", "sol_retire_location_scratch",
+                        ):
+                            rt.effects[name] = node.value
+                country = fixture()
+                loc = country.locations[0]
+                loc.pops.update(laborers=.12345, soldiers=3.14285, tribesmen=.00456)
+                loc.external.update(location_tax_base=1.23456, location_potential_tax_base=100.45678)
+                rt.run("sol_prepare_country_trade_income", country)
+                market = Scope("market")
+                # Missing schema exercises the sparse old-save path, then the same-owner hit.
+                for index, pop in enumerate(POPS, 1):
+                    rt.maps[(f"sol_market_good_spending_{pop}_wheat", id(market))] = Decimal(".32109") * index
+                series = []
+                for current_market in (market, market, None):
+                    loc.market = current_market
+                    if current_market:
+                        rt.run("sol_engel_prepare_location", loc)
+                    rt.run("sol_compute_location_pop_demand", loc)
+                    self.assertFalse(rt.local_context)
+                    if current_market:
+                        self.assertGreater(loc.variables["sol_location_base_total_spending"], 0)
+                        self.assertIn("sol_pp_total_balance", loc.variables)
+                        self.assertIn("sol_engel_factor_commoners_luxury", loc.variables)
+                    else:
+                        self.assertEqual(loc.variables["sol_location_base_total_spending"], 0)
+                        self.assertNotIn("sol_pp_ready", loc.variables)
+                    if not legacy:
+                        self.assertFalse(set(RETIRED_LOCATION_VARS).intersection(loc.variables))
+                    self.assertIs(loc.variables["sol_trade_cache_owner"], country)
+                    series.append({k: v for k, v in loc.variables.items()
+                                   if k not in RETIRED_LOCATION_VARS and k != "sol_trade_cache_owner"})
+                snapshots.append(series)
+            self.assertEqual(*snapshots, target)
 
     def test_idempotence_and_zero_reset(self):
         rt, c = TradeRuntime(), fixture()
@@ -261,7 +336,7 @@ class TradeTests(unittest.TestCase):
         funds=(25-3)*1.25
         self.assertAlmostEqual(location.variables['sol_location_burghers_liquid_funds'],funds)
         self.assertAlmostEqual(location.variables['sol_pp_burghers_funds'],funds)
-        self.assertAlmostEqual(location.variables['sol_engel_burghers_y'],funds/location.variables['sol_pp_burghers_basket'])
+        self.assertAlmostEqual(rt.value('sol_engel_burghers_y_display', location),funds/location.variables['sol_pp_burghers_basket'])
 
 
 if __name__ == "__main__":

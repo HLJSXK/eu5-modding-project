@@ -114,8 +114,9 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
                             else:
                                 self.assertAlmostEqual(actual[key], value, delta=.00001, msg=key)
                         for la,lb in zip(a.locations,b.locations):
-                            current.run('sol_compute_substitute_unit_spending',la);old.run('sol_compute_substitute_unit_spending',lb)
-                            for pop in POPS:self.assertAlmostEqual(la.variables['sol_unit_spending_'+pop],lb.variables['sol_unit_spending_'+pop])
+                            spending = current.measure_unit_spending(la)
+                            old.run('sol_compute_substitute_unit_spending',lb)
+                            for pop in POPS:self.assertAlmostEqual(spending[pop],lb.variables['sol_unit_spending_'+pop])
                         self.assertFalse(current.local_context)
                         self.assertFalse(any(name.startswith(('sol_diet_','sol_engel_adjusted_','sol_sub_market_population_')) for name,key in current.maps))
 
@@ -174,11 +175,11 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
                         rt.maps[key] = marker
                     rt.maps.pop(('sol_country_market_spending_owner', id(loc.market)), None)
                     before = rt.operations['remove_local_variable']
-                    rt.run('sol_compute_substitute_unit_spending', loc)
+                    spending = rt.measure_unit_spending(loc)
                     # The complete reader owns one additional local (the effective delta).
-                    self.assertEqual(rt.operations['remove_local_variable'] - before, len(POPS)+1+(marker == schema))
+                    self.assertEqual(rt.operations['remove_local_variable'] - before, 2 * len(POPS)+1+(marker == schema))
                     for pop in POPS:
-                        self.assertAlmostEqual(loc.variables['sol_unit_spending_'+pop], expected[pop], places=5)
+                        self.assertAlmostEqual(spending[pop], expected[pop], places=5)
                     self.assertFalse(rt.local_context)
 
     def test_non_neutral_group_contribution_uses_budget_without_cancelling(self):
@@ -269,10 +270,10 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
         rt.run('sol_refresh_country_substitution',c)
         before_multipliers={g:c.variables['sol_sub_multiplier_'+g] for g in CORE}
         before={p:tuple(first.variables[f'sol_engel_factor_{p}_{k}'] for k in ('need','daily','luxury')) for p in ACTIVE_POOLS}
-        self.assertAlmostEqual(first.variables['sol_engel_commoners_y'],.5)
+        self.assertAlmostEqual(rt.value('sol_engel_commoners_y_display', first),.5)
         first.variables['test_y']=2.
         rt.run('sol_refresh_country_substitution',c)
-        self.assertAlmostEqual(first.variables['sol_engel_commoners_y'],2.)
+        self.assertAlmostEqual(rt.value('sol_engel_commoners_y_display', first),2.)
         for p in ACTIVE_POOLS:
             after=tuple(first.variables[f'sol_engel_factor_{p}_{k}'] for k in ('need','daily','luxury'))
             self.assertNotEqual(before[p],after)
