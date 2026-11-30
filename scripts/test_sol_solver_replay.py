@@ -62,7 +62,9 @@ class SolverRuntime(Runtime):
         driver = self.source["sol_solve_country_pop_demand_solver"]
         start = max(i for i, n in enumerate(driver) if n.key == "set_variable"
                     and n.value[0].value == "sol_country_demand_anchor_count")
-        assert driver[-1].key == "sol_country_demand_log_refresh"
+        # Sample the published matrix at the kernel boundary. The complete
+        # driver releases it after applying the result and logging the strategy.
+        assert driver[-1].key in ("sol_country_demand_log_refresh", "sol_clear_country_solver_scratch")
         apply = next(i for i in range(start, len(driver)) if driver[i].key == "if" and
                      any(n.key == "every_owned_location" for n in driver[i].value))
         self.source["replay_matrix"] = driver[start:apply]
@@ -352,7 +354,8 @@ class SolverReplayTests(unittest.TestCase):
                 self.assertEqual(written, removed, path)
                 if path.name == "B_SOL_country_demand_solver.txt":
                     self.assertEqual(written, set(re.findall(r"\blocal_var:(\w+)", script)))
-                    self.assertEqual(removed, {n.value for n in drivers[1] if n.key == "remove_local_variable"})
+                    owners = [drivers[1], self.after.source["sol_country_demand_approx_prepare_country"]]
+                    self.assertEqual(removed, {n.value for body in owners for n in body if n.key == "remove_local_variable"})
 
     def test_saved_country_matrices(self):
         world = next((p / WORLD for p in (ROOT, *ROOT.parents) if (p / WORLD).is_file()), None)
@@ -364,6 +367,7 @@ class SolverReplayTests(unittest.TestCase):
             ("fixed-5", self.before, self.after),
             ("binary64", SolverRuntime(BASELINE, fixed=False), SolverRuntime(None, fixed=False)),
         ]:
+            round_52 = SolverRuntime("d9835ae6", fixed=mode == "fixed-5")
             strategies = Counter()
             factor_differences = residual_differences = 0
             skipped = 0
@@ -371,6 +375,7 @@ class SolverReplayTests(unittest.TestCase):
                 with self.subTest(mode=mode, country=record["id"], tag=record["tag"]):
                     expected = before.replay(record)
                     actual = after.replay(record)
+                    self.assertEqual(json.dumps(round_52.replay(record)), json.dumps(actual))
                     factor_differences += json.dumps(expected[0]) != json.dumps(actual[0])
                     residual_differences += json.dumps(expected[-1]) != json.dumps(actual[-1])
                     # Round-trip float representations also distinguish signed zero.

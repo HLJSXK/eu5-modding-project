@@ -7,7 +7,6 @@ text files are read at runtime.
 
 from __future__ import annotations
 
-import itertools
 import sys
 from dataclasses import dataclass
 from typing import Callable, List, Sequence
@@ -16,6 +15,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from sol_engel_runtime import POPS, POOLS, FUNDS_SCRATCH, DEMAND_SCRATCH, CLASS_BASES
+from sol_country_scratch import RAW_BASE_INPUTS, PANEL_INPUTS
 from sol_lshud_income_source import render_yoy_effects
 from sol_trade_income_source import render_effects as render_trade_income_effects
 from sol_living_standard_source import render_effects as render_living_standard_effects
@@ -40,18 +40,6 @@ class ScriptWriter:
         return "\n".join(self.lines).strip() + "\n"
 
 
-# Strategy ids that still route through sol_country_demand_approx_assess and
-# therefore need per-strategy gate/objective/factor slots.
-#   6 = AI proportional_fast
-# Retired: 1-4 player L2 variants, 5 minimax.
-# Not listed: 7 exact-direct and 8 vertex sweep both write the adopted
-# coefficients and their own id directly, bypassing the slot machinery.
-# Strategy ids that still route through sol_country_demand_approx_assess.
-# Empty now that proportional_fast is retired in favour of the vertex sweep for
-# both sides. The assessor and its emitters are kept so a future candidate-style
-# strategy can be reinstated without rewriting the plumbing.
-ASSESSOR_STRATEGIES: tuple[int, ...] = ()
-
 # Countries below this owned-location count skip country-level solving entirely
 # and use the raw-only baseline. See sol_solve_country_pop_demand for the
 # measured justification.
@@ -59,685 +47,27 @@ SOLVER_MIN_LOCATIONS = 5
 
 
 def _emit_country_approximation_runtime_lines() -> list[str]:
-    """Generate the fixed-size runtime approximation machinery.
-
-    The game script language has no matrix/list primitives, so the small
-    four-class problem is expanded here. Hard-total approximation candidates
-    eliminate the total equation and use fixed three-by-three or four-by-four
-    systems with the same candidate assessor.
-    """
-
-    lines: list[str] = [
-        "",
-        "sol_country_demand_check_kkt_pivot = {",
-        "\tif = {",
-        "\t\tlimit = { var:sol_country_demand_solve_status = 1 }",
-        "\t\tsol_country_demand_abs = { source = sol_m_$pivot$_$pivot$ target = sol_kkt_pivot_abs_$pivot$ }",
-        "\t\tif = {",
-        "\t\t\tlimit = { var:sol_kkt_pivot_abs_$pivot$ <= 0.00001 }",
-        "\t\t\tset_variable = { name = sol_country_demand_solve_status value = -1 }",
-        "\t\t}",
-        "\t}",
-        "}",
-        "",
-    ]
-
-    # Reduced L2 systems eliminate the hard-total multiplier.  The candidate
-    # builder uses up to three free factors and reconstructs the anchor factor
-    # from the original column totals, so the total constraint is closed in
-    # the same five-decimal units used by the final prediction check.
-    lines.extend([
-        "sol_country_demand_solve_reduced_3 = {",
-        "\tset_variable = { name = sol_country_demand_solve_status value = 1 }",
-        "\tsol_country_demand_check_kkt_pivot = { pivot = 1 }",
-        "\tsol_country_demand_eliminate_row = { pivot = 1 row = 2 }",
-        "\tsol_country_demand_eliminate_row = { pivot = 1 row = 3 }",
-        "\tsol_country_demand_check_kkt_pivot = { pivot = 2 }",
-        "\tsol_country_demand_eliminate_row = { pivot = 2 row = 3 }",
-        "\tsol_country_demand_check_kkt_pivot = { pivot = 3 }",
-        "\tif = {",
-        "\t\tlimit = { var:sol_country_demand_solve_status = 1 }",
-        "\t\tset_variable = { name = sol_delta_3 value = { value = var:sol_b_3 divide = var:sol_m_3_3 } }",
-        "\t\tset_variable = { name = sol_delta_2 value = var:sol_b_2 }",
-        "\t\tsol_country_demand_backsolve_cell = { row = 2 col = 3 }",
-        "\t\tset_variable = { name = sol_delta_2 value = { value = var:sol_delta_2 divide = var:sol_m_2_2 } }",
-        "\t\tset_variable = { name = sol_delta_1 value = var:sol_b_1 }",
-        "\t\tsol_country_demand_backsolve_cell = { row = 1 col = 3 }",
-        "\t\tsol_country_demand_backsolve_cell = { row = 1 col = 2 }",
-        "\t\tset_variable = { name = sol_delta_1 value = { value = var:sol_delta_1 divide = var:sol_m_1_1 } }",
-        "\t}",
-        "}",
-        "",
-    ])
-
-    lines.extend([
-        "sol_country_demand_solve_reduced_4 = {",
-        "\tset_variable = { name = sol_country_demand_solve_status value = 1 }",
-        "\tsol_country_demand_check_kkt_pivot = { pivot = 1 }",
-        "\tsol_country_demand_eliminate_row = { pivot = 1 row = 2 }",
-        "\tsol_country_demand_eliminate_row = { pivot = 1 row = 3 }",
-        "\tsol_country_demand_eliminate_row = { pivot = 1 row = 4 }",
-        "\tsol_country_demand_check_kkt_pivot = { pivot = 2 }",
-        "\tsol_country_demand_eliminate_row = { pivot = 2 row = 3 }",
-        "\tsol_country_demand_eliminate_row = { pivot = 2 row = 4 }",
-        "\tsol_country_demand_check_kkt_pivot = { pivot = 3 }",
-        "\tsol_country_demand_eliminate_row = { pivot = 3 row = 4 }",
-        "\tsol_country_demand_check_kkt_pivot = { pivot = 4 }",
-        "\tif = {",
-        "\t\tlimit = { var:sol_country_demand_solve_status = 1 }",
-        "\t\tset_variable = { name = sol_delta_4 value = { value = var:sol_b_4 divide = var:sol_m_4_4 } }",
-        "\t\tset_variable = { name = sol_delta_3 value = var:sol_b_3 }",
-        "\t\tsol_country_demand_backsolve_cell = { row = 3 col = 4 }",
-        "\t\tset_variable = { name = sol_delta_3 value = { value = var:sol_delta_3 divide = var:sol_m_3_3 } }",
-        "\t\tset_variable = { name = sol_delta_2 value = var:sol_b_2 }",
-        "\t\tsol_country_demand_backsolve_cell = { row = 2 col = 4 }",
-        "\t\tsol_country_demand_backsolve_cell = { row = 2 col = 3 }",
-        "\t\tset_variable = { name = sol_delta_2 value = { value = var:sol_delta_2 divide = var:sol_m_2_2 } }",
-        "\t\tset_variable = { name = sol_delta_1 value = var:sol_b_1 }",
-        "\t\tsol_country_demand_backsolve_cell = { row = 1 col = 4 }",
-        "\t\tsol_country_demand_backsolve_cell = { row = 1 col = 3 }",
-        "\t\tsol_country_demand_backsolve_cell = { row = 1 col = 2 }",
-        "\t\tset_variable = { name = sol_delta_1 value = { value = var:sol_delta_1 divide = var:sol_m_1_1 } }",
-        "\t}",
-        "}",
-        "",
-    ])
-
-    lines.extend([
-        "sol_country_demand_approx_reset_kkt = {",
-    ])
-    for row in range(1, 5):
-        for col in range(1, 5):
-            lines.append(f"\tset_variable = {{ name = sol_m_{row}_{col} value = 0 }}")
-        lines.append(f"\tset_variable = {{ name = sol_b_{row} value = 0 }}")
-    lines.extend(["}", ""])
-
-    # Keep unnormalised column totals for the reduced hard-total solve.
-    # Dividing these by target_total before solving magnifies fixed-point
-    # error when the reconstructed factor is large.
-    # Country-level values shared by every strategy and candidate.  The
-    # fourth runtime row is commoners + tribesmen, matching the existing
-    # class solve.
-    lines.extend([
+    """Generate the raw-error prefilter and the exact/vertex dispatch."""
+    lines = [
         "sol_country_demand_approx_prepare_country = {",
-        "\tset_variable = { name = sol_approx_target_1 value = var:sol_country_demand_target_nobles }",
-        "\tset_variable = { name = sol_approx_target_2 value = var:sol_country_demand_target_clergy }",
-        "\tset_variable = { name = sol_approx_target_3 value = var:sol_country_demand_target_burghers }",
-        "\tset_variable = { name = sol_approx_target_4 value = var:sol_country_demand_target_lower }",
-        "\tset_variable = { name = sol_approx_raw_1 value = var:sol_country_baseline_spending_nobles }",
-        "\tset_variable = { name = sol_approx_raw_2 value = var:sol_country_baseline_spending_clergy }",
-        "\tset_variable = { name = sol_approx_raw_3 value = var:sol_country_baseline_spending_burghers }",
-        "\tset_variable = { name = sol_approx_raw_4 value = var:sol_country_baseline_lower }",
-        "\tset_variable = { name = sol_approx_total_target value = { value = var:sol_approx_target_1 add = var:sol_approx_target_2 add = var:sol_approx_target_3 add = var:sol_approx_target_4 } }",
-        "\tset_variable = { name = sol_approx_total_col_1 value = { value = var:sol_original_m_1_1 add = var:sol_original_m_2_1 add = var:sol_original_m_3_1 add = var:sol_original_m_4_1 } }",
-        "\tset_variable = { name = sol_approx_total_col_2 value = { value = var:sol_original_m_1_2 add = var:sol_original_m_2_2 add = var:sol_original_m_3_2 add = var:sol_original_m_4_2 } }",
-        "\tset_variable = { name = sol_approx_total_col_3 value = { value = var:sol_original_m_1_3 add = var:sol_original_m_2_3 add = var:sol_original_m_3_3 add = var:sol_original_m_4_3 } }",
-        "\tset_variable = { name = sol_approx_total_col_4 value = { value = var:sol_original_m_1_4 add = var:sol_original_m_2_4 add = var:sol_original_m_3_4 add = var:sol_original_m_4_4 } }",
-        "\t# Wide gate prefilter: an estimate is useful when at least one raw row has error.",
+        "\t# @validate_local_variable_cleanup",
         "\tset_variable = { name = sol_country_demand_gate_possible value = 0 }",
-        "\tset_variable = { name = sol_approx_cached_worst_row value = 1 }",
-        "\tset_variable = { name = sol_approx_cached_worst_raw_error value = 0 }",
-    ])
-    for row in range(1, 5):
+    ]
+    for estate in ("nobles", "clergy", "burghers", "lower"):
+        baseline = "sol_country_baseline_lower" if estate == "lower" else f"sol_country_baseline_spending_{estate}"
         lines.extend([
-            f"\tsol_country_demand_abs = {{ source = sol_approx_raw_{row} target = sol_approx_raw_abs_{row} }}",
-            f"\tset_variable = {{ name = sol_approx_cached_raw_error_{row} value = {{ value = var:sol_approx_raw_{row} subtract = var:sol_approx_target_{row} }} }}",
-            f"\tif = {{ limit = {{ var:sol_approx_cached_raw_error_{row} < 0 }} change_variable = {{ name = sol_approx_cached_raw_error_{row} multiply = -1 }} }}",
-            f"\tset_variable = {{ name = sol_approx_cached_gate_tolerance_{row} value = 0.00001 }}",
-            f"\tset_variable = {{ name = sol_approx_cached_gate_scale_{row} value = var:sol_approx_cached_raw_error_{row} }}",
-            f"\tchange_variable = {{ name = sol_approx_cached_gate_scale_{row} multiply = 0.001 }}",
-            f"\tchange_variable = {{ name = sol_approx_cached_gate_scale_{row} multiply = 0.001 }}",
-            f"\tchange_variable = {{ name = sol_approx_cached_gate_scale_{row} multiply = 0.001 }}",
-            f"\tif = {{ limit = {{ var:sol_approx_cached_gate_scale_{row} > var:sol_approx_cached_gate_tolerance_{row} }} set_variable = {{ name = sol_approx_cached_gate_tolerance_{row} value = var:sol_approx_cached_gate_scale_{row} }} }}",
-            f"\tif = {{ limit = {{ var:sol_approx_cached_raw_error_{row} > 0.00001 }} set_variable = {{ name = sol_country_demand_gate_possible value = 1 }} }}",
-            f"\tif = {{ limit = {{ var:sol_approx_cached_raw_error_{row} > var:sol_approx_cached_worst_raw_error }} set_variable = {{ name = sol_approx_cached_worst_raw_error value = var:sol_approx_cached_raw_error_{row} }} set_variable = {{ name = sol_approx_cached_worst_row value = {row} }} }}",
+            f"\tset_local_variable = {{ name = sol_approx_error value = {{ value = var:{baseline} subtract = var:sol_country_demand_target_{estate} }} }}",
+            "\tif = { limit = { local_var:sol_approx_error < 0 } change_local_variable = { name = sol_approx_error multiply = -1 } }",
+            "\tif = { limit = { local_var:sol_approx_error > 0.00001 } set_variable = { name = sol_country_demand_gate_possible value = 1 } }",
         ])
     lines.extend([
-        "\tset_variable = { name = sol_approx_cached_total_tolerance value = { value = var:sol_approx_total_target multiply = 0.00001 } }",
-        "\tif = { limit = { var:sol_approx_cached_total_tolerance < 0.00001 } set_variable = { name = sol_approx_cached_total_tolerance value = 0.00001 } }",
-        "}",
-        "",
-    ])
-
-    # RETIRED: proportional_fast. Both sides use the strict no-worsen vertex
-    # sweep now, which adopted a candidate for 90.7% of eligible countries on the
-    # 1338.02.08 save against this pass's 4.2%. The emitter is kept intact and
-    # still runs, but its output goes to a discarded buffer instead of `lines`,
-    # so reinstating the strategy only needs `retired = lines` here plus adding
-    # its id back to ASSESSOR_STRATEGIES.
-    retired: list[str] = []
-    retired.extend([
-        "sol_country_demand_run_fast_proportional = {",
-        "\t# AI path: one diagonal/Jacobi correction plus hard-total normalization; no active-set enumeration or linear solve.",
-        "\tset_variable = { name = sol_fast_active_column_total value = 0 }",
-        "\tset_variable = { name = sol_fast_pre_total value = 0 }",
-    ])
-    for col in range(1, 5):
-        retired.extend([
-            f"\tif = {{ limit = {{ var:sol_country_class_count_{col} > 0 }} change_variable = {{ name = sol_fast_active_column_total add = var:sol_approx_total_col_{col} }} }}",
-        ])
-    retired.extend([
-        "\tset_variable = { name = sol_country_demand_solve_status value = 1 }",
-        "\tif = { limit = { var:sol_fast_active_column_total <= 0.00001 } set_variable = { name = sol_country_demand_solve_status value = -1 } }",
-    ])
-    for col in range(1, 5):
-        retired.extend([
-            f"\tset_variable = {{ name = sol_fast_weight_{col} value = 0 }}",
-            f"\tif = {{ limit = {{ var:sol_country_class_count_{col} > 0 }}",
-            f"\t\tset_variable = {{ name = sol_fast_weight_{col} value = 1 }}",
-            f"\t\tif = {{ limit = {{ var:sol_original_m_{col}_{col} > 0.00001 }} set_variable = {{ name = sol_fast_weight_{col} value = {{ value = 1 add = {{ value = var:sol_approx_target_{col} subtract = var:sol_approx_raw_{col} divide = var:sol_original_m_{col}_{col} }} }} }} }}",
-            f"\t\tif = {{ limit = {{ var:sol_fast_weight_{col} < 0 }} set_variable = {{ name = sol_fast_weight_{col} value = 0 }} }}",
-            "\t}",
-            f"\tset_variable = {{ name = sol_fast_pre_term_{col} value = {{ value = var:sol_approx_total_col_{col} multiply = var:sol_fast_weight_{col} }} }}",
-            f"\tchange_variable = {{ name = sol_fast_pre_total add = var:sol_fast_pre_term_{col} }}",
-        ])
-    retired.extend([
-        "\tif = { limit = { var:sol_fast_pre_total <= 0.00001 } set_variable = { name = sol_country_demand_solve_status value = -1 } }",
-        "\tset_variable = { name = sol_fast_hard_total_scale value = 0 }",
-        "\tif = { limit = { var:sol_country_demand_solve_status = 1 } set_variable = { name = sol_fast_hard_total_scale value = { value = var:sol_approx_total_target divide = var:sol_fast_pre_total } } }",
-    ])
-    for col in range(1, 5):
-        retired.extend([
-            f"\tset_variable = {{ name = sol_delta_{col} value = {{ value = var:sol_fast_weight_{col} multiply = var:sol_fast_hard_total_scale }} }}",
-            f"\tif = {{ limit = {{ var:sol_country_class_count_{col} <= 0 }} set_variable = {{ name = sol_delta_{col} value = 0 }} }}",
-        ])
-    for row in range(1, 5):
-        retired.extend([
-            f"\tsol_country_demand_abs = {{ source = sol_approx_raw_{row} target = sol_fast_raw_abs_{row} }}",
-            f"\tsol_country_demand_abs = {{ source = sol_approx_target_{row} target = sol_fast_target_abs_{row} }}",
-            f"\tset_variable = {{ name = sol_approx_scale_{row} value = var:sol_fast_raw_abs_{row} }}",
-            f"\tif = {{ limit = {{ var:sol_fast_target_abs_{row} > var:sol_approx_scale_{row} }} set_variable = {{ name = sol_approx_scale_{row} value = var:sol_fast_target_abs_{row} }} }}",
-            f"\tif = {{ limit = {{ var:sol_approx_scale_{row} < 0.00001 }} set_variable = {{ name = sol_approx_scale_{row} value = 0.00001 }} }}",
-        ])
-    retired.extend([
-        "\tsol_country_demand_approx_assess = { strategy = 6 }",
-        "}",
-        "",
-    ])
-    # End of the retired block. Everything below is live output again -- this
-    # header must NOT go into `retired`, or its body is emitted without an
-    # enclosing effect and every brace after it is off by one.
-    lines.append("sol_country_demand_approx_prepare_strategy = {")
-    for row in range(1, 5):
-        lines.append(f"\tset_variable = {{ name = sol_approx_scale_{row} value = 0.00001 }}")
-    lines.extend([
-        "\tif = {",
-        "\t\tlimit = { $strategy$ = 1 }",
-    ])
-    for row in range(1, 5):
-        lines.extend([
-            f"\t\tif = {{ limit = {{ var:sol_approx_raw_abs_{row} > var:sol_approx_scale_{row} }} set_variable = {{ name = sol_approx_scale_{row} value = var:sol_approx_raw_abs_{row} }} }}",
-            f"\t\tsol_country_demand_abs = {{ source = sol_approx_target_{row} target = sol_approx_target_abs_{row} }}",
-            f"\t\tif = {{ limit = {{ var:sol_approx_target_abs_{row} > var:sol_approx_scale_{row} }} set_variable = {{ name = sol_approx_scale_{row} value = var:sol_approx_target_abs_{row} }} }}",
-        ])
-    lines.extend(["\t}", "\telse_if = {", "\t\tlimit = { $strategy$ = 2 }"])
-    for row in range(1, 5):
-        lines.extend([
-            f"\t\tset_variable = {{ name = sol_approx_scale_{row} value = {{ value = var:sol_approx_raw_{row} subtract = var:sol_approx_target_{row} }} }}",
-            f"\t\tif = {{ limit = {{ var:sol_approx_scale_{row} < 0 }} change_variable = {{ name = sol_approx_scale_{row} multiply = -1 }} }}",
-            f"\t\tif = {{ limit = {{ var:sol_approx_scale_{row} < 0.00001 }} set_variable = {{ name = sol_approx_scale_{row} value = 0.00001 }} }}",
-        ])
-    lines.extend(["\t}", "\telse_if = {", "\t\tlimit = { $strategy$ = 3 }"])
-    for row in range(1, 5):
-        lines.extend([
-            f"\t\tsol_country_demand_abs = {{ source = sol_approx_target_{row} target = sol_approx_scale_{row} }}",
-            f"\t\tif = {{ limit = {{ var:sol_approx_scale_{row} < 0.00001 }} set_variable = {{ name = sol_approx_scale_{row} value = 0.00001 }} }}",
-        ])
-    lines.extend(["\t}", "\telse_if = {", "\t\tlimit = { $strategy$ = 4 }"])
-    for row in range(1, 5):
-        lines.append(f"\t\tset_variable = {{ name = sol_approx_scale_{row} value = 1 }}")
-    lines.extend(["\t}", "\telse = {"])
-    for row in range(1, 5):
-        lines.extend([
-            f"\t\tset_variable = {{ name = sol_approx_scale_{row} value = {{ value = var:sol_approx_raw_{row} subtract = var:sol_approx_target_{row} }} }}",
-            f"\t\tif = {{ limit = {{ var:sol_approx_scale_{row} < 0 }} change_variable = {{ name = sol_approx_scale_{row} multiply = -1 }} }}",
-            f"\t\tif = {{ limit = {{ var:sol_approx_scale_{row} < 0.00001 }} set_variable = {{ name = sol_approx_scale_{row} value = 0.00001 }} }}",
-        ])
-    lines.append("\t}")
-
-    # The scale-normalised matrix (sol_approx_a_*) and rhs (sol_approx_y_*) were
-    # only ever read by the retired reduced-L2 candidates. Both the vertex sweep
-    # and proportional_fast work from sol_original_m_* / sol_approx_target_*
-    # directly, so writing them now would only trip the unused-variable check.
-    lines.extend(["}", ""])
-
-    # Candidate assessor: all numeric checks, four-stratum gate and per-
-    # strategy best-candidate cache live in one place.
-    lines.extend([
-        "sol_country_demand_approx_assess = {",
-        "\tset_variable = { name = sol_approx_candidate_valid value = 1 }",
-        "\tif = { limit = { var:sol_country_demand_solve_status != 1 } set_variable = { name = sol_approx_candidate_valid value = 0 } }",
-        "\tif = { limit = { var:sol_country_demand_solve_status = 1 }",
-    ])
-    for col in range(1, 5):
-        lines.extend([
-            f"\tif = {{ limit = {{ var:sol_approx_candidate_valid = 1 var:sol_delta_{col} < 0 }} set_variable = {{ name = sol_approx_candidate_valid value = 0 }} }}",
-        ])
-    lines.append("\tif = { limit = { var:sol_approx_candidate_valid = 1 }")
-    for row in range(1, 5):
-        mrow = 4 if row == 4 else row
-        if row == 4:
-            lines.append("\tset_variable = { name = sol_approx_prediction_4 value = { value = var:sol_original_m_4_1 multiply = var:sol_delta_1 } }")
-        else:
-            pred = f"var:sol_original_m_{mrow}_1 multiply = var:sol_delta_1"
-            lines.append(f"\tset_variable = {{ name = sol_approx_prediction_{row} value = {{ value = {pred} }} }}")
-        for col in range(2, 5):
-            if row == 4:
-                term = f"{{ value = var:sol_original_m_4_{col} multiply = var:sol_delta_{col} }}"
-            else:
-                term = f"{{ value = var:sol_original_m_{row}_{col} multiply = var:sol_delta_{col} }}"
-            lines.append(f"\tchange_variable = {{ name = sol_approx_prediction_{row} add = {term} }}")
-    lines.extend([
-        "\tset_variable = { name = sol_approx_total_actual value = { value = var:sol_approx_prediction_1 add = var:sol_approx_prediction_2 add = var:sol_approx_prediction_3 add = var:sol_approx_prediction_4 } }",
-        "\tset_variable = { name = sol_approx_candidate_total_residual value = { value = var:sol_approx_total_actual subtract = var:sol_approx_total_target } }",
-        "\tsol_country_demand_abs = { source = sol_approx_candidate_total_residual target = sol_approx_candidate_total_residual_abs }",
-        "\tset_variable = { name = sol_approx_total_tolerance value = var:sol_approx_cached_total_tolerance }",
-        "\tif = { limit = { var:sol_approx_candidate_valid = 1 var:sol_approx_candidate_total_residual_abs > var:sol_approx_total_tolerance } set_variable = { name = sol_approx_candidate_valid value = 0 } }",
-        "\t# Wide gate: only the worst raw row may not worsen, and mean improvement ratio must be positive.",
-        "\tset_variable = { name = sol_approx_gate value = 0 }",
-        "\tset_variable = { name = sol_approx_objective value = 0 }",
-        "\tset_variable = { name = sol_approx_average_ratio value = 0 }",
-        "\tset_variable = { name = sol_approx_average_absolute value = 0 }",
-    ])
-    for row in range(1, 5):
-        lines.extend([
-            f"\tset_variable = {{ name = sol_approx_prediction_error value = {{ value = var:sol_approx_prediction_{row} subtract = var:sol_approx_target_{row} }} }}",
-            f"\tsol_country_demand_abs = {{ source = sol_approx_prediction_error target = sol_approx_candidate_abs_error_{row} }}",
-            f"\tset_variable = {{ name = sol_approx_raw_error_{row} value = var:sol_approx_cached_raw_error_{row} }}",
-            f"\tset_variable = {{ name = sol_approx_improvement_{row} value = {{ value = var:sol_approx_raw_error_{row} subtract = var:sol_approx_candidate_abs_error_{row} }} }}",
-            f"\tchange_variable = {{ name = sol_approx_average_absolute add = var:sol_approx_improvement_{row} }}",
-            f"\tset_variable = {{ name = sol_approx_ratio_{row} value = 0 }}",
-            f"\tif = {{ limit = {{ var:sol_approx_raw_error_{row} > 0.00001 }} set_variable = {{ name = sol_approx_ratio_{row} value = {{ value = var:sol_approx_improvement_{row} divide = var:sol_approx_raw_error_{row} }} }} }}",
-            f"\tchange_variable = {{ name = sol_approx_average_ratio add = var:sol_approx_ratio_{row} }}",
-            f"\tset_variable = {{ name = sol_approx_error_ratio_{row} value = {{ value = var:sol_approx_candidate_abs_error_{row} divide = var:sol_approx_scale_{row} }} }}",
-        ])
-        # Only proportional_fast still reaches the assessor, so the objective is
-        # always the sum of squared relative errors. The minimax branch and its
-        # sol_delta_5 bound checks are gone with strategy 5.
-        lines.append(f"\tchange_variable = {{ name = sol_approx_objective add = {{ value = var:sol_approx_error_ratio_{row} multiply = var:sol_approx_error_ratio_{row} }} }}")
-    lines.extend([
-        "\tset_variable = { name = sol_approx_average_ratio value = { value = var:sol_approx_average_ratio divide = 4 } }",
-        "\tset_variable = { name = sol_approx_average_absolute value = { value = var:sol_approx_average_absolute divide = 4 } }",
-        "\tset_variable = { name = sol_approx_worst_improvement value = 0 }",
-        "\tset_variable = { name = sol_approx_worst_tolerance value = 0.00001 }",
-        "\tif = { limit = { var:sol_approx_cached_worst_row = 1 } set_variable = { name = sol_approx_worst_improvement value = var:sol_approx_improvement_1 } set_variable = { name = sol_approx_worst_tolerance value = var:sol_approx_cached_gate_tolerance_1 } }",
-        "\tif = { limit = { var:sol_approx_cached_worst_row = 2 } set_variable = { name = sol_approx_worst_improvement value = var:sol_approx_improvement_2 } set_variable = { name = sol_approx_worst_tolerance value = var:sol_approx_cached_gate_tolerance_2 } }",
-        "\tif = { limit = { var:sol_approx_cached_worst_row = 3 } set_variable = { name = sol_approx_worst_improvement value = var:sol_approx_improvement_3 } set_variable = { name = sol_approx_worst_tolerance value = var:sol_approx_cached_gate_tolerance_3 } }",
-        "\tif = { limit = { var:sol_approx_cached_worst_row = 4 } set_variable = { name = sol_approx_worst_improvement value = var:sol_approx_improvement_4 } set_variable = { name = sol_approx_worst_tolerance value = var:sol_approx_cached_gate_tolerance_4 } }",
-        "\tset_variable = { name = sol_approx_worst_gate_margin value = { value = var:sol_approx_worst_improvement add = var:sol_approx_worst_tolerance } }",
-        "\tif = { limit = { var:sol_approx_candidate_valid = 1 var:sol_approx_average_ratio > 0 var:sol_approx_worst_gate_margin >= 0 } set_variable = { name = sol_approx_gate value = 1 } }",
-        "\t}",
-        "\t}",
-        "\tif = { limit = { var:sol_approx_candidate_valid = 1 }",
-    ])
-    lines.extend([
-        "\t\tif = {",
-        "\t\t\tlimit = { var:sol_approx_gate = 1 }",
-        "\t\t\tif = { limit = { var:sol_approx_objective < var:sol_country_demand_strategy_objective_$strategy$ }",
-    ])
-    for field, source in (
-        ("factor_1", "sol_delta_1"), ("factor_2", "sol_delta_2"),
-        ("factor_3", "sol_delta_3"), ("factor_4", "sol_delta_4"),
-        ("objective", "sol_approx_objective"), ("gate", "sol_approx_gate"),
-        ("average_ratio", "sol_approx_average_ratio"),
-        ("average_absolute", "sol_approx_average_absolute"),
-    ):
-        lines.append(f"\t\t\tset_variable = {{ name = sol_country_demand_strategy_{field}_$strategy$ value = var:{source} }}")
-    lines.extend([
-        "\t\t\t}",
-        "\t\t}",
-        "\t}",
-    ])
-    lines.extend(["}", ""])
-
-    masks = [mask for mask in range(1, 16)]
-
-    def append_mask_limit(mask: int, *, skip_singletons_when_full: bool = True) -> None:
-        """Guard a candidate call by the classes that actually have columns.
-
-        A zero matrix column cannot produce a distinct feasible factor.  The
-        guard therefore removes empty-column active sets at runtime while the
-        generated candidate definitions remain available for diagnostics and
-        compatibility.  For four non-empty classes, singleton sets are also
-        skipped: the three-save replay found only two gated wins from this
-        branch, while it accounts for a material share of fixed solver work.
-        """
-
-        active = [index for index in range(1, 5) if mask & (1 << (index - 1))]
-        conditions = [
-            f"var:sol_country_class_count_{index} > 0" for index in active
-        ]
-        if skip_singletons_when_full and len(active) == 1:
-            conditions.append("var:sol_country_demand_anchor_count < 4")
-        lines.append("\tif = {")
-        lines.append(f"\t\tlimit = {{ {' '.join(conditions)} }}")
-
-    def close_mask_limit() -> None:
-        lines.append("\t}")
-
-    def append_reduced_l2_candidate(strategy: int, mask: int) -> None:
-        """Emit an L2 candidate with the hard-total equation eliminated.
-
-        The highest-index active class is used as the anchor.  This is a
-        deterministic choice with a nonzero column for every guarded active
-        set; the anchor factor is reconstructed from the unnormalised column
-        totals after solving at most three free variables.
-        """
-
-        active = [index for index in range(1, 5) if mask & (1 << (index - 1))]
-        anchor = active[-1]
-        free = active[:-1]
-        size = len(free)
-        lines.append(f"sol_country_demand_approx_candidate_{strategy}_{mask} = {{")
-        lines.append("\tsol_country_demand_approx_reset_kkt = yes")
-        lines.append("\tset_variable = { name = sol_country_demand_solve_status value = 1 }")
-        lines.append("\tset_variable = { name = sol_delta_1 value = 0 }")
-        lines.append("\tset_variable = { name = sol_delta_2 value = 0 }")
-        lines.append("\tset_variable = { name = sol_delta_3 value = 0 }")
-        lines.append("\tset_variable = { name = sol_delta_4 value = 0 }")
-        lines.append("\tset_variable = { name = sol_delta_5 value = 0 }")
-        lines.append(f"\tif = {{ limit = {{ var:sol_approx_total_col_{anchor} <= 0.00001 }} set_variable = {{ name = sol_country_demand_solve_status value = -1 }} }}")
-
-        lines.append("\tif = {")
-        lines.append("\t\tlimit = { var:sol_country_demand_solve_status = 1 }")
-        for slot, column in enumerate(free, start=1):
-            lines.append(
-                f"\t\tset_variable = {{ name = sol_reduced_ratio_{slot} value = {{ value = var:sol_approx_total_col_{column} divide = var:sol_approx_total_col_{anchor} }} }}"
-            )
-        lines.append(
-            f"\t\tset_variable = {{ name = sol_reduced_target_ratio value = {{ value = var:sol_approx_total_target divide = var:sol_approx_total_col_{anchor} }} }}"
-        )
-        for row in range(1, 5):
-            lines.append(
-                f"\t\tset_variable = {{ name = sol_reduced_anchor_term value = {{ value = var:sol_approx_a_{row}_{anchor} multiply = var:sol_reduced_target_ratio }} }}"
-            )
-            lines.append(
-                f"\t\tset_variable = {{ name = sol_reduced_d_{row} value = {{ value = var:sol_approx_y_{row} subtract = var:sol_reduced_anchor_term }} }}"
-            )
-            for slot, column in enumerate(free, start=1):
-                lines.append(
-                    f"\t\tset_variable = {{ name = sol_reduced_anchor_term value = {{ value = var:sol_approx_a_{row}_{anchor} multiply = var:sol_reduced_ratio_{slot} }} }}"
-                )
-                lines.append(
-                    f"\t\tset_variable = {{ name = sol_reduced_b_{row}_{slot} value = {{ value = var:sol_approx_a_{row}_{column} subtract = var:sol_reduced_anchor_term }} }}"
-                )
-
-        if size:
-            for left in range(1, size + 1):
-                for right in range(1, size + 1):
-                    first = f"var:sol_reduced_b_1_{left} multiply = var:sol_reduced_b_1_{right}"
-                    lines.append(
-                        f"\t\tset_variable = {{ name = sol_reduced_g_{left}_{right} value = {{ value = {first} }} }}"
-                    )
-                    for row in range(2, 5):
-                        lines.append(
-                            f"\t\tchange_variable = {{ name = sol_reduced_g_{left}_{right} add = {{ value = var:sol_reduced_b_{row}_{left} multiply = var:sol_reduced_b_{row}_{right} }} }}"
-                        )
-            for slot in range(1, size + 1):
-                lines.append(
-                    f"\t\tset_variable = {{ name = sol_reduced_p_{slot} value = {{ value = var:sol_reduced_b_1_{slot} multiply = var:sol_reduced_d_1 }} }}"
-                )
-                for row in range(2, 5):
-                    lines.append(
-                        f"\t\tchange_variable = {{ name = sol_reduced_p_{slot} add = {{ value = var:sol_reduced_b_{row}_{slot} multiply = var:sol_reduced_d_{row} }} }}"
-                    )
-            for row in range(1, 4):
-                for column in range(1, 4):
-                    if row <= size and column <= size:
-                        lines.append(
-                            f"\t\tset_variable = {{ name = sol_m_{row}_{column} value = var:sol_reduced_g_{row}_{column} }}"
-                        )
-                if row <= size:
-                    lines.append(
-                        f"\t\tset_variable = {{ name = sol_b_{row} value = var:sol_reduced_p_{row} }}"
-                    )
-                else:
-                    lines.append(f"\t\tset_variable = {{ name = sol_m_{row}_{row} value = 1 }}")
-                    lines.append(f"\t\tset_variable = {{ name = sol_b_{row} value = 0 }}")
-            lines.append("\t\tsol_country_demand_solve_reduced_3 = yes")
-            lines.append("\t\tif = {")
-            lines.append("\t\t\tlimit = { var:sol_country_demand_solve_status = 1 }")
-        lines.append("\t\tif = {")
-        lines.append("\t\t\tlimit = { var:sol_country_demand_solve_status = 1 }")
-        lines.append("\t\t\tset_variable = { name = sol_reduced_total_remaining value = var:sol_approx_total_target }")
-        for slot, column in enumerate(free, start=1):
-            lines.append(
-                f"\t\t\tset_variable = {{ name = sol_reduced_factor_{column} value = var:sol_delta_{slot} }}"
-            )
-            lines.append(
-                f"\t\t\tset_variable = {{ name = sol_reduced_total_term value = {{ value = var:sol_approx_total_col_{column} multiply = var:sol_reduced_factor_{column} }} }}"
-            )
-            lines.append(
-                "\t\t\tchange_variable = { name = sol_reduced_total_remaining subtract = var:sol_reduced_total_term }"
-            )
-        for column in range(1, 5):
-            if column != anchor and column not in free:
-                lines.append(
-                    f"\t\t\tset_variable = {{ name = sol_reduced_factor_{column} value = 0 }}"
-                )
-        lines.append(
-            f"\t\t\tset_variable = {{ name = sol_reduced_factor_{anchor} value = {{ value = var:sol_reduced_total_remaining divide = var:sol_approx_total_col_{anchor} }} }}"
-        )
-        for column in range(1, 5):
-            lines.append(
-                f"\t\t\tset_variable = {{ name = sol_delta_{column} value = var:sol_reduced_factor_{column} }}"
-            )
-        lines.append("\t\t\tset_variable = { name = sol_delta_5 value = 0 }")
-        lines.append("\t\t}")
-        if size:
-            lines.append("\t\t}")
-        lines.append("\t}")
-        lines.append(f"\tsol_country_demand_approx_assess = {{ strategy = {strategy} }}")
-        lines.append("}")
-
-    def append_minimax_vertex(
-        mask: int,
-        vertex: int,
-        boundaries: tuple[tuple[str, int, int], ...],
-    ) -> None:
-        active = [index for index in range(1, 5) if mask & (1 << (index - 1))]
-        anchor = active[-1]
-        free = active[:-1]
-        size = len(active)
-        lines.append(f"sol_country_demand_minimax_vertex_{mask}_{vertex} = {{")
-        lines.append("\tsol_country_demand_approx_reset_kkt = yes")
-        lines.append("\tset_variable = { name = sol_country_demand_solve_status value = 1 }")
-        lines.append("\tset_variable = { name = sol_delta_1 value = 0 }")
-        lines.append("\tset_variable = { name = sol_delta_2 value = 0 }")
-        lines.append("\tset_variable = { name = sol_delta_3 value = 0 }")
-        lines.append("\tset_variable = { name = sol_delta_4 value = 0 }")
-        lines.append("\tset_variable = { name = sol_delta_5 value = 0 }")
-        lines.append(f"\tif = {{ limit = {{ var:sol_approx_total_col_{anchor} <= 0.00001 }} set_variable = {{ name = sol_country_demand_solve_status value = -1 }} }}")
-        lines.append("\tif = {")
-        lines.append("\t\tlimit = { var:sol_country_demand_solve_status = 1 }")
-        for slot, column in enumerate(free, start=1):
-            lines.append(
-                f"\t\tset_variable = {{ name = sol_minimax_ratio_{slot} value = {{ value = var:sol_approx_total_col_{column} divide = var:sol_approx_total_col_{anchor} }} }}"
-            )
-        lines.append(
-            f"\t\tset_variable = {{ name = sol_minimax_target_ratio value = {{ value = var:sol_approx_total_target divide = var:sol_approx_total_col_{anchor} }} }}"
-        )
-        equation = 1
-        for kind, index, sign in boundaries:
-            if kind == "factor":
-                if index == anchor:
-                    for slot, _column in enumerate(free, start=1):
-                        lines.append(
-                            f"\t\tset_variable = {{ name = sol_m_{equation}_{slot} value = var:sol_minimax_ratio_{slot} }}"
-                        )
-                    lines.append(
-                        f"\t\tset_variable = {{ name = sol_b_{equation} value = var:sol_minimax_target_ratio }}"
-                    )
-                else:
-                    slot = free.index(index) + 1
-                    lines.append(f"\t\tset_variable = {{ name = sol_m_{equation}_{slot} value = 1 }}")
-                    lines.append(f"\t\tset_variable = {{ name = sol_b_{equation} value = 0 }}")
-            else:
-                lines.append(
-                    f"\t\tset_variable = {{ name = sol_minimax_anchor_term value = {{ value = var:sol_original_m_{index}_{anchor} multiply = var:sol_minimax_target_ratio }} }}"
-                )
-                lines.append(
-                    f"\t\tset_variable = {{ name = sol_b_{equation} value = {{ value = var:sol_approx_target_{index} subtract = var:sol_minimax_anchor_term }} }}"
-                )
-                for slot, column in enumerate(free, start=1):
-                    lines.append(
-                        f"\t\tset_variable = {{ name = sol_minimax_anchor_term value = {{ value = var:sol_original_m_{index}_{anchor} multiply = var:sol_minimax_ratio_{slot} }} }}"
-                    )
-                    lines.append(
-                        f"\t\tset_variable = {{ name = sol_m_{equation}_{slot} value = {{ value = var:sol_original_m_{index}_{column} subtract = var:sol_minimax_anchor_term }} }}"
-                    )
-                if sign < 0:
-                    lines.append(f"\t\tset_variable = {{ name = sol_m_{equation}_{size} value = {{ value = var:sol_approx_scale_{index} multiply = -1 }} }}")
-                else:
-                    lines.append(f"\t\tset_variable = {{ name = sol_m_{equation}_{size} value = var:sol_approx_scale_{index} }}")
-            equation += 1
-        # The reduced system always uses four rows.  Unused rows are identity
-        # equations for zero filler variables, allowing one fixed solver.
-        for row in range(size + 1, 5):
-            lines.append(f"\t\tset_variable = {{ name = sol_m_{row}_{row} value = 1 }}")
-            lines.append(f"\t\tset_variable = {{ name = sol_b_{row} value = 0 }}")
-        lines.append("\t\tsol_country_demand_solve_reduced_4 = yes")
-        lines.append("\t\tif = {")
-        lines.append("\t\t\tlimit = { var:sol_country_demand_solve_status = 1 }")
-        lines.append(f"\t\t\tset_variable = {{ name = sol_minimax_t value = var:sol_delta_{size} }}")
-        lines.append("\t\t\tset_variable = { name = sol_reduced_total_remaining value = var:sol_approx_total_target }")
-        for slot, column in enumerate(free, start=1):
-            lines.append(f"\t\t\tset_variable = {{ name = sol_reduced_factor_{column} value = var:sol_delta_{slot} }}")
-            lines.append(f"\t\t\tset_variable = {{ name = sol_reduced_total_term value = {{ value = var:sol_approx_total_col_{column} multiply = var:sol_reduced_factor_{column} }} }}")
-            lines.append("\t\t\tchange_variable = { name = sol_reduced_total_remaining subtract = var:sol_reduced_total_term }")
-        lines.append(f"\t\t\tset_variable = {{ name = sol_reduced_factor_{anchor} value = {{ value = var:sol_reduced_total_remaining divide = var:sol_approx_total_col_{anchor} }} }}")
-        for column in range(1, 5):
-            lines.append(f"\t\t\tset_variable = {{ name = sol_delta_{column} value = var:sol_reduced_factor_{column} }}")
-        lines.append("\t\t\tset_variable = { name = sol_delta_5 value = var:sol_minimax_t }")
-        lines.append("\t\t}")
-        lines.append("\t}")
-        lines.append("\tsol_country_demand_approx_assess = { strategy = 5 }")
-        lines.append("}")
-
-    def append_exact_minimax_candidate() -> None:
-        """Use a validated exact solve as a total-preserving minimax candidate.
-
-        The exact 4x4 factors are computed with row-scaled fixed-point
-        arithmetic, while the candidate assessor closes the hard total in the
-        original units.  Reconstructing the final anchor factor removes the
-        otherwise visible fixed-point total drift; vertex enumeration remains
-        the fallback when exact solve diagnostics are unavailable.
-        """
-
-        lines.append("\tif = {")
-        lines.append(
-            "\t\tlimit = { var:sol_country_demand_exact_status = 1 var:sol_approx_total_col_4 > 0.00001 var:sol_country_class_coefficient_1 >= -0.00001 var:sol_country_class_coefficient_2 >= -0.00001 var:sol_country_class_coefficient_3 >= -0.00001 var:sol_country_class_coefficient_4 >= -0.00001 }"
-        )
-        lines.append("\t\tsol_country_demand_approx_reset_kkt = yes")
-        lines.append("\t\tset_variable = { name = sol_country_demand_solve_status value = 1 }")
-        lines.append("\t\tset_variable = { name = sol_reduced_total_remaining value = var:sol_approx_total_target }")
-        for column in range(1, 4):
-            lines.append(
-                f"\t\tif = {{ limit = {{ var:sol_country_class_coefficient_{column} < 0 }} set_variable = {{ name = sol_country_demand_solve_status value = -1 }} }}"
-            )
-            lines.append(
-                f"\t\tset_variable = {{ name = sol_delta_{column} value = var:sol_country_class_coefficient_{column} }}"
-            )
-            lines.append(
-                f"\t\tset_variable = {{ name = sol_reduced_total_term value = {{ value = var:sol_approx_total_col_{column} multiply = var:sol_delta_{column} }} }}"
-            )
-            lines.append(
-                "\t\tchange_variable = { name = sol_reduced_total_remaining subtract = var:sol_reduced_total_term }"
-            )
-        lines.append(
-            "\t\tset_variable = { name = sol_delta_4 value = { value = var:sol_reduced_total_remaining divide = var:sol_approx_total_col_4 } }"
-        )
-        # The assessor computes the real minimax objective from row errors;
-        # this is only a feasibility upper bound for fixed-point exact residuals.
-        lines.append("\t\tset_variable = { name = sol_delta_5 value = 1 }")
-        lines.append("\t\tsol_country_demand_approx_assess = { strategy = 5 }")
-        lines.append("\t}")
-
-    # Player L2/minimax candidates are retired in favour of the strict
-    # no-worsen vertex sweep emitted by sol_vertex_selector_source. Only the AI
-    # proportional_fast path (strategy 6) still uses the candidate assessor, so
-    # no per-strategy candidate effects are emitted here any more.
-    retired_player_strategies: tuple[int, ...] = ()
-    for strategy in retired_player_strategies:
-        if strategy < 5:
-            for mask in masks:
-                append_reduced_l2_candidate(strategy, mask)
-        else:
-            lines.append("# Minimax vertices enumerate the finite LP boundary set after hard-total elimination.")
-            for mask in masks:
-                active = [index for index in range(1, 5) if mask & (1 << (index - 1))]
-                boundary_set = [
-                    ("residual", row, sign)
-                    for row in range(1, 5)
-                    for sign in (-1, 1)
-                ] + [("factor", col, 0) for col in active]
-                for vertex, selected in enumerate(itertools.combinations(boundary_set, len(active)), start=1):
-                    append_minimax_vertex(mask, vertex, selected)
-        lines.append("")
-        if strategy == 5:
-            lines.append("sol_country_demand_minimax_vertex_enumeration = {")
-            lines.append("\t# Finite vertices: signed row residual boundaries and active factor boundaries; total is reconstructed from the anchor.")
-            for mask in masks:
-                active = [index for index in range(1, 5) if mask & (1 << (index - 1))]
-                boundary_count = 8 + len(active)
-                vertex_count = sum(1 for _ in itertools.combinations(range(boundary_count), len(active)))
-                for vertex in range(1, vertex_count + 1):
-                    append_mask_limit(mask)
-                    lines.append(f"\t\tsol_country_demand_minimax_vertex_{mask}_{vertex} = yes")
-                    close_mask_limit()
-            lines.append("}")
-            lines.append("")
-        lines.append(f"sol_country_demand_run_strategy_{strategy} = {{")
-        lines.append(f"\tsol_country_demand_approx_prepare_strategy = {{ strategy = {strategy} }}")
-        if strategy == 5:
-            lines.append("\t# A validated exact solve is a minimax candidate; vertices remain fallback.")
-            append_exact_minimax_candidate()
-            lines.append("\tsol_country_demand_minimax_vertex_enumeration = yes")
-        else:
-            for mask in masks:
-                append_mask_limit(mask)
-                lines.append(f"\t\tsol_country_demand_approx_candidate_{strategy}_{mask} = yes")
-                close_mask_limit()
-        lines.append("}")
-        lines.append("")
-
-    lines.extend([
-        "sol_country_demand_select_approx_strategy = {",
-        "\tset_variable = { name = sol_country_demand_selected_strategy value = $strategy$ }",
-        "\tset_variable = { name = sol_country_demand_selected_average_ratio value = var:sol_country_demand_strategy_average_ratio_$strategy$ }",
-        "\tset_variable = { name = sol_country_demand_selected_average_absolute value = var:sol_country_demand_strategy_average_absolute_$strategy$ }",
-        "\tset_variable = { name = sol_country_demand_selected_objective value = var:sol_country_demand_strategy_objective_$strategy$ }",
+        "\tremove_local_variable = sol_approx_error",
         "}",
         "",
         "sol_country_demand_solve_approximation = {",
         "\tset_variable = { name = sol_country_demand_selected_strategy value = 0 }",
         "\tset_variable = { name = sol_country_demand_gate_possible value = 0 }",
-        "\tset_variable = { name = sol_country_demand_selected_objective value = 999999 }",
-        "\tset_variable = { name = sol_country_demand_selected_average_ratio value = -999999 }",
-        "\tset_variable = { name = sol_country_demand_selected_average_absolute value = -999999 }",
-    ])
-    # Only strategy 6 (AI proportional_fast) still goes through the candidate
-    # assessor, so only its slot is initialised. Slots 1-5 belonged to the
-    # retired player L2 variants and minimax; strategy 8 (vertex sweep) writes
-    # the coefficients and its own id directly and needs no slot.
-    for strategy in ASSESSOR_STRATEGIES:
-        lines.append(f"\tset_variable = {{ name = sol_country_demand_strategy_objective_{strategy} value = 999999 }}")
-        lines.append(f"\tset_variable = {{ name = sol_country_demand_strategy_gate_{strategy} value = 0 }}")
-        lines.append(f"\tset_variable = {{ name = sol_country_demand_strategy_average_ratio_{strategy} value = -999999 }}")
-        lines.append(f"\tset_variable = {{ name = sol_country_demand_strategy_average_absolute_{strategy} value = -999999 }}")
-    lines.extend([
         "\tif = { limit = { var:sol_country_demand_exact_status != 1 } sol_country_demand_approx_prepare_country = yes }",
-        "\t# Exact success is adopted directly; only exact failures reach approximation.",
-        "\t# Four CMF toggles control exact and approx for human/AI independently.",
-        "\t# Human approximation: strict no-worsen vertex sweep (strategy 8).",
-        "\t# AI approximation: proportional-fast (strategy 6), reuses the candidate assessor.",
-        "\t# gate_possible is the prefilter: with every raw row already inside",
-        "\t# tolerance there is nothing for either path to improve, so both skip.",
-        "\t# Both sides now run the same strict no-worsen vertex sweep. The old AI",
-        "\t# proportional_fast pass adopted a candidate for only 4.2% of eligible",
-        "\t# countries against the vertex sweep's 90.7% on the same save, and its",
-        "\t# median scaled L1 barely moved off raw (0.335 vs raw 0.343, vertex",
-        "\t# 0.114), so a single shared path is both simpler and strictly better.",
         "\tif = {",
         "\t\tlimit = { var:sol_country_demand_exact_status != 1 var:sol_country_demand_gate_possible = 1 var:sol_country_demand_anchor_count > 0 }",
         "\t\tif = {",
@@ -751,35 +81,10 @@ def _emit_country_approximation_runtime_lines() -> list[str]:
         "\t\t\tsol_country_demand_run_vertex_selector = yes",
         "\t\t}",
         "\t}",
-    ])
-    # Winner selection among assessor-driven strategies. With only strategy 6
-    # left this is a single guarded adoption rather than a comparison chain, but
-    # the form is kept so a future assessor strategy can be added back cheaply.
-    for strategy in ASSESSOR_STRATEGIES:
-        lines.extend([
-            "\tif = {",
-            f"\t\tlimit = {{ var:sol_country_demand_strategy_gate_{strategy} = 1 }}",
-            f"\t\tif = {{ limit = {{ var:sol_country_demand_strategy_average_ratio_{strategy} > var:sol_country_demand_selected_average_ratio }} sol_country_demand_select_approx_strategy = {{ strategy = {strategy} }} }}",
-            f"\t\telse_if = {{ limit = {{ var:sol_country_demand_strategy_average_ratio_{strategy} = var:sol_country_demand_selected_average_ratio }}",
-            f"\t\t\tif = {{ limit = {{ var:sol_country_demand_strategy_average_absolute_{strategy} > var:sol_country_demand_selected_average_absolute }} sol_country_demand_select_approx_strategy = {{ strategy = {strategy} }} }}",
-            f"\t\t\telse_if = {{ limit = {{ var:sol_country_demand_strategy_average_absolute_{strategy} = var:sol_country_demand_selected_average_absolute var:sol_country_demand_strategy_objective_{strategy} < var:sol_country_demand_selected_objective }} sol_country_demand_select_approx_strategy = {{ strategy = {strategy} }} }}",
-            "\t\t}",
-            "\t}",
-        ])
-    # Assessor strategies stash their factors in per-strategy slots, so the
-    # adopted one is copied out here. Strategy 8 already wrote the coefficients
-    # itself inside the vertex sweep and is deliberately absent from this loop.
-    for strategy in ASSESSOR_STRATEGIES:
-        for col in range(1, 5):
-            lines.append(f"\tif = {{ limit = {{ var:sol_country_demand_selected_strategy = {strategy} }} set_variable = {{ name = sol_country_class_coefficient_{col} value = var:sol_country_demand_strategy_factor_{col}_{strategy} }} }}")
-    lines.extend([
         "\tif = {",
         "\t\tlimit = { var:sol_country_demand_exact_status = 1 }",
         "\t\t# Exact factors are already validated; adopt them without approximation or gate filtering.",
         "\t\tset_variable = { name = sol_country_demand_selected_strategy value = 7 }",
-        "\t\tset_variable = { name = sol_country_demand_selected_objective value = 0 }",
-        "\t\tset_variable = { name = sol_country_demand_selected_average_ratio value = 1 }",
-        "\t\tset_variable = { name = sol_country_demand_selected_average_absolute value = 0 }",
         "\t}",
         "\tif = {",
         "\t\tlimit = { var:sol_country_demand_selected_strategy <= 0 }",
@@ -1256,11 +561,6 @@ def emit_section_30_country_demand_math(writer: ScriptWriter) -> None:
         "\t}",
         "}",
         "",
-        "sol_country_demand_backsolve_cell = {",
-        "\tset_variable = { name = sol_demand_rhs_adjustment value = { value = var:sol_m_$row$_$col$ multiply = var:sol_delta_$col$ } }",
-        "\tchange_variable = { name = sol_delta_$row$ subtract = var:sol_demand_rhs_adjustment }",
-        "}",
-        "",
         "sol_country_demand_backsolve_class_cell = {",
         "\tset_variable = { name = sol_demand_rhs_adjustment value = { value = var:sol_m_$row$_$col$ multiply = var:sol_country_class_coefficient_$col$ } }",
         "\tchange_variable = { name = sol_country_class_coefficient_$row$ subtract = var:sol_demand_rhs_adjustment }",
@@ -1306,10 +606,6 @@ def emit_section_30_country_demand_math(writer: ScriptWriter) -> None:
         "\tset_variable = { name = sol_b_2 value = { value = var:sol_country_demand_target_clergy subtract = var:sol_country_baseline_spending_clergy } }",
         "\tset_variable = { name = sol_b_3 value = { value = var:sol_country_demand_target_burghers subtract = var:sol_country_baseline_spending_burghers } }",
         "\tset_variable = { name = sol_b_4 value = { value = var:sol_country_demand_target_commoners subtract = var:sol_country_baseline_spending_commoners } }",
-        "\tset_variable = { name = sol_delta_1 value = 0 }",
-        "\tset_variable = { name = sol_delta_2 value = 0 }",
-        "\tset_variable = { name = sol_delta_3 value = 0 }",
-        "\tset_variable = { name = sol_delta_4 value = 0 }",
         "}",
         "",
         "sol_country_demand_cache_original_matrix = {",
@@ -1333,10 +629,6 @@ def emit_section_30_country_demand_math(writer: ScriptWriter) -> None:
         "",
         "sol_country_demand_solve_classes = {",
         "\tset_variable = { name = sol_country_demand_solve_status value = 1 }",
-        "\tset_variable = { name = sol_delta_1 value = 0 }",
-        "\tset_variable = { name = sol_delta_2 value = 0 }",
-        "\tset_variable = { name = sol_delta_3 value = 0 }",
-        "\tset_variable = { name = sol_delta_4 value = 0 }",
         "\tset_variable = { name = sol_country_demand_target_lower value = { value = var:sol_country_demand_target_commoners add = var:sol_country_demand_target_tribesmen } }",
         "\tset_variable = { name = sol_country_baseline_lower value = { value = var:sol_country_baseline_spending_commoners add = var:sol_country_baseline_spending_tribesmen } }",
         "\tset_variable = { name = sol_country_demand_rhs_nobles value = var:sol_country_demand_target_nobles }",
@@ -1555,25 +847,11 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "\tset_variable = { name = sol_country_demand_solve_status value = -9 }",
         "\tset_variable = { name = sol_country_demand_exact_status value = -9 }",
         "\tset_variable = { name = sol_country_demand_selected_strategy value = 0 }",
-        "\tset_variable = { name = sol_country_demand_gate_possible value = 0 }",
-        "\tset_variable = { name = sol_country_demand_selected_objective value = 0 }",
-        "\tset_variable = { name = sol_country_demand_selected_average_ratio value = 0 }",
-        "\tset_variable = { name = sol_country_demand_selected_average_absolute value = 0 }",
-        "\tset_variable = { name = sol_country_demand_target_nobles value = 0 }",
-        "\tset_variable = { name = sol_country_demand_target_clergy value = 0 }",
-        "\tset_variable = { name = sol_country_demand_target_burghers value = 0 }",
-        "\tset_variable = { name = sol_country_demand_target_commoners value = 0 }",
-        "\tset_variable = { name = sol_country_demand_target_tribesmen value = 0 }",
         "\tset_variable = { name = sol_country_base_spending_nobles value = 0 }",
         "\tset_variable = { name = sol_country_base_spending_clergy value = 0 }",
         "\tset_variable = { name = sol_country_base_spending_burghers value = 0 }",
         "\tset_variable = { name = sol_country_base_spending_commoners value = 0 }",
         "\tset_variable = { name = sol_country_base_spending_tribesmen value = 0 }",
-        "\tset_variable = { name = sol_country_baseline_spending_nobles value = 0 }",
-        "\tset_variable = { name = sol_country_baseline_spending_clergy value = 0 }",
-        "\tset_variable = { name = sol_country_baseline_spending_burghers value = 0 }",
-        "\tset_variable = { name = sol_country_baseline_spending_commoners value = 0 }",
-        "\tset_variable = { name = sol_country_baseline_spending_tribesmen value = 0 }",
         "\tif = {",
         "\t\tlimit = { num_locations > 0 }",
         "\t\tevery_owned_location = {",
@@ -1586,34 +864,20 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "\t\t\tsave_scope_as = sol_demand_cached_location",
         "\t\t\tsol_ls_accumulate_country_living_standard = yes",
         "\t\t\towner = {",
-        "\t\t\t\tchange_variable = { name = sol_country_demand_target_nobles add = scope:sol_demand_cached_location.var:sol_location_nobles_liquid_funds }",
-        "\t\t\t\tchange_variable = { name = sol_country_demand_target_clergy add = scope:sol_demand_cached_location.var:sol_location_clergy_liquid_funds }",
-        "\t\t\t\tchange_variable = { name = sol_country_demand_target_burghers add = scope:sol_demand_cached_location.var:sol_location_burghers_liquid_funds }",
-        "\t\t\t\tchange_variable = { name = sol_country_demand_target_commoners add = scope:sol_demand_cached_location.var:sol_location_commoners_liquid_funds }",
-        "\t\t\t\tchange_variable = { name = sol_country_demand_target_tribesmen add = scope:sol_demand_cached_location.var:sol_location_tribesmen_liquid_funds }",
         "\t\t\t\tchange_variable = { name = sol_country_base_spending_nobles add = scope:sol_demand_cached_location.var:sol_location_nobles_base_spending }",
         "\t\t\t\tchange_variable = { name = sol_country_base_spending_clergy add = scope:sol_demand_cached_location.var:sol_location_clergy_base_spending }",
         "\t\t\t\tchange_variable = { name = sol_country_base_spending_burghers add = scope:sol_demand_cached_location.var:sol_location_burghers_base_spending }",
         "\t\t\t\tchange_variable = { name = sol_country_base_spending_commoners add = scope:sol_demand_cached_location.var:sol_location_commoners_base_spending }",
         "\t\t\t\tchange_variable = { name = sol_country_base_spending_tribesmen add = scope:sol_demand_cached_location.var:sol_location_tribesmen_base_spending }",
-        "\t\t\t\tset_variable = { name = sol_demand_scaled_tmp value = { value = scope:sol_demand_cached_location.var:sol_location_nobles_base_spending multiply = scope:sol_demand_cached_location.var:sol_location_raw_demand_scale } }",
-        "\t\t\t\tchange_variable = { name = sol_country_baseline_spending_nobles add = var:sol_demand_scaled_tmp }",
-        "\t\t\t\tset_variable = { name = sol_demand_scaled_tmp value = { value = scope:sol_demand_cached_location.var:sol_location_clergy_base_spending multiply = scope:sol_demand_cached_location.var:sol_location_raw_demand_scale } }",
-        "\t\t\t\tchange_variable = { name = sol_country_baseline_spending_clergy add = var:sol_demand_scaled_tmp }",
-        "\t\t\t\tset_variable = { name = sol_demand_scaled_tmp value = { value = scope:sol_demand_cached_location.var:sol_location_burghers_base_spending multiply = scope:sol_demand_cached_location.var:sol_location_raw_demand_scale } }",
-        "\t\t\t\tchange_variable = { name = sol_country_baseline_spending_burghers add = var:sol_demand_scaled_tmp }",
-        "\t\t\t\tset_variable = { name = sol_demand_scaled_tmp value = { value = scope:sol_demand_cached_location.var:sol_location_commoners_base_spending multiply = scope:sol_demand_cached_location.var:sol_location_raw_demand_scale } }",
-        "\t\t\t\tchange_variable = { name = sol_country_baseline_spending_commoners add = var:sol_demand_scaled_tmp }",
-        "\t\t\t\tset_variable = { name = sol_demand_scaled_tmp value = { value = scope:sol_demand_cached_location.var:sol_location_tribesmen_base_spending multiply = scope:sol_demand_cached_location.var:sol_location_raw_demand_scale } }",
-        "\t\t\t\tchange_variable = { name = sol_country_baseline_spending_tribesmen add = var:sol_demand_scaled_tmp }",
         "\t\t\t}",
         "\t\t}",
         "\t}",
         "\tset_variable = { name = sol_country_base_spending_lower value = { value = var:sol_country_base_spending_commoners add = var:sol_country_base_spending_tribesmen } }",
         "\tset_variable = { name = sol_country_base_spending_total value = { add = var:sol_country_base_spending_nobles add = var:sol_country_base_spending_clergy add = var:sol_country_base_spending_burghers add = var:sol_country_base_spending_lower } }",
-        "\tset_variable = { name = sol_country_baseline_lower value = { value = var:sol_country_baseline_spending_commoners add = var:sol_country_baseline_spending_tribesmen } }",
-        "\tset_variable = { name = sol_country_baseline_spending_total value = { add = var:sol_country_baseline_spending_nobles add = var:sol_country_baseline_spending_clergy add = var:sol_country_baseline_spending_burghers add = var:sol_country_baseline_lower } }",
-        "\tset_variable = { name = sol_country_demand_target_lower value = { value = var:sol_country_demand_target_commoners add = var:sol_country_demand_target_tribesmen } }",
+        *[f"\tremove_variable = {name}" for name in RAW_BASE_INPUTS],
+        "\tif = { limit = { OR = { has_variable = sol_m_1_1 has_variable = sol_country_class_count_1 has_variable = sol_country_demand_target_nobles } } sol_clear_country_solver_scratch = yes }",
+        "\tremove_variable = sol_country_trade_pool",
+        "\tremove_variable = sol_country_trade_weight",
         "}",
         "",
         "sol_solve_country_pop_demand = {",
@@ -1675,19 +939,11 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "",
         "sol_solve_country_pop_demand_solver = {",
         "\t# root = country. Builds location caches, solves country-stratum closure, and writes final location scales.",
-        "\tset_variable = { name = sol_country_demand_strategy_objective_6 value = 0 }",
         "\tset_variable = { name = sol_country_demand_solve_status value = 0 }",
         "\tset_variable = { name = sol_country_demand_exact_status value = 0 }",
         "\tset_variable = { name = sol_country_demand_selected_strategy value = 0 }",
         "\tset_variable = { name = sol_country_demand_gate_possible value = 0 }",
-        "\tset_variable = { name = sol_country_demand_selected_objective value = 0 }",
-        "\tset_variable = { name = sol_country_demand_selected_average_ratio value = 0 }",
-        "\tset_variable = { name = sol_country_demand_selected_average_absolute value = 0 }",
         "\tset_variable = { name = sol_country_demand_anchor_count value = 0 }",
-        "\tset_variable = { name = sol_delta_1 value = 0 }",
-        "\tset_variable = { name = sol_delta_2 value = 0 }",
-        "\tset_variable = { name = sol_delta_3 value = 0 }",
-        "\tset_variable = { name = sol_delta_4 value = 0 }",
         "\tset_variable = { name = sol_country_class_coefficient_1 value = 0 }",
         "\tset_variable = { name = sol_country_class_coefficient_2 value = 0 }",
         "\tset_variable = { name = sol_country_class_coefficient_3 value = 0 }",
@@ -1965,6 +1221,9 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "\tclear_local_variable_map = sol_assigned_demand_classes",
 
         "\tsol_country_demand_log_refresh = yes",
+        "\tremove_variable = sol_country_trade_pool",
+        "\tremove_variable = sol_country_trade_weight",
+        "\tsol_clear_country_solver_scratch = yes",
     ])
     writer.line("}")
 
@@ -2024,33 +1283,10 @@ def emit_section_50_panel_stats_stable(writer: ScriptWriter) -> None:
         "gls_accumulate_panel_stats = {",
         "\t# root = country. Reads the final location demand cache for country GUI diagnostics.",
         "\tif = { limit = { NOT = { has_variable = sol_country_demand_solve_status } } sol_solve_country_pop_demand = yes }",
-        "\tset_variable = { name = gls_location_count value = 0 }",
-        "\tset_variable = { name = gls_location_scale_sum value = 0 }",
-        "\tset_variable = { name = gls_country_wealth value = 0 }",
-        "\tset_variable = { name = gls_control_sum value = 0 }",
-        "\tset_variable = { name = gls_pop_nobles value = 0 }",
-        "\tset_variable = { name = gls_pop_clergy value = 0 }",
-        "\tset_variable = { name = gls_pop_burghers value = 0 }",
-        "\tset_variable = { name = gls_pop_commoners value = 0 }",
-        "\tset_variable = { name = gls_pop_tribesmen value = 0 }",
-        "\tset_variable = { name = gls_pop_all value = 0 }",
-        "\tset_variable = { name = gls_income_nobles value = 0 }",
-        "\tset_variable = { name = gls_income_clergy value = 0 }",
-        "\tset_variable = { name = gls_income_burghers value = 0 }",
-        "\tset_variable = { name = gls_income_commoners value = 0 }",
-        "\tset_variable = { name = gls_income_tribesmen value = 0 }",
-        "\tset_variable = { name = gls_total_income value = 0 }",
-        "\tset_variable = { name = gls_building_maintenance_nobles value = 0 }",
-        "\tset_variable = { name = gls_building_maintenance_clergy value = 0 }",
-        "\tset_variable = { name = gls_building_maintenance_burghers value = 0 }",
-        "\tset_variable = { name = gls_building_maintenance_commoners value = 0 }",
-        "\tset_variable = { name = gls_building_maintenance_tribesmen value = 0 }",
-        "\tset_variable = { name = gls_country_base_spending value = 0 }",
-        "\tset_variable = { name = gls_country_liquid_funds value = 0 }",
-        # Display caches refresh independently of country-solver preparation.
-        *[f"\tset_variable = {{ name = gls_sol_{estate}_{metric} value = 0 }}"
-          for estate in ("nobles", "clergy", "burghers", "commoners", "tribesmen")
-          for metric in ("liquid", "base")],
+        "\tif = { limit = { is_human = yes }",
+        *[f"\t\tset_variable = {{ name = {name} value = 0 }}" for name in PANEL_INPUTS],
+        "\t}",
+        "\telse = { sol_clear_ai_panel_stats = yes }",
         "\tsave_scope_as = gls_panel_country",
         "\tremove_from_global_variable_map = { name = gls_country_consumes_amber key = scope:gls_panel_country }",
         "\tadd_to_global_variable_map = { name = gls_country_consumes_amber key = scope:gls_panel_country value = 0 }",
@@ -2735,21 +1971,18 @@ def emit_section_50_panel_stats_stable(writer: ScriptWriter) -> None:
         "\tremove_local_variable = gls_country_consumed_goods_count",
         "",
         "\tif = {",
-        "\t\tlimit = { num_locations > 0 }",
+        "\t\tlimit = { is_human = yes num_locations > 0 }",
         "\t\tevery_owned_location = {",
         "\t\t\tlimit = { is_land = yes }",
         "\t\t\tsave_scope_as = gls_cached_location",
         "\t\t\towner = {",
         "\t\t\t\tchange_variable = { name = gls_location_count add = 1 }",
         "\t\t\t\tchange_variable = { name = gls_location_scale_sum add = scope:gls_cached_location.local_sol_pop_demand_scale }",
-        "\t\t\t\tchange_variable = { name = gls_country_wealth add = scope:gls_cached_location.local_wealth_display }",
-        "\t\t\t\tchange_variable = { name = gls_control_sum add = scope:gls_cached_location.local_control }",
         "\t\t\t\tchange_variable = { name = gls_pop_nobles add = scope:gls_cached_location.num_pop_type:nobles }",
         "\t\t\t\tchange_variable = { name = gls_pop_clergy add = scope:gls_cached_location.num_pop_type:clergy }",
         "\t\t\t\tchange_variable = { name = gls_pop_burghers add = scope:gls_cached_location.num_pop_type:burghers }",
         "\t\t\t\tchange_variable = { name = gls_pop_commoners add = scope:gls_cached_location.local_commoner_population }",
         "\t\t\t\tchange_variable = { name = gls_pop_tribesmen add = scope:gls_cached_location.num_pop_type:tribesmen }",
-        "\t\t\t\tchange_variable = { name = gls_pop_all add = scope:gls_cached_location.local_sol_population_sum }",
         "\t\t\t\tchange_variable = { name = gls_income_nobles add = scope:gls_cached_location.local_sol_nobles_income_display }",
         "\t\t\t\tchange_variable = { name = gls_income_clergy add = scope:gls_cached_location.local_sol_clergy_income_display }",
         "\t\t\t\tchange_variable = { name = gls_income_burghers add = scope:gls_cached_location.local_sol_burghers_income_display }",
@@ -2769,8 +2002,8 @@ def emit_section_50_panel_stats_stable(writer: ScriptWriter) -> None:
         "\t\t\t}",
         "\t\t}",
         "\t}",
-        "\tif = { limit = { var:gls_location_count > 0 } set_variable = { name = gls_country_location_avg_scale value = { add = var:gls_location_scale_sum divide = var:gls_location_count } } }",
-        "\tif = { limit = { var:gls_location_count > 0 } set_variable = { name = gls_country_final_demand_scale_avg value = var:gls_country_location_avg_scale } }",
+        "\tif = { limit = { is_human = yes has_variable = gls_location_count var:gls_location_count > 0 } set_variable = { name = gls_country_location_avg_scale value = { add = var:gls_location_scale_sum divide = var:gls_location_count } } }",
+        "\tif = { limit = { is_human = yes has_variable = gls_location_count var:gls_location_count > 0 } set_variable = { name = gls_country_final_demand_scale_avg value = var:gls_country_location_avg_scale } }",
         "}",
     ])
 
@@ -2779,33 +2012,10 @@ def emit_section_50_panel_stats_standalone(writer: ScriptWriter) -> None:
         "gls_accumulate_panel_stats = {",
         "\tsol_prepare_country_trade_income = yes",
         "\t# root = country. Reads the final location demand cache for country GUI diagnostics.",
-        "\tset_variable = { name = gls_location_count value = 0 }",
-        "\tset_variable = { name = gls_location_scale_sum value = 0 }",
-        "\tset_variable = { name = gls_country_wealth value = 0 }",
-        "\tset_variable = { name = gls_control_sum value = 0 }",
-        "\tset_variable = { name = gls_pop_nobles value = 0 }",
-        "\tset_variable = { name = gls_pop_clergy value = 0 }",
-        "\tset_variable = { name = gls_pop_burghers value = 0 }",
-        "\tset_variable = { name = gls_pop_commoners value = 0 }",
-        "\tset_variable = { name = gls_pop_tribesmen value = 0 }",
-        "\tset_variable = { name = gls_pop_all value = 0 }",
-        "\tset_variable = { name = gls_income_nobles value = 0 }",
-        "\tset_variable = { name = gls_income_clergy value = 0 }",
-        "\tset_variable = { name = gls_income_burghers value = 0 }",
-        "\tset_variable = { name = gls_income_commoners value = 0 }",
-        "\tset_variable = { name = gls_income_tribesmen value = 0 }",
-        "\tset_variable = { name = gls_total_income value = 0 }",
-        "\tset_variable = { name = gls_building_maintenance_nobles value = 0 }",
-        "\tset_variable = { name = gls_building_maintenance_clergy value = 0 }",
-        "\tset_variable = { name = gls_building_maintenance_burghers value = 0 }",
-        "\tset_variable = { name = gls_building_maintenance_commoners value = 0 }",
-        "\tset_variable = { name = gls_building_maintenance_tribesmen value = 0 }",
-        "\tset_variable = { name = gls_country_base_spending value = 0 }",
-        "\tset_variable = { name = gls_country_liquid_funds value = 0 }",
-        # Display caches refresh independently of country-solver preparation.
-        *[f"\tset_variable = {{ name = gls_sol_{estate}_{metric} value = 0 }}"
-          for estate in ("nobles", "clergy", "burghers", "commoners", "tribesmen")
-          for metric in ("liquid", "base")],
+        "\tif = { limit = { is_human = yes }",
+        *[f"\t\tset_variable = {{ name = {name} value = 0 }}" for name in PANEL_INPUTS],
+        "\t}",
+        "\telse = { sol_clear_ai_panel_stats = yes }",
         "\tsave_scope_as = gls_panel_country",
         "\tremove_from_global_variable_map = { name = gls_country_consumes_amber key = scope:gls_panel_country }",
         "\tadd_to_global_variable_map = { name = gls_country_consumes_amber key = scope:gls_panel_country value = 0 }",
@@ -3497,37 +2707,38 @@ def emit_section_50_panel_stats_standalone(writer: ScriptWriter) -> None:
         "\t\t\tif = { limit = { NOT = { has_variable = sol_location_final_demand_scale } } sol_compute_location_pop_demand = yes sol_ls_clear_location_totals = yes }",
         "\t\t\tsave_scope_as = gls_cached_location",
         "\t\t\towner = {",
-        "\t\t\t\tchange_variable = { name = gls_location_count add = 1 }",
-        "\t\t\t\tchange_variable = { name = gls_location_scale_sum add = scope:gls_cached_location.local_sol_pop_demand_scale }",
-        "\t\t\t\tchange_variable = { name = gls_country_wealth add = scope:gls_cached_location.local_wealth_display }",
-        "\t\t\t\tchange_variable = { name = gls_control_sum add = scope:gls_cached_location.local_control }",
-        "\t\t\t\tchange_variable = { name = gls_pop_nobles add = scope:gls_cached_location.num_pop_type:nobles }",
-        "\t\t\t\tchange_variable = { name = gls_pop_clergy add = scope:gls_cached_location.num_pop_type:clergy }",
-        "\t\t\t\tchange_variable = { name = gls_pop_burghers add = scope:gls_cached_location.num_pop_type:burghers }",
-        "\t\t\t\tchange_variable = { name = gls_pop_commoners add = scope:gls_cached_location.local_commoner_population }",
-        "\t\t\t\tchange_variable = { name = gls_pop_tribesmen add = scope:gls_cached_location.num_pop_type:tribesmen }",
-        "\t\t\t\tchange_variable = { name = gls_pop_all add = scope:gls_cached_location.local_sol_population_sum }",
-        "\t\t\t\tchange_variable = { name = gls_income_nobles add = scope:gls_cached_location.local_sol_nobles_income_display }",
-        "\t\t\t\tchange_variable = { name = gls_income_clergy add = scope:gls_cached_location.local_sol_clergy_income_display }",
-        "\t\t\t\tchange_variable = { name = gls_income_burghers add = scope:gls_cached_location.local_sol_burghers_income_display }",
-        "\t\t\t\tchange_variable = { name = gls_income_commoners add = scope:gls_cached_location.local_sol_commoners_income_display }",
-        "\t\t\t\tchange_variable = { name = gls_income_tribesmen add = scope:gls_cached_location.local_sol_tribesmen_income_display }",
-        "\t\t\t\tchange_variable = { name = gls_total_income add = scope:gls_cached_location.local_sol_total_income }",
-        "\t\t\t\tchange_variable = { name = gls_building_maintenance_nobles add = scope:gls_cached_location.local_sol_nobles_building_maintenance }",
-        "\t\t\t\tchange_variable = { name = gls_building_maintenance_clergy add = scope:gls_cached_location.local_sol_clergy_building_maintenance }",
-        "\t\t\t\tchange_variable = { name = gls_building_maintenance_burghers add = scope:gls_cached_location.local_sol_burghers_building_maintenance }",
-        "\t\t\t\tchange_variable = { name = gls_building_maintenance_commoners add = scope:gls_cached_location.local_sol_commoners_building_maintenance }",
-        "\t\t\t\tchange_variable = { name = gls_building_maintenance_tribesmen add = scope:gls_cached_location.local_sol_tribesmen_building_maintenance }",
-        "\t\t\t\tchange_variable = { name = gls_country_base_spending add = scope:gls_cached_location.local_sol_base_spending_display }",
-        "\t\t\t\tchange_variable = { name = gls_country_liquid_funds add = scope:gls_cached_location.local_sol_liquid_funds_display }",
-        *[f"\t\t\t\tchange_variable = {{ name = gls_sol_{estate}_{metric} add = scope:gls_cached_location.local_sol_{estate}_{metric}_display }}"
+        "\t\t\t\tif = { limit = { is_human = yes }",
+        "\t\t\t\t\tchange_variable = { name = gls_location_count add = 1 }",
+        "\t\t\t\t\tchange_variable = { name = gls_location_scale_sum add = scope:gls_cached_location.local_sol_pop_demand_scale }",
+        "\t\t\t\t\tchange_variable = { name = gls_pop_nobles add = scope:gls_cached_location.num_pop_type:nobles }",
+        "\t\t\t\t\tchange_variable = { name = gls_pop_clergy add = scope:gls_cached_location.num_pop_type:clergy }",
+        "\t\t\t\t\tchange_variable = { name = gls_pop_burghers add = scope:gls_cached_location.num_pop_type:burghers }",
+        "\t\t\t\t\tchange_variable = { name = gls_pop_commoners add = scope:gls_cached_location.local_commoner_population }",
+        "\t\t\t\t\tchange_variable = { name = gls_pop_tribesmen add = scope:gls_cached_location.num_pop_type:tribesmen }",
+        "\t\t\t\t\tchange_variable = { name = gls_income_nobles add = scope:gls_cached_location.local_sol_nobles_income_display }",
+        "\t\t\t\t\tchange_variable = { name = gls_income_clergy add = scope:gls_cached_location.local_sol_clergy_income_display }",
+        "\t\t\t\t\tchange_variable = { name = gls_income_burghers add = scope:gls_cached_location.local_sol_burghers_income_display }",
+        "\t\t\t\t\tchange_variable = { name = gls_income_commoners add = scope:gls_cached_location.local_sol_commoners_income_display }",
+        "\t\t\t\t\tchange_variable = { name = gls_income_tribesmen add = scope:gls_cached_location.local_sol_tribesmen_income_display }",
+        "\t\t\t\t\tchange_variable = { name = gls_total_income add = scope:gls_cached_location.local_sol_total_income }",
+        "\t\t\t\t\tchange_variable = { name = gls_building_maintenance_nobles add = scope:gls_cached_location.local_sol_nobles_building_maintenance }",
+        "\t\t\t\t\tchange_variable = { name = gls_building_maintenance_clergy add = scope:gls_cached_location.local_sol_clergy_building_maintenance }",
+        "\t\t\t\t\tchange_variable = { name = gls_building_maintenance_burghers add = scope:gls_cached_location.local_sol_burghers_building_maintenance }",
+        "\t\t\t\t\tchange_variable = { name = gls_building_maintenance_commoners add = scope:gls_cached_location.local_sol_commoners_building_maintenance }",
+        "\t\t\t\t\tchange_variable = { name = gls_building_maintenance_tribesmen add = scope:gls_cached_location.local_sol_tribesmen_building_maintenance }",
+        "\t\t\t\t\tchange_variable = { name = gls_country_base_spending add = scope:gls_cached_location.local_sol_base_spending_display }",
+        "\t\t\t\t\tchange_variable = { name = gls_country_liquid_funds add = scope:gls_cached_location.local_sol_liquid_funds_display }",
+        *[f"\t\t\t\t\tchange_variable = {{ name = gls_sol_{estate}_{metric} add = scope:gls_cached_location.local_sol_{estate}_{metric}_display }}"
           for estate in ("nobles", "clergy", "burghers", "commoners", "tribesmen")
           for metric in ("liquid", "base")],
+        "\t\t\t\t}",
         "\t\t\t}",
         "\t\t}",
         "\t}",
-        "\tif = { limit = { var:gls_location_count > 0 } set_variable = { name = gls_country_location_avg_scale value = { add = var:gls_location_scale_sum divide = var:gls_location_count } } }",
-        "\tif = { limit = { var:gls_location_count > 0 } set_variable = { name = gls_country_final_demand_scale_avg value = var:gls_country_location_avg_scale } }",
+        "\tif = { limit = { is_human = yes has_variable = gls_location_count var:gls_location_count > 0 } set_variable = { name = gls_country_location_avg_scale value = { add = var:gls_location_scale_sum divide = var:gls_location_count } } }",
+        "\tif = { limit = { is_human = yes has_variable = gls_location_count var:gls_location_count > 0 } set_variable = { name = gls_country_final_demand_scale_avg value = var:gls_country_location_avg_scale } }",
+        "\tremove_variable = sol_country_trade_pool",
+        "\tremove_variable = sol_country_trade_weight",
         "}",
     ])
 

@@ -283,7 +283,8 @@ The 1.3 SOL demand runtime no longer uses `gen_scarcity.py`, `gen_sol_ui.py`, `e
 | `data/alpha_bracket_table.csv` | Legacy Engel curve data; not active in EU5 1.3 SOL demand |
 | `data/alpha_generator_settings.json` | Legacy Engel generator settings |
 | `scripts/sol_economy_effects_source.py` | Python emitters for location raw demand, classification, country matrix aggregation, solver logging, panels, and monthly application; target selection controls stable-only gold transfer and the standalone panel-stat variant |
-| `scripts/sol_country_demand_solver_source.py` | Renderer for the separate country-level exact 4x4 solve and the 209-case strict no-worsen vertex sweep; it keeps the fixed-dimensional Gaussian/reduced blocks out of the location aggregation file |
+| `scripts/sol_country_demand_solver_source.py` | Renders the country-level exact 4×4 solve and the 209-case vertex selector. Both use country-owned matrix inputs until the driver finishes applying coefficients and logging the selected strategy. |
+| `scripts/sol_country_scratch.py` | Defines country solver scratch, retired fields, and human panel aggregates. Emits cleanup for the economic refresh and existing saves. |
 
 ## SOL System Architecture
 
@@ -782,7 +783,7 @@ Fourth case, tv_academy_world_debate_monthly_effect (scripts/philosophy_debate_c
 | --- | --- | --- | --- |
 | GUI Icons (`@xxx!`) | 381 | `data/index/icons.txt` | Use `@name!` in raw_text/text fields and YAML values |
 | Scripted Triggers | 571 | `data/index/scripted_triggers.txt` | Verify name before using in `trigger = { ... }` |
-| Scripted Effects | 885 | `data/index/scripted_effects.txt` | Verify name before using in `effect = { ... }` |
+| Scripted Effects | 880 | `data/index/scripted_effects.txt` | Verify name before using in `effect = { ... }` |
 | Static Modifiers | 2659 | `data/index/static_modifiers.txt` | Modifier name whitelist; validate.py checks these |
 | English Loc Keys | 990 | `data/index/loc_keys_en.txt` | All defined EN keys; cross-check before adding duplicates |
 

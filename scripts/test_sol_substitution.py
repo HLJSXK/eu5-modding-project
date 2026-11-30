@@ -465,6 +465,35 @@ class Runtime:
 
 
 class SubstitutionTests(unittest.TestCase):
+    def test_packaged_external_scratch_has_only_refresh_local_readers(self):
+        targets = ('stable', 'sol_standalone', 'sol_pp_compatibility_submod',
+                   'sol_mnt_compatibility_submod', 'sol_jtg_compatibility_submod')
+        for target in targets:
+            goods = set()
+            for path in (ROOT / 'src' / target).rglob('*'):
+                if path.suffix not in ('.txt', '.gui', '.yml'):
+                    continue
+                source = path.read_text(encoding='utf-8-sig')
+                if 'sol_sub_external_' not in source:
+                    continue
+                for match in re.finditer(r'(?ms)^(?:REPLACE:)?(\w+) = \{.*?^\}', source):
+                    block = match[1]
+                    body = match[0]
+                    if block == 'sol_retire_country_scratch':
+                        cleaned = re.sub(r'(?:has_variable|remove_variable) = sol_sub_external_\w+', '', body)
+                        self.assertNotIn('sol_sub_external_', cleaned, path)
+                        continue
+                    if block == 'sol_refresh_country_substitution':
+                        active = set(re.findall(r'set_local_variable = \{ name = sol_sub_external_(\w+) ', body))
+                        self.assertEqual(active, set(re.findall(r'remove_local_variable = sol_sub_external_(\w+)', body)))
+                        goods.update(active - {'read'})
+                        self.assertNotRegex(body, r'\b(?:var:|set_variable = \{ name = )sol_sub_external_')
+                # Any other reference (including a GUI getter or script value) is a new consumer.
+                for block in ('sol_retire_country_scratch', 'sol_refresh_country_substitution'):
+                    source = re.sub(r'(?ms)^(?:REPLACE:)?' + block + r' = \{.*?^\}', '', source)
+                self.assertNotIn('sol_sub_external_', source, path)
+            self.assertEqual(len(goods), 86 if target == 'sol_jtg_compatibility_submod' else 56)
+
     def setUp(self):
         self.rows = _load_good_rows()
 
@@ -600,7 +629,7 @@ class SubstitutionTests(unittest.TestCase):
         rt.run('sol_refresh_country_substitution', country)
         check_hud()
         self.assertNotAlmostEqual(rt.auto_strength('cloth', country), before)
-        self.assertAlmostEqual(country.variables['sol_sub_external_cloth'], .25)
+        self.assertNotIn('sol_sub_external_cloth', country.variables)
         self.assertAlmostEqual(country.variables['sol_good_effective_cloth'],
                                .25 + rt.auto_strength('cloth', country))
         rt.run('sol_clear_country_substitution', country)
@@ -691,7 +720,8 @@ class SubstitutionTests(unittest.TestCase):
         for magnitude in (.01999, .02, .02001):
             for sign in (-1, 1):
                 with self.subTest(magnitude=magnitude, sign=sign):
-                    country.variables.update(sol_sub_size_cloth=.4, sol_sub_external_cloth=magnitude,
+                    rt.local_context['sol_sub_external_cloth'] = magnitude
+                    country.variables.update(sol_sub_size_cloth=.4,
                                              sol_sub_multiplier_cloth=1+sign, sol_substitute_max_size=0)
                     rt.execute(refresh[start:stop], country)
                     size = sign*magnitude if magnitude >= .02 else 0

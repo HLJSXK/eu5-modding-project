@@ -23,8 +23,7 @@ from sol_economy_effects_source import (  # noqa: E402
 
 _TOP_LEVEL_EFFECT = re.compile(r"^([A-Za-z0-9_]+) = \{$")
 
-# These effects implement the country linear space itself: the exact class
-# solve, reduced Gaussian primitives, active-set candidates, and selection.
+# These effects implement the exact class solve and the vertex selector.
 # Matrix aggregation and location application deliberately remain in A_....
 _SOLVER_EFFECTS = frozenset(
     {
@@ -33,48 +32,24 @@ _SOLVER_EFFECTS = frozenset(
         "sol_country_demand_eliminate_rhs",
         "sol_country_demand_eliminate_row",
         "sol_country_demand_check_pivot",
-        "sol_country_demand_backsolve_cell",
-        "sol_country_demand_backsolve_row",
         "sol_country_demand_backsolve_class_cell",
         "sol_country_demand_backsolve_classes",
-        "sol_country_demand_select_anchor",
-        "sol_country_demand_fill_anchor_column",
         "sol_country_demand_clear_matrix",
         "sol_country_demand_cache_original_matrix",
-        "sol_country_demand_solve_4",
-        "sol_country_demand_solve_5",
         "sol_country_demand_solve_classes",
-        "sol_country_demand_validate_anchor",
-        "sol_country_demand_apply_anchor",
         "sol_country_demand_normalize_working_class_row",
         "sol_country_demand_normalize_working_class_matrix",
         "sol_country_demand_validate_class",
         "sol_country_demand_validate_class_residual",
-        "sol_country_demand_check_kkt_pivot",
-        "sol_country_demand_solve_reduced_3",
-        "sol_country_demand_solve_reduced_4",
-        "sol_country_demand_approx_reset_kkt",
         "sol_country_demand_approx_prepare_country",
-        "sol_country_demand_approx_prepare_strategy",
-        "sol_country_demand_approx_assess",
-        "sol_country_demand_select_approx_strategy",
         "sol_country_demand_solve_approximation",
-        "sol_country_demand_run_fast_proportional",
-        "sol_country_demand_minimax_vertex_enumeration",
         "sol_country_demand_run_vertex_selector",
     }
 )
 
 
 def _is_solver_effect(name: str) -> bool:
-    return name in _SOLVER_EFFECTS or name.startswith(
-        (
-            "sol_country_demand_approx_candidate_",
-            "sol_country_demand_minimax_vertex_",
-            "sol_country_demand_run_strategy_",
-            "sol_vertex_",
-        )
-    )
+    return name in _SOLVER_EFFECTS or name.startswith("sol_vertex_")
 
 
 def _section_30_lines() -> list[str]:

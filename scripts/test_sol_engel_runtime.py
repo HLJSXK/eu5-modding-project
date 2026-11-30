@@ -13,6 +13,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 from gen_market_unit_consumption import _load_good_rows
 from gen_whole_group_baskets import GROUPS, SUBSCRIBED, POPS
+from sol_country_scratch import PANEL_FIELDS, RETIRED, RETIRED_EXTERNAL_GOODS, SOLVER_SCRATCH
 from sol_engel_runtime import ACTIVE_POOLS, R51_LOCATION_VARS, RETIRED_LOCATION_VARS, SCRATCH_SENTINELS, BREAKPOINTS, POOLS, PP_UI_FIELDS, CLASSES, GROUP_CLASS, coefficients, pool, fmt
 from test_sol_substitution import Runtime, Scope, parse
 from test_sol_substitution_budget import oracle
@@ -652,7 +653,8 @@ class EngelTests(unittest.TestCase):
         self.assertEqual(rt.calls['sol_prepare_location_funds'],1)
         self.assertEqual(c.variables['sol_country_demand_solve_status'],-9)
         for estate in POOLS:
-            self.assertEqual(c.variables['sol_country_demand_target_'+estate],l.variables['input_'+estate])
+            self.assertNotIn('sol_country_demand_target_'+estate,c.variables)
+            self.assertEqual(l.variables['sol_location_'+estate+'_liquid_funds'], l.variables['input_'+estate])
         self.assertGreater(l.variables['sol_location_final_demand_scale'],0)
         first={k:v for k,v in l.variables.items() if k.startswith('sol_engel_')}
         rt.run('sol_solve_country_pop_demand',c)
@@ -718,7 +720,7 @@ class EngelTests(unittest.TestCase):
                 self.assertNotIn('sol_engel_country_budget_prepared', country.variables)
                 self.assertFalse(rt.local_context)
                 snapshots.append([{k: v for k, v in scope.variables.items()
-                                   if k not in RETIRED_LOCATION_VARS and (not k.startswith(('sol_pp_', 'sol_engel_')) or k.startswith('sol_engel_factor_'))}
+                                   if k not in (*RETIRED_LOCATION_VARS, *RETIRED, *SOLVER_SCRATCH) and (not k.startswith(('sol_pp_', 'sol_engel_')) or k.startswith('sol_engel_factor_'))}
                                   for scope in [country, *country.locations]])
             self.assertEqual(*snapshots)
 
@@ -850,7 +852,91 @@ class EngelTests(unittest.TestCase):
                 if target=='sol_jtg_compatibility_submod':self.assert_jtg_hud_cached_display(rt,country)
                 self.assert_lazy_snapshot_parity(rt, country, loc, paths)
                 self.assert_refresh_lifetimes(rt, country, loc, base)
+                self.assert_country_refresh_replay(rt, base, paths)
                 print('Full Engel effects executed:',target)
+
+    def assert_country_refresh_replay(self, template, base, substitution_paths):
+        """Replay R5.2 and current packaged outputs through control and substitution switches."""
+        directory = ROOT / 'src' / base / 'in_game/common/scripted_effects'
+        files = [directory / 'A_SOL_economy_effects.txt', directory / 'B_SOL_country_demand_solver.txt',
+                 *substitution_paths]
+        if template.target == 'sol_jtg_compatibility_submod':
+            files.append(substitution_paths[-1].with_name('zz_A_SOL_economy_effects.txt'))
+        short_lived = set(RETIRED) | set(SOLVER_SCRATCH) | {'sol_country_trade_pool', 'sol_country_trade_weight'}
+        snapshots = []
+        for revision in ('d9835ae6', None):
+            rt = EngelRuntime()
+            rt.target, rt.quantities, rt.prices = template.target, template.quantities, template.prices
+            rt.script_values.update(template.script_values)
+            rt.auto_modifiers.update(template.auto_modifiers)
+            # The native income inputs, trade allocation and log sinks have separate fixtures.
+            native = {key: body for key, body in rt.effects.items() if key in (
+                'sol_oos_trace_country', 'gls_compute_savings_pressure', 'sol_prepare_country_trade_income',
+                'sol_ls_finalize_country_living_standard_yoy')}
+            for path in files:
+                data = (subprocess.check_output(['git', 'show', f'{revision}:{path.relative_to(ROOT).as_posix()}'],
+                                                cwd=ROOT) if revision else path.read_bytes())
+                rt.effects.update({n.key.removeprefix('REPLACE:'): n.value for n in parse(data.decode('utf-8-sig'))})
+            rt.effects.update(native)
+            rt.effects['sol_country_demand_log_refresh'] = []
+            values = directory.parent / 'script_values/SOL_living_standard_values.txt'
+            rt.script_values.update({n.key: n.value for n in parse(values.read_text(encoding='utf-8-sig'))})
+            for getter, value in (('modifier:local_sol_living_standard', '.13'),
+                                  ('modifier:local_sol_living_standard_modifier', '.07'),
+                                  ('local_control', '.6'), ('local_wealth_display', '11')):
+                rt.script_values[getter] = parse('value = ' + value)
+            rt.globals['sol_market_substitution_initialized'] = template.globals['sol_market_substitution_initialized']
+            market = rt.market(dict.fromkeys(rt.prices, 1.) | {'cloth': .5, 'wheat': 2.})
+            for pop in POPS:
+                for good in rt.prices:
+                    rt.maps[f'sol_market_good_spending_{pop}_{good}', id(market)] = (
+                        rt.quantities[f'sol_unit_consumption_{pop}_{good}'] * rt.prices[good])
+            rt.sum_base_spending(market)
+            country = Scope('country', external={'cloth': -.75, 'wheat': .15})
+            for index in range(5):
+                country.locations.append(Scope('location', owner=country, market=market,
+                    pops={pop: 1 + (i + index) % 5 for i, pop in enumerate(POPS)},
+                    variables={'input_' + e: (i + 1) * 3.87654 + index for i, e in enumerate(POOLS)}))
+            externals = {'sol_sub_external_' + g for g in RETIRED_EXTERNAL_GOODS}
+            hidden = short_lived | externals
+            country.variables.update(dict.fromkeys(hidden | set(PANEL_FIELDS), 91))
+            outcomes = []
+            for human, enabled in ((True, True), (False, True), (False, False), (True, True)):
+                country.human, rt.enabled = human, enabled
+                rt.run('sol_solve_country_pop_demand', country)
+                rt.run('gls_accumulate_panel_stats', country)
+                if not revision:
+                    self.assertFalse(hidden.intersection(country.variables), rt.target)
+                    solver_outputs = {'sol_country_demand_solve_status', 'sol_country_demand_exact_status',
+                                      'sol_country_demand_selected_strategy', 'sol_country_base_spending_total',
+                                      *(f'sol_country_class_coefficient_{i}' for i in range(1, 5))}
+                    self.assertEqual({k for k in country.variables if k.startswith(
+                        ('sol_country_', 'sol_m_', 'sol_original_m_', 'sol_b_', 'sol_approx_', 'sol_demand_',
+                         'sol_delta_', 'sol_pivot_abs_'))}, solver_outputs)
+                    self.assertEqual(set(PANEL_FIELDS).intersection(country.variables), set(PANEL_FIELDS) if human else set())
+                    removals = rt.operations['remove_variable']
+                    rt.run('sol_retire_country_scratch', country)
+                    self.assertEqual(rt.operations['remove_variable'], removals)
+                self.assertFalse(rt.local_context)
+                self.assertGreater(country.variables['sol_ls_sol'], 0)
+                self.assertGreater(country.variables['sol_country_base_spending_total'], 0)
+                excluded = hidden | (set() if human else set(PANEL_FIELDS))
+                outcomes.append([{k: v for k, v in scope.variables.items()
+                                  if isinstance(v, (int, float, str)) and k not in excluded}
+                                 for scope in (country, *country.locations)])
+                outcomes.append({key: [item.identity for item in items]
+                                 for key, items in country.lists.items() if key.endswith('_goods_order')})
+                outcomes.append({key: {item.identity: value for item, value in bucket.items()}
+                                 for (owner, key), bucket in rt.scoped_maps.items() if owner == id(country)})
+                outcomes.append({key: value for (key, owner), value in rt.maps.items()
+                                 if owner == id(country) and key.startswith('gls_country_consumes_')})
+            if not revision:
+                country.human = False
+                country.variables.update(dict.fromkeys(hidden | set(PANEL_FIELDS), 91))
+                rt.run('sol_clear_country_substitution', country)
+                self.assertFalse((hidden | set(PANEL_FIELDS)).intersection(country.variables))
+            snapshots.append(outcomes)
+        self.assertEqual(*snapshots, template.target)
 
     def assert_refresh_lifetimes(self, rt, country, loc, base):
         effects = ROOT / "src" / base / "in_game/common/scripted_effects"
@@ -864,6 +950,8 @@ class EngelTests(unittest.TestCase):
             rt.maps[f"sol_market_good_spending_{pop}_wheat", id(loc.market)] = 1
         rt.sum_base_spending(loc.market)
         for size, strategy in ((1, 0), (5, 0), (5, 8)):
+            stale = set(RETIRED) | set(SOLVER_SCRATCH) | {'sol_sub_external_' + g for g in rt.prices}
+            country.variables.update(dict.fromkeys(stale, 91))
             while len(country.locations) < size:
                 market = loc.market if len(country.locations) < 4 else None
                 country.locations.append(Scope("location", owner=country, market=market,
@@ -877,6 +965,7 @@ class EngelTests(unittest.TestCase):
                 f"set_variable = {{ name = sol_country_demand_selected_strategy value = {strategy} }}")
             before_ordered = rt.operations["ordered_owned_location"]
             rt.run("sol_solve_country_pop_demand", country)
+            self.assertFalse(stale.intersection(country.variables), rt.target)
             self.assertEqual(country.variables["sol_country_demand_selected_strategy"], strategy)
             self.assertEqual(rt.operations["ordered_owned_location"] - before_ordered, int(size >= 5))
             self.assertFalse(rt.local_context)

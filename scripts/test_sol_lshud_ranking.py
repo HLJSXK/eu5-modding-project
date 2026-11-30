@@ -159,7 +159,9 @@ class RankingTests(unittest.TestCase):
             self.assertEqual(target.variables["sol_ls_rank"], index + 1)
             self.assertAlmostEqual(target.variables["sol_ls_percentile"],
                                    (len(expected) - index - 1) / (len(expected) - 1) if len(expected) > 1 else 0)
-            for offset, prefix in ((-1, "above_1"), (-2, "above_2"), (1, "below_1"), (2, "below_2")):
+            self.assertNotIn("sol_ls_above_2", target.variables)
+            self.assertNotIn("sol_ls_below_2", target.variables)
+            for offset, prefix in ((-1, "above_1"), (1, "below_1")):
                 key = "sol_ls_" + prefix
                 neighbour_index = index + offset
                 if 0 <= neighbour_index < len(expected):

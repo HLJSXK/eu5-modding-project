@@ -361,13 +361,15 @@ class TradeTests(unittest.TestCase):
         rt.refresh(c)
         self.assertLessEqual(abs(sum(map(sum, shares(c))) - 1), .0002)
 
-    def test_country_targets_use_post_maintenance_post_savings_income(self):
+    def test_raw_country_pass_uses_post_maintenance_post_savings_income(self):
         rt, c = TradeRuntime(), fixture()
         c.locations[0].variables["sol_location_estate_building_maintenance_burghers"] = 3
         rt.run("sol_prepare_country_trade_income", c)
         rt.run("sol_solve_country_pop_demand_raw_only", c)
-        self.assertEqual(c.variables["sol_country_demand_target_burghers"], (25 + 12.5 - 3) * 1.25)
-        self.assertEqual(sum(c.variables[f"sol_country_demand_target_{e}"] for e in ESTATES), 97 * 1.25)
+        funds = {e: sum(loc.variables[f"sol_location_{e}_liquid_funds"] for loc in c.locations) for e in ESTATES}
+        self.assertEqual(funds["burghers"], (25 + 12.5 - 3) * 1.25)
+        self.assertEqual(sum(funds.values()), 97 * 1.25)
+        self.assertFalse(any(key.startswith("sol_country_demand_target_") for key in c.variables))
 
     def test_generated_entry_points_and_compat_inheritance(self):
         for target in ("stable", "sol_standalone"):

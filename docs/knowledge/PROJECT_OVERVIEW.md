@@ -284,7 +284,8 @@ The 1.3 SOL demand runtime no longer uses `gen_scarcity.py`, `gen_sol_ui.py`, `e
 | `data/alpha_bracket_table.csv` | Legacy Engel curve data; not active in EU5 1.3 SOL demand |
 | `data/alpha_generator_settings.json` | Legacy Engel generator settings |
 | `scripts/sol_economy_effects_source.py` | Python emitters for location raw demand, classification, country matrix aggregation, solver logging, panels, and monthly application; target selection controls stable-only gold transfer and the standalone panel-stat variant |
-| `scripts/sol_country_demand_solver_source.py` | Renderer for the separate country-level exact 4x4 solve and the 209-case strict no-worsen vertex sweep; it keeps the fixed-dimensional Gaussian/reduced blocks out of the location aggregation file |
+| `scripts/sol_country_demand_solver_source.py` | Renders the country-level exact 4×4 solve and the 209-case vertex selector. Both use country-owned matrix inputs until the driver finishes applying coefficients and logging the selected strategy. |
+| `scripts/sol_country_scratch.py` | Defines country solver scratch, retired fields, and human panel aggregates. Emits cleanup for the economic refresh and existing saves. |
 
 ## SOL System Architecture
 
