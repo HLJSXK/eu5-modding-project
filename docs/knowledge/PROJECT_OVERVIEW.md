@@ -150,7 +150,7 @@ eu5-modding-project/
 |       |-- in_game/common/              lumber correction and PP-aware SOL calculation overrides
 |       |-- in_game/gui/                 victuals-aware location and situation panel overrides
 |       `-- main_menu/                   Little Ice Age cleanup and CMF opt-in localization
-|   `-- sol_mnt_compatibility_submod/    late-loading SOL / MEIOU and Taxes compatibility target (validated against MnT 0.2.13)
+|   `-- sol_mnt_compatibility_submod/    late-loading SOL / MEIOU and Taxes compatibility target (validated against MnT 0.2.14)
 |       |-- .metadata/                   formal M&T and SOL dependencies
 |       |-- in_game/common/              generated goods, EPBM, cleanup, CMM, war, and colonial overrides
 |       |-- in_game/gui/                 M&T location window plus SOL income/tooltip and optional GP wonder references
@@ -209,7 +209,7 @@ SOL OOS diagnostics are disabled in normal builds. `scripts/sol_oos_trace_source
 | `test_sol_jtg_localization.py` | After changing JTG localization composition | Resolves group-card, goods-detail and compact-hover key chains in both languages; checks key parity, original-name ownership, BOM, four-column detail-only short labels and simulated third-party goods translations |
 | `test_sol_jtg_profile.py` / `test_sol_jtg_substitution.py` | After changing the JTG profile or generated runtime | Checks approved mapping, 11 pre-calibration quantity additions against a provenance fixture, calibrated net-demand precision and emitted accounting, budgets, all 86 UI markers, actual emitted runtime and combined base/JTG auto definitions, cache lifecycle and owner isolation |
 | `test_sol_jtg_overlap_audit.py` | After updating JTG building or goods overrides | Independently verifies lazaretto source preservation, final replacement ordering and authoritative SOL hook synchronization, plus duplicate cloves scalar-price consistency |
-| `test_sol_mnt_compat.py` | After changing the MnT reference, EPBM instrumentation, or the M&T location window | Pins the MnT 0.2.13/1.4.* source contract, checks all three EPBM building traversals and unchanged charge body, and verifies the six Great Projects queue hooks, SOL location button, 56-good output, and tools quantity |
+| `test_sol_mnt_compat.py` | After changing the MnT reference, EPBM instrumentation, or the M&T location window | Pins the MnT 0.2.14/1.4.* source contract, checks all three EPBM building traversals and unchanged charge body, and verifies the six Great Projects queue hooks, SOL location button, 56-good output, and tools quantity |
 | `gen_pop_goods.py` | After editing `target_demand.csv` | `src/<target>/in_game/common/goods/z_SOL_pop_goods.txt` (calibrated demand_add baseline, zero slave demand and complete vanilla development-threshold negations; supports `--target stable\|sol_standalone\|all`) |
 | `gen_whole_group_baskets.py` | `--check` runs before generation; `--fill` performs one-time migration | Owns subscription loading and whole-group/net-target validation; fills missing members within existing allocated group budgets and rounds connected groups together, preserving positive minima and emittable INJECT deltas |
 | `gen_demand_csv.py` | After demand calibration | `data/demand_price_table.csv` |

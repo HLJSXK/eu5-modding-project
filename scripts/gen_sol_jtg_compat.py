@@ -510,7 +510,7 @@ def _render_values(rows: List[Dict[str, object]]) -> str:
 
 def _find_named_block_in_text(text: str, key: str, source: str) -> str:
     match = re.search(
-        rf"(?m)^(?:(?:TRY_)?(?:INJECT|REPLACE):)?{re.escape(key)}\s*=\s*\{{",
+        rf"(?m)^(?:(?:TRY_)?(?:INJECT|REPLACE)(?:_OR_CREATE)?:)?{re.escape(key)}\s*=\s*\{{",
         text,
     )
     if not match:
