@@ -111,6 +111,8 @@ def main() -> None:
     if "sol_jtg_compatibility_submod" in targets:
         _run(["scripts/gen_sol_jtg_compat.py", *mode_args])
 
+    _run(["scripts/gen_sol_state_gc.py", "--target", args.target, *mode_args])
+
 
 if __name__ == "__main__":
     main()

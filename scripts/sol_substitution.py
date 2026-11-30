@@ -98,9 +98,9 @@ def aggregate(baselines: list[dict[str, float]],
     return result
 
 
-def map_write(name: str, value: str, indent: str = "\t\t") -> list[str]:
-    return [f"{indent}remove_from_global_variable_map = {{ name = {name} key = scope:sol_market_cache }}",
-            f"{indent}add_to_global_variable_map = {{ name = {name} key = scope:sol_market_cache value = {value} }}"]
+def map_write(name: str, value: str, indent: str = "\t\t", key: str = "scope:sol_market_cache") -> list[str]:
+    return [f"{indent}remove_from_global_variable_map = {{ name = {name} key = {key} }}",
+            f"{indent}add_to_global_variable_map = {{ name = {name} key = {key} value = {value} }}"]
 
 
 def market_details(good: str, pops: list[str]) -> list[str]:

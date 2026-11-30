@@ -929,7 +929,7 @@ class EngelTests(unittest.TestCase):
                 outcomes.append({key: {item.identity: value for item, value in bucket.items()}
                                  for (owner, key), bucket in rt.scoped_maps.items() if owner == id(country)})
                 outcomes.append({key: value for (key, owner), value in rt.maps.items()
-                                 if owner == id(country) and key.startswith('gls_country_consumes_')})
+                                 if owner == id(country) and key.startswith('gls_country_consumes_') and value > 0})
             if not revision:
                 country.human = False
                 country.variables.update(dict.fromkeys(hidden | set(PANEL_FIELDS), 91))

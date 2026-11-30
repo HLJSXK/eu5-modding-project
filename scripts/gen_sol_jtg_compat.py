@@ -20,7 +20,8 @@ REPO_ROOT = SCRIPT_DIR.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 sys.path.insert(0, str(REPO_ROOT))
 
-from gen_market_unit_consumption import (  # noqa: E402
+from gen_market_unit_consumption import (
+    render_country_goods,  # noqa: E402
     EPSILON,
     POP_TYPES,
     _find_effect_block,
@@ -527,34 +528,6 @@ def _replace_once(text: str, old: str, new: str, label: str) -> str:
     return text.replace(old, new, 1)
 
 
-def _country_reset(good: str) -> str:
-    return (
-        f"\tremove_from_global_variable_map = {{ name = gls_country_consumes_{good} key = scope:gls_panel_country }}\n"
-        f"\tadd_to_global_variable_map = {{ name = gls_country_consumes_{good} key = scope:gls_panel_country value = 0 }}"
-    )
-
-
-def _country_market_check(good: str) -> str:
-    return (
-        "\t\tif = {\n"
-        "\t\t\tlimit = {\n"
-        f"\t\t\t\thas_global_variable_map = sol_market_consumes_{good}\n"
-        f"\t\t\t\tis_key_in_global_variable_map = {{ name = sol_market_consumes_{good} target = scope:gls_panel_market }}\n"
-        f"\t\t\t\t\"global_variable_map(sol_market_consumes_{good}|scope:gls_panel_market)\" > 0\n"
-        "\t\t\t}\n"
-        f"\t\t\tremove_from_global_variable_map = {{ name = gls_country_consumes_{good} key = scope:gls_panel_country }}\n"
-        f"\t\t\tadd_to_global_variable_map = {{ name = gls_country_consumes_{good} key = scope:gls_panel_country value = 1 }}\n"
-        "\t\t}"
-    )
-
-
-def _country_count(good: str) -> str:
-    return (
-        f"\tif = {{ limit = {{ \"global_variable_map(gls_country_consumes_{good}|scope:gls_panel_country)\" > 0 }} "
-        "change_local_variable = { name = gls_country_consumed_goods_count add = 1 } }"
-    )
-
-
 def _render_effects(rows: List[Dict[str, object]]) -> str:
     from sol_substitution import render_location_spending
     text = _read(STABLE_EFFECTS)
@@ -563,19 +536,10 @@ def _render_effects(rows: List[Dict[str, object]]) -> str:
     block_start, block_end = _find_effect_block(text)
     text = text[:block_start] + refresh + text[block_end:]
 
+    base_goods = [g for g, _, _ in _load_good_rows()]
     goods = sorted(EXPECTED_DEMAND_GOODS)
-    reset_anchor = _country_reset("lumber")
-    resets = "\n".join(_country_reset(good) for good in goods)
-    text = _replace_once(text, reset_anchor, reset_anchor + "\n" + resets, "country goods reset")
-
-    check_anchor = _country_market_check("lumber")
-    checks = "\n".join(_country_market_check(good) for good in goods)
-    text = _replace_once(text, check_anchor, check_anchor + "\n" + checks, "country market aggregation")
-
-    count_anchor = _country_count("lumber")
-    counts = "\n".join(_country_count(good) for good in goods)
-    text = _replace_once(text, count_anchor, count_anchor + "\n" + counts, "country goods count")
-
+    text = _replace_once(text, "\n".join(render_country_goods(base_goods)),
+                         "\n".join(render_country_goods([*base_goods, *goods])), "country goods tables")
     lines = [
         GENERATED_HEADER.rstrip(),
         "# Replace only the two SOL effects whose bodies differ in the JTG stack.",

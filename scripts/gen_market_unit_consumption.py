@@ -161,23 +161,47 @@ def _load_compatibility_good_rows() -> List[Tuple[str, float, Dict[str, float]]]
     return rows
 
 
+def render_country_goods(goods):
+    key = "scope:gls_panel_country"
+    lines = [f"\tif = {{ limit = {{ is_key_in_global_variable_map = {{ name = gls_country_consumes_{g} target = this }} }} "
+             f"remove_from_global_variable_map = {{ name = gls_country_consumes_{g} key = this }} }}" for g in goods]
+    lines += ["\tevery_market_present_in_country = {", "\t\tsave_scope_as = gls_panel_market"]
+    for g in goods:
+        supply = f"sol_market_consumes_{g}"
+        consumes = f"gls_country_consumes_{g}"
+        lines += ["\t\tif = {", "\t\t\tlimit = {",
+                  f"\t\t\t\thas_global_variable_map = {supply}",
+                  f"\t\t\t\tis_key_in_global_variable_map = {{ name = {supply} target = scope:gls_panel_market }}",
+                  f'\t\t\t\t"global_variable_map({supply}|scope:gls_panel_market)" > 0',
+                  f"\t\t\t\tNOT = {{ is_key_in_global_variable_map = {{ name = {consumes} target = {key} }} }}",
+                  "\t\t\t}", *map_write(consumes, "1", "\t\t\t", key),
+                  "\t\t}"]
+    lines += ["\t}", "\t# Native unused-variable checking does not see GUI-only map reads.",
+              "\tset_local_variable = { name = gls_country_consumed_goods_count value = 0 }"]
+    for g in goods:
+        name = f"gls_country_consumes_{g}"
+        lines.append(f'\tif = {{ limit = {{ is_key_in_global_variable_map = {{ name = {name} target = {key} }} '
+                     f'"global_variable_map({name}|{key})" > 0 }} change_local_variable = {{ name = gls_country_consumed_goods_count add = 1 }} }}')
+    lines += ["\tif = { limit = { local_var:gls_country_consumed_goods_count > 0",
+              "\t\tNOT = { is_key_in_global_variable_map = { name = gls_goods_countries target = this } } }",
+              *map_write("gls_goods_countries", "1", "\t\t", "this"), "\t}",
+              "\telse_if = { limit = { local_var:gls_country_consumed_goods_count = 0",
+              "\t\tis_key_in_global_variable_map = { name = gls_goods_countries target = this } }",
+              "\t\tremove_from_global_variable_map = { name = gls_goods_countries key = this }", "\t}"]
+    return lines
+
+
 def _generate_refresh_block(
     good_rows: List[Tuple[str, float, Dict[str, float]]], *, profile=None, target="stable"
 ) -> str:
-    local_names = [f"sol_market_{pop_type}_unit_spending" for pop_type in POP_TYPES]
-    lines: List[str] = [
-        "sol_refresh_market_pop_demand_maps = {",
-        "\t# Global scope. Refresh per-market unit spending and market-keyed goods counters.",
-        "\t# Unit spending is hardcoded consumption quantity times min(market price, base price).",
-        "\t# Also tracks which goods have suppressed demand (market_price > default_price).",
+    supported = {good for good, _, quantities in good_rows if _consuming_pop_types(quantities)}
+    spending_pops = [p for p in POP_TYPES if any(p in _consuming_pop_types(q) for _, _, q in good_rows)]
+    local_names = [f"sol_market_{pop}_unit_spending" for pop in spending_pops]
+    lines = [
         "\tevery_market_in_world = {",
         "\t\tsave_scope_as = sol_market_cache",
-        "\t\tremove_from_global_variable_map = { name = sol_market_substitute_cache key = scope:sol_market_cache }",
-        "\t\t# Country-adjusted totals must not survive a price/supply map refresh.",
-        "\t\tremove_from_global_variable_map = { name = sol_country_market_spending_owner key = scope:sol_market_cache }",
     ]
-
-    for pop_type in POP_TYPES:
+    for pop_type in spending_pops:
         lines.append(f"\t\tset_local_variable = {{ name = sol_market_{pop_type}_unit_spending value = 0 }}")
     lines.append("")
 
@@ -190,7 +214,6 @@ def _generate_refresh_block(
                 f"sol_market_effective_price_{good}",
                 f"sol_market_actual_price_{good}",
                 f"sol_market_consumes_{good}_count",
-                f"sol_market_price_suppressed_{good}",
             ]
         )
 
@@ -205,30 +228,18 @@ def _generate_refresh_block(
                 f"\t\t\t}}",
                 f"\t\t}}",
                 f"\t\tset_local_variable = {{ name = sol_market_consumes_{good}_count value = \"goods_supply_in_market(goods:{good})\" }}",
-                f"\t\tset_local_variable = {{ name = sol_market_price_suppressed_{good} value = 0 }}",
-                f"\t\tif = {{",
-                f"\t\t\tlimit = {{ local_var:sol_market_actual_price_{good} > \"default_price(goods:{good})\" }}",
-                f"\t\t\tset_local_variable = {{ name = sol_market_price_suppressed_{good} value = 1 }}",
-                f"\t\t}}",
-                f"\t\tremove_from_global_variable_map = {{ name = sol_market_consumes_{good} key = scope:sol_market_cache }}",
-                f"\t\tadd_to_global_variable_map = {{ name = sol_market_consumes_{good} key = scope:sol_market_cache value = local_var:sol_market_consumes_{good}_count }}",
-                f"\t\tremove_from_global_variable_map = {{ name = sol_market_price_suppressed_{good} key = scope:sol_market_cache }}",
-                f"\t\tadd_to_global_variable_map = {{ name = sol_market_price_suppressed_{good} key = scope:sol_market_cache value = local_var:sol_market_price_suppressed_{good} }}",
+                *map_write(f"sol_market_consumes_{good}", f"local_var:sol_market_consumes_{good}_count"),
             ]
         )
         lines.extend(market_details(good, pop_types))
         lines.append("")
 
-    for pop_type in POP_TYPES:
+    for pop_type in spending_pops:
         lines.extend(map_write(f"sol_market_base_spending_{pop_type}", f"local_var:sol_market_{pop_type}_unit_spending"))
-        lines.extend(
-            [
-                f"\t\tremove_from_global_variable_map = {{ name = sol_market_unit_spending_{pop_type} key = scope:sol_market_cache }}",
-                f"\t\tadd_to_global_variable_map = {{ name = sol_market_unit_spending_{pop_type} key = scope:sol_market_cache value = local_var:sol_market_{pop_type}_unit_spending }}",
-            ]
-        )
+    # PP still exposes lumber in the inherited panel but its native demand is zero.
+    if target == "sol_pp_compatibility_submod":
+        lines.extend(map_write("sol_market_consumes_lumber", "0"))
     lines.append("")
-    supported = {good for good, _, quantities in good_rows if _consuming_pop_types(quantities)}
     groups = GROUPS if profile is None else profile.groups
     groups = {group: [g for g in members if g in supported] for group, members in groups.items()}
     sizes = CONFIG["historical_sizes"] if profile is None else profile.historical_sizes
@@ -247,7 +258,46 @@ def _generate_refresh_block(
     )
     if profile is not None:
         lines.insert(-1, f"\tset_global_variable = {{ name = {profile.cache_schema} value = 1 }}")
-    return "\n".join(lines)
+    # Only unconditional, direct market writes belong to the annual rebuild.
+    published = [m[1] for line in lines if (m := re.fullmatch(
+        r"\t\tadd_to_global_variable_map = \{ name = (\w+) key = scope:sol_market_cache value = .+ \}", line
+    ))]
+    if len(set(published)) != len(published):
+        raise ValueError("Duplicate annual market table producer")
+    retired = [*(f"sol_market_price_suppressed_{g}" for g in sorted(supported)),
+               *(f"sol_market_unit_spending_{p}" for p in POP_TYPES), "sol_market_base_spending_tribesmen"]
+    # A target stamp avoids even the empty-container probes on subsequent refreshes.
+    marker = f"sol_sparse_maps_{MARKET_SCHEMA[target]}"
+    prelude = [
+        "sol_refresh_market_pop_demand_maps = {",
+        f"\tif = {{ limit = {{ NOT = {{ has_global_variable = {marker} }} }}",
+        "\t\tif = { limit = { OR = {",
+        *(f"\t\t\tAND = {{ has_global_variable_map = {n} global_variable_map_size = {{ name = {n} value > 0 }} }}" for n in retired),
+        "\t\t} }",
+        *(f"\t\t\tclear_global_variable_map = {n}" for n in retired),
+        "\t\t}",
+        "\t\tif = { limit = { has_global_variable = sol_market_pop_demand_maps_initialized }",
+        "\t\t\tsol_migrate_orphaned_economy_state = yes", "\t\t}",
+        f"\t\tset_global_variable = {{ name = {marker} value = 1 }}", "\t}",
+        "\tif = { limit = { NOT = { AND = { has_global_variable = sol_state_gc_year global_var:sol_state_gc_year = current_year } } }",
+        "\t\tsol_sweep_landless_country_state = yes",
+        "\t\tset_global_variable = { name = sol_state_gc_year value = current_year }", "\t}",
+        *(f"\tclear_global_variable_map = {name}" for name in published),
+    ]
+    # Invalidate the lazy owner as before. Payloads are per-country and must
+    # retain their exact live entries (including absent and zero) at this boundary.
+    after = lines.index("\tset_global_variable = { name = sol_market_pop_demand_maps_initialized value = 1 }")
+    lines[after:after] = ["\tsol_compact_country_market_spending = yes",
+                          *(f"\tremove_local_variable = sol_gc_live_{p}" for p in POP_TYPES)]
+    start = lines.index("\t\tsave_scope_as = sol_market_cache") + 1
+    lines[start:start] = [
+        "\t\tremove_from_global_variable_map = { name = sol_country_market_spending_owner key = scope:sol_market_cache }",
+        *(f"\t\tif = {{ limit = {{ is_key_in_global_variable_map = {{ name = sol_country_market_spending_{p} target = this }} }} "
+          f"change_local_variable = {{ name = sol_gc_live_{p} add = 1 }} }}" for p in POP_TYPES),
+    ]
+    loop = lines.index("\tevery_market_in_world = {")
+    lines[loop:loop] = [f"\tset_local_variable = {{ name = sol_gc_live_{p} value = 0 }}" for p in POP_TYPES]
+    return "\n".join(prelude + lines)
 
 
 def _collect_brace_block(text: str, start: int) -> int:

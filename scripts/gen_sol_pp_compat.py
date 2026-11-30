@@ -21,7 +21,8 @@ REPO_ROOT = SCRIPT_DIR.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 sys.path.insert(0, str(REPO_ROOT))
 
-from gen_market_unit_consumption import (  # noqa: E402
+from gen_market_unit_consumption import (
+    render_country_goods,  # noqa: E402
     EPSILON,
     POP_TYPES,
     _find_effect_block,
@@ -671,27 +672,6 @@ def _render_goods_injections(
     return "\n".join(lines)
 
 
-def _market_reset(good: str, value: int) -> str:
-    return (
-        f"\t\tremove_from_global_variable_map = {{ name = sol_market_consumes_{good} key = scope:sol_market_cache }}\n"
-        f"\t\tadd_to_global_variable_map = {{ name = sol_market_consumes_{good} key = scope:sol_market_cache value = {value} }}"
-    )
-
-
-def _country_market_check(good: str) -> str:
-    return (
-        "\t\tif = {\n"
-        "\t\t\tlimit = {\n"
-        f"\t\t\t\thas_global_variable_map = sol_market_consumes_{good}\n"
-        f"\t\t\t\tis_key_in_global_variable_map = {{ name = sol_market_consumes_{good} target = scope:gls_panel_market }}\n"
-        f"\t\t\t\t\"global_variable_map(sol_market_consumes_{good}|scope:gls_panel_market)\" > 0\n"
-        "\t\t\t}\n"
-        f"\t\t\tremove_from_global_variable_map = {{ name = gls_country_consumes_{good} key = scope:gls_panel_country }}\n"
-        f"\t\t\tadd_to_global_variable_map = {{ name = gls_country_consumes_{good} key = scope:gls_panel_country value = 1 }}\n"
-        "\t\t}"
-    )
-
-
 def _replace_once(text: str, old: str, new: str, label: str) -> str:
     count = text.count(old)
     if count != 1:
@@ -703,36 +683,13 @@ def _render_effects(rows: List[Tuple[str, float, Dict[str, float]]]) -> str:
     from sol_substitution import render_country_runtime, render_location_spending
     text = _read(STABLE_EFFECTS)
     refresh = _generate_refresh_block(rows, target="sol_pp_compatibility_submod")
-    save_scope = "\t\tsave_scope_as = sol_market_cache"
-    refresh = _replace_once(
-        refresh,
-        save_scope,
-        save_scope + "\n\n\t\t# PP requires final lumber pop demand to be zero. Clear saved-map residue.\n" + _market_reset("lumber", 0),
-        "market cache scope",
-    )
     block_start, block_end = _find_effect_block(text)
     text = text[:block_start] + refresh + text[block_end:]
 
-    lumber_init = (
-        "\tremove_from_global_variable_map = { name = gls_country_consumes_lumber key = scope:gls_panel_country }\n"
-        "\tadd_to_global_variable_map = { name = gls_country_consumes_lumber key = scope:gls_panel_country value = 0 }"
-    )
-    text = _replace_once(text, lumber_init, lumber_init, "country goods reset")
-
-    lumber_check = _country_market_check("lumber")
-    text = _replace_once(
-        text,
-        lumber_check,
-        lumber_check + "\n" + _country_market_check("silk"),
-        "country market aggregation",
-    )
-
-    lumber_count = (
-        "\tif = { limit = { \"global_variable_map(gls_country_consumes_lumber|scope:gls_panel_country)\" > 0 } "
-        "change_local_variable = { name = gls_country_consumed_goods_count add = 1 } }"
-    )
-    silk_count = lumber_count.replace("lumber", "silk")
-    text = _replace_once(text, lumber_count, lumber_count + "\n" + silk_count, "country goods count")
+    base_goods = [g for g, _, _ in _load_good_rows()]
+    goods = ["silk"]
+    text = _replace_once(text, "\n".join(render_country_goods(base_goods)),
+                         "\n".join(render_country_goods([*base_goods, *goods])), "country goods tables")
     lines = [
         GENERATED_HEADER.rstrip(),
         "# Replace only the two SOL effects whose bodies differ in the PP stack.",

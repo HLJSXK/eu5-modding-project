@@ -97,6 +97,14 @@ class Runtime:
         self.globals = {'sol_market_substitution_initialized': 2.}
         self.neutral_engel = not engel
 
+    def load_gc(self, target):
+        base = target if target in ("stable", "sol_standalone") else "stable"
+        for folder, name in [(base, "SOL_state_gc.txt"), (target, "zz_SOL_state_gc.txt")]:
+            path = ROOT / "src" / folder / "in_game/common/scripted_effects" / name
+            if path.is_file():
+                self.effects.update((n.key.removeprefix("REPLACE:"), n.value)
+                                    for n in parse(path.read_text(encoding="utf-8-sig")))
+
     def measure_unit_spending(self, location):
         """Execute the shipped demand reader and its cleanup without running the solver."""
         read, cleanup = spending_reader()
@@ -182,6 +190,7 @@ class Runtime:
         if node.startswith('market_price(goods:'): return getattr(scope, 'prices', self.prices)[node[len('market_price(goods:'):-1]]
         if node.startswith('default_price(goods:'): return self.prices[node[len('default_price(goods:'):-1]]
         if node == 'local_commoner_population': return sum(scope.pops.get(p, 0.) for p in ('laborers', 'peasants', 'soldiers'))
+        if node == 'total_population': return sum(scope.pops.values()) or sum(sum(loc.pops.values()) for loc in scope.locations)
         if node == 'num_locations': return len(scope.locations)
         if node == 'current_year': return 1337
         if node == 'market': return scope.market
@@ -201,6 +210,8 @@ class Runtime:
             self.require_storage(scope,key)
             fields={n.key:n.value for n in val}
             return self.value(fields['target'],scope) in scope.lists.get(fields['name'],[])
+        if key == 'has_variable_list': return val in scope.lists
+        if key == 'has_local_variable_list': return val in getattr(self, 'local_lists', {})
         if key == 'has_variable_map':
             self.require_storage(scope,key)
             return (id(scope),val) in self.scoped_maps
@@ -227,8 +238,14 @@ class Runtime:
         if key == 'has_global_variable':
             # Legacy economy fixtures assume preinitialized world caches; new goods
             # metadata/schema must use real presence and fail on undefined reads.
-            return val in getattr(self,'globals',{}) if val.startswith('sol_engel_goods_tier') else True
-        if key == 'has_global_variable_map': return any(k[0] == val for k in self.maps)
+            return val in getattr(self,'globals',{}) if val.startswith(('sol_engel_goods_tier', 'sol_sparse_maps_')) or val in ('sol_market_pop_demand_maps_initialized', 'sol_state_gc_year') else True
+        if key == 'has_global_variable_map':
+            return val in getattr(self, 'empty_maps', set()) or any(k[0] == val for k in self.maps)
+        if key == 'global_variable_map_size':
+            name, comparison = val
+            size = sum(k[0] == name.value for k in self.maps)
+            assert comparison.op == '>'
+            return size > self.value(comparison.value, scope)
         if key == 'is_key_in_global_variable_map':
             fields = {n.key: n.value for n in val}
             return (fields['name'], id(self.value(fields['target'], scope))) in self.maps
@@ -338,7 +355,19 @@ class Runtime:
                 self.local_maps.setdefault(fields['name'], {})[self.value(fields['key'], scope)] = self.value(fields['value'], scope)
             elif key == 'clear_local_variable_map':
                 getattr(self, 'local_maps', {}).pop(val, None)
+            elif key == 'add_to_local_variable_list':
+                if not hasattr(self, 'local_lists'): self.local_lists = {}
+                fields = {n.key: n.value for n in val}
+                self.local_lists.setdefault(fields['name'], []).append(self.value(fields['target'], scope))
+            elif key == 'every_in_local_list':
+                name = next(n.value for n in val if n.key == 'variable')
+                for item in self.local_lists[name]:
+                    self.execute([n for n in val if n.key != 'variable'], item)
+            elif key == 'clear_local_variable_list':
+                self.local_lists.pop(val, None)
             elif key=='clear_global_variable_map':
+                if not hasattr(self, 'empty_maps'): self.empty_maps = set()
+                self.empty_maps.add(val)
                 self.maps={k:v for k,v in self.maps.items() if k[0]!=val}
             elif key in ('remove_from_global_variable_map', 'add_to_global_variable_map'):
                 fields = {n.key: n.value for n in val}
@@ -395,9 +424,13 @@ class Runtime:
                 body = [n for n in val if n.key not in ('limit', 'max', 'order_by', 'check_range_bounds')]
                 for loc in eligible[:int(fields['max'])]:
                     self.execute(body, loc)
-            elif key == 'every_market_in_world':
-                for market in self.world_markets:
-                    self.execute(val, market)
+            elif key in ('every_market_in_world', 'every_country_including_inactive', 'every_location_in_the_world'):
+                world = (self.world_markets if key == 'every_market_in_world' else
+                         getattr(self, 'all_countries', getattr(self, 'countries', [])) if key == 'every_country_including_inactive'
+                         else getattr(self, 'world_locations', []))
+                limits = next((n.value for n in val if n.key == 'limit'), [])
+                for item in world:
+                    if self.condition(limits, item): self.execute(val, item)
             elif key == 'every_market_present_in_country':
                 limits = next((n.value for n in val if n.key == 'limit'), [])
                 markets = dict.fromkeys(loc.market for loc in scope.locations if loc.market is not None)
@@ -491,6 +524,7 @@ class SubstitutionTests(unittest.TestCase):
                 # Any other reference (including a GUI getter or script value) is a new consumer.
                 for block in ('sol_retire_country_scratch', 'sol_refresh_country_substitution'):
                     source = re.sub(r'(?ms)^(?:REPLACE:)?' + block + r' = \{.*?^\}', '', source)
+                source = re.sub(r'(?m)^\s*remove_variable = sol_sub_external_\w+\s*$', '', source)
                 self.assertNotIn('sol_sub_external_', source, path)
             self.assertEqual(len(goods), 86 if target == 'sol_jtg_compatibility_submod' else 56)
 

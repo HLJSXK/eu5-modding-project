@@ -129,8 +129,8 @@ class SpendingCacheTests(unittest.TestCase):
         # calculations. The fixture supplies their resulting raw spending map.
         refresh = parse(_generate_refresh_block(rows))[0]
         world_loop = next(node for node in refresh.value if node.key == 'every_market_in_world')
-        prefix = world_loop.value[:next(index for index, node in enumerate(world_loop.value)
-                                        if node.key == 'set_local_variable')]
+        prefix = [node for node in world_loop.value if node.key == 'save_scope_as' or
+                  (node.key == 'remove_from_global_variable_map' and node.value[0].value == 'sol_country_market_spending_owner')]
         spending_key = ('sol_market_good_spending_nobles_cloth', id(market))
         for change, new_cost in (('price', rt.maps[spending_key] / 2), ('supply', 0.)):
             with self.subTest(change=change):
@@ -164,7 +164,11 @@ class SpendingCacheTests(unittest.TestCase):
         rt.execute(body, market)
         for pop in POPS:
             total = sum(rt.maps.get((f'sol_market_good_spending_{pop}_{g}', id(market)), 0) for g, _, _ in rows)
-            self.assertAlmostEqual(rt.maps['sol_market_base_spending_'+pop, id(market)], total)
+            if pop == 'tribesmen':
+                self.assertNotIn(('sol_market_base_spending_tribesmen', id(market)), rt.maps)
+                self.assertEqual(total, 0)
+            else:
+                self.assertAlmostEqual(rt.maps['sol_market_base_spending_'+pop, id(market)], total)
         self.assertFalse(rt.local_context)
         rt.spending_reads = 0
         marker = ('sol_market_substitute_cache', id(market))
