@@ -52,7 +52,7 @@ class PerformanceTests(unittest.TestCase):
                     eligible = {g for g in CORE if q[g][pop] > 0 and g in supplied[m]
                                 and 1 + country.external[g] > 0}
                     bases.append({g: pops[pop] * q[g][pop] * prices[g] for g in eligible})
-                    responses.append(response(weights[m], eligible, pop=pop, removed_goods=removed, quantities={g: q[g][pop] for g in CORE}, prices=prices, external={g: max(1 + country.external[g], 0.) for g in CORE}))
+                    responses.append(response(weights[m], eligible, pop=pop, removed_goods=removed))
             # An owned location without a market contributes no basket weight.
             country.locations.append(Scope('location', owner=country, pops=dict.fromkeys(POPS, 999.)))
             expected = aggregate(bases, responses)
@@ -62,8 +62,10 @@ class PerformanceTests(unittest.TestCase):
                     self.assertNotIn('sol_sub_multiplier_' + good, country.variables)
                     continue
                 self.assertAlmostEqual(country.variables['sol_sub_multiplier_' + good], expected.get(good, 1.))
+                external = max(1 + country.external[good], 0.)
+                delta = (expected.get(good, 1.) - 1) * external
                 self.assertAlmostEqual(country.variables['sol_good_effective_' + good],
-                                       max(1 + country.external[good], 0.) * expected.get(good, 1.))
+                                       external + (delta if abs(delta) >= .02 else 0))
             for market in markets:
                 self.assertFalse(market.local)
                 self.assertFalse(market.variables)
@@ -121,6 +123,7 @@ class PerformanceTests(unittest.TestCase):
         rt.run('sol_refresh_country_substitution', country)
         self.assertNotEqual(rt.auto_strength('cloth', country), 0)
         rt.enabled = False
+        rt.run('sol_clear_country_substitution', country)  # Switch-off callback.
         self.assertEqual(rt.auto_strength('cloth', country), 0)
         rt.run('sol_refresh_country_substitution', country)
         self.assertAlmostEqual(country.variables['sol_good_effective_cloth'], .25)
@@ -136,7 +139,7 @@ class PerformanceTests(unittest.TestCase):
         for weight in (.5, 2.):
             with self.subTest(cloth_weight=weight):
                 _, rt, country, _ = self.fixture()
-                changed_market = rt.market({'cloth': weight, 'leather': 1.})
+                changed_market = rt.market(dict.fromkeys(CORE, 1.) | {'cloth': weight})
                 for loc in country.locations:
                     loc.market = changed_market
                 rt.run('sol_refresh_country_substitution', country)

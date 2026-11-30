@@ -75,7 +75,7 @@ class Scope:
 class Mirror:
     """Evaluate ordered numeric instructions and the trial's scope and list operations."""
 
-    def __init__(self, *, fixed_point=False):
+    def __init__(self, *, fixed_point=False, random_choice=0):
         self.values = definitions(f"{COMMON}/script_values/SOL_obs_values.txt")
         self.triggers = definitions(f"{COMMON}/scripted_triggers/SOL_obs_triggers.txt")
         self.effects = definitions(f"{COMMON}/scripted_effects/SOL_obs_effects.txt")
@@ -85,6 +85,8 @@ class Mirror:
         self.lists = {}
         self.parameters = {}
         self.fixed_point = fixed_point
+        self.random_choice = random_choice
+        self.random_rolls = 0
 
     def arithmetic(self, operation, left, right):
         apply = ARITHMETIC[operation]
@@ -200,6 +202,10 @@ class Mirror:
                 matched, body = self.branch(key, rhs, scope, prev, matched)
                 if body is not None:
                     self.run(body, scope, prev)
+            elif key == "random_list":
+                self.random_rolls += 1
+                assert all(weight == "1" and operator == "=" for weight, operator, _ in rhs)
+                self.run(rhs[self.random_choice][2], scope, prev)
             elif (key.startswith(("set_", "change_", "remove_")) and key.endswith("variable")
                   and key != "remove_list_global_variable"):
                 target = self.local if "_local_" in key else self.globals if "_global_" in key else scope.variables
@@ -261,6 +267,38 @@ def test_generated_files_and_check_are_idempotent():
     assert check.stdout.strip() == f"Verified {len(expected)} SOL Obsession Trial files."
     assert check.stderr == ""
     assert {path: (trial.TRIAL / path).read_bytes() for path in paths} == before == expected
+
+
+@pytest.mark.parametrize("target", ("stable", "sol_standalone"))
+def test_main_runtime_has_distinct_files_and_symbols(target):
+    root = trial.ROOT / "src" / target
+    runtime = trial.generated_files(include_trial=False)
+    assert len(runtime) == 10
+    assert not (root / f"{COMMON}/scripted_effects/Z_SOL_obs_p0_probe.txt").exists()
+    metadata = json.loads((root / ".metadata/metadata.json").read_text(encoding="utf-8-sig"))
+    assert metadata["id"] != "hades.sol_obsession_trial"
+    native_hooks = {"on_game_start", "on_location_changed_owner", "weather_monthly_pulse"}
+    for name, expected in runtime.items():
+        path = root / name
+        assert path.read_bytes() == expected
+        assert list(root.rglob(path.name)) == [path]
+        if path.suffix == ".dds":
+            continue
+        assert expected.startswith(b"\xef\xbb\xbf")
+        source = expected.decode("utf-8-sig")
+        pattern = (r"^[ \t]+([^:\s]+):" if path.suffix == ".yml"
+                   else r"^(?:[A-Z_]+:)?(\w+)\s*=\s*\{")
+        keys = set(re.findall(pattern, source, re.M))
+        if path.parent.name == "on_action":
+            # Native registrations append named delegates to the shared hook.
+            for hook in native_hooks:
+                assert re.search(rf"^{hook} = \{{\s+on_actions = \{{ sol_obs_\w+ \}}\s+\}}", source, re.M)
+            keys -= native_hooks
+        peers = (root.rglob(f"*_l_{path.parent.name}.yml") if path.suffix == ".yml"
+                 else root.rglob(f"{path.parent.name}/*.txt"))
+        for other in peers:
+            if other != path:
+                assert keys.isdisjoint(re.findall(pattern, other.read_text(encoding="utf-8-sig"), re.M)), other
 
 
 def test_encoding_and_generated_contract():
@@ -761,6 +799,47 @@ def test_emitted_country_acquisition_and_guard(coffee, tea, incumbent, capped):
     country, _ = mirror_country(coffee, tea, incumbent)
     mirror.effect("sol_obs_update_country", country)
     compare_country(run, country, capped_incumbent=capped)
+    assert not mirror.local
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+@pytest.mark.parametrize("choice,outcome", [(0, -1), (1, 0), (2, 1)])
+def test_wave_latches_at_twenty_percent_and_resolves_once_after_full_cooldown(good, choice, outcome):
+    mirror = Mirror(random_choice=choice)
+    country, _ = mirror_country([0] * 20, [0] * 20)
+    hot, seen, result = [f"sol_obs_{field}_{good}" for field in ("hot20", "wave_seen", "outcome")]
+    assert mirror.resolve(result, country, None) == 0
+
+    for count, latched in ((3, False), (4, True), (1, True)):
+        country.variables[hot] = count
+        mirror.effect("sol_obs_update_country", country)
+        assert (seen in country.variables) == latched
+        assert result not in country.variables
+        assert mirror.random_rolls == 0
+        assert not mirror.local
+
+    country.variables[hot] = 0
+    mirror.effect("sol_obs_update_country", country)
+    assert country.variables[result] == outcome
+    assert mirror.resolve(result, country, None) == outcome
+    assert mirror.random_rolls == 1
+    assert not mirror.local
+
+    # A second wave cannot reopen a resolved outcome, including explicit zero.
+    for count in (20, 0):
+        country.variables[hot] = count
+        mirror.effect("sol_obs_update_country", country)
+        assert country.variables[result] == outcome
+        assert mirror.random_rolls == 1
+
+    country.variables.update(sol_obs_tea_pivot_done=1, sol_obs_tea_mult_until=670)
+    country.links["num_locations"] = 0
+    mirror.effect("sol_obs_update_country", country)
+    assert seen not in country.variables
+    assert result not in country.variables
+    assert "sol_obs_tea_pivot_done" not in country.variables
+    assert "sol_obs_tea_mult_until" not in country.variables
+    assert mirror.resolve(result, country, None) == 0
     assert not mirror.local
 
 

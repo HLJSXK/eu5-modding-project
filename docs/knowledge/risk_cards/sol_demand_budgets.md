@@ -2,7 +2,7 @@
 
 ## Current user authority (2026-11-19)
 
-Keep native culture and religion demand modifiers in vanilla, PP, M&T and JTG. SOL feeds location/pool Engel class factors into local beta Algorithm A. The alternative A/B/C identity designs remain unimplemented. Obsession is a future design.
+Keep native culture and religion demand modifiers in vanilla, PP, M&T and JTG. SOL feeds location/pool Engel class factors into local beta Algorithm A. The alternative A/B/C identity designs remain unimplemented.
 
 ## Active economic rule
 
@@ -17,6 +17,14 @@ All countries publish economic multipliers, effective demand, HUD slots, purchas
 Annual market refresh publishes seven base unit costs from the same supplied per-good amounts. Country/market cache misses seed from those totals and add supplied per-good costs times (effective demand ? 1) for nonzero deltas. A missing subscribed base key selects full accumulation. A known zero supply excludes that good, while a missing legacy supply key permits an existing cost. Both paths guard individual cost keys and share the same owner invalidation.
 
 Neutral class factors = 1 reproduce frozen beta T/B multipliers and six-slot HUD selection across all targets. Round 1 (2026-11-28) applies a dead zone to the signed native delta after scaling by external demand. When its magnitude is below 0.02, publish external demand as the effective value, count zero towards max size, and remove the size variable. Both endpoints remain active. Modifier potential and scale use only size-variable presence. Switch-off callbacks and scheduled cleanup retire those sizes; location spending consumes the same published effective value. The five-target frozen-beta diagnostic applies this threshold to its reference output before comparing spending. Non-neutral factors change beta group contributions while preserving its original within-group weight ratios. Beta's translation through overlapping per-good response and country/location coefficients does not guarantee exact final money conservation; do not promise a property beta did not have.
+
+## Obsession coupling (2026-11-30)
+
+The existing substitution location pass sums location heat times subscribed population into refresh-local, market-keyed global map entries. Coffee and tea use nobles, clergy, burghers and soldiers. Tobacco uses nobles, clergy, burghers and commoners. Divide by the full matching population, including cold locations, and clamp to 0–100. Remove the keys after each market allocation.
+
+For each positive eligible coupled good, a stored country outcome sets the weight multiplier to 0.5 for rejection, 1 for tradition or 2 for obsession. Each unresolved good receives the `1 + 0.04*h` weight multiplier and contributes `0.01*h` to its group budget multiplier. Coffee and tea resolve independently. Apply the group budget multiplier to both current terms (`gr` and `gu`), including the two group contributions to wine. Preserve the neutral `gv` denominator, zero-supply gate and solver's effective-demand input. The raw location coefficient scales the adjusted basket to available funds.
+
+The monthly country phase latches a wave at 20% of owned locations at heat 20 or above. When the last hot location falls below 20, one equal-weight roll stores a permanent outcome, including an explicit zero for tradition. A country with zero locations clears its incumbency, wave, outcome and tea pivot state. `test_sol_obsession_coupling.py` and `test_sol_obsession_trial.py` check the emitted effects offline.
 
 ## Identity and native modifier authority
 

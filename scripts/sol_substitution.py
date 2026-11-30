@@ -1,7 +1,7 @@
-"""Price-only substitute response and generated EU5 country demand runtime.
+"""Substitute response and generated EU5 country demand runtime.
 
 Algorithm A compares historical weighted group averages to the same eligible
-neutral basket. Beta algorithm retained; user-approved Engel group multipliers are the only economic extension.
+neutral basket. Engel and Obsession scale current contributions.
 Vendored from local beta 6e8897f3; no identity-profile pipeline.
 """
 from __future__ import annotations
@@ -28,6 +28,13 @@ validate_baskets(read_quantities(ROOT / "data/target_demand.csv")[0], label="tar
 HUD_GOODS = tuple(PRIMARY_GROUP)
 HUD_GOODS_LIMIT = 6
 HUD_ICON_PREFIX = "SOL_LSHUD_GOOD_ICON_"
+OBSESSION_GROUPS = {
+    "luxury_drinks": (("coffee", "tea"), ("nobles", "clergy", "burghers", "soldiers")),
+    "intoxicants": (("tobacco",), ("nobles", "clergy", "burghers", "commoners")),
+}
+OBSESSION_WAVE_PER_HEAT = 0.04
+OBSESSION_BUDGET_PER_HEAT = 0.01
+OBSESSION_OUTCOMES = {-1: 0.5, 1: 2.0}
 
 
 def render_hud_goods_cache(extra_goods=(), *, profile=None, diet_target="stable") -> str:
@@ -63,13 +70,39 @@ def price_weight(ratio: float) -> float:
 def response(weights: dict[str, float], eligible: set[str],
              groups: dict[str, list[str]] | None = None,
              sizes: dict[str, int] | None = None, *,
-             pop: str | None = None, removed_goods=(), profile=None) -> dict[str, float]:
+             pop: str | None = None, removed_goods=(), profile=None,
+             obsession_heat: dict[str, float] | None = None,
+             obsession_outcomes: dict[str, int | None] | None = None) -> dict[str, float]:
+    """Compute basket response with optional market heat and country outcomes.
+
+    Eligible goods have positive market supply and external demand. With
+    Obsession inputs, apply the emitted positive-weight gate as well.
+    """
     if pop is not None:
         if groups is not None:
             raise ValueError("Pass either explicit groups or a pop subscription")
         groups = groups_for_pop(pop, removed_goods, profile=profile)
     groups = (GROUPS if profile is None else profile.groups) if groups is None else groups
     sizes = (CONFIG["historical_sizes"] if profile is None else profile.historical_sizes) if sizes is None else sizes
+    group_budgets = {}
+    if obsession_heat or obsession_outcomes:
+        eligible = {good for good in eligible if weights[good] > 0}
+        weights = weights.copy()
+        heat_by_good = obsession_heat or {}
+        outcomes_by_good = obsession_outcomes or {}
+        for group, (goods, _) in OBSESSION_GROUPS.items():
+            budget = 1.
+            for good in goods:
+                if good not in eligible or good not in groups.get(group, ()):
+                    continue
+                outcome = outcomes_by_good.get(good)
+                if outcome is not None:
+                    weights[good] *= OBSESSION_OUTCOMES.get(outcome, 1.)
+                else:
+                    heat = min(100., max(0., heat_by_good.get(good, 0.)))
+                    weights[good] *= 1 + OBSESSION_WAVE_PER_HEAT * heat
+                    budget += OBSESSION_BUDGET_PER_HEAT * heat
+            group_budgets[group] = budget
     current = {good: 0. for good in weights}
     neutral = current.copy()
     for group, members in groups.items():
@@ -78,7 +111,7 @@ def response(weights: dict[str, float], eligible: set[str],
         if not active or total <= 0:
             continue
         for good in active:
-            current[good] += sizes[group] * weights[good] / total
+            current[good] += (sizes[group] * weights[good] / total) * group_budgets.get(group, 1.)
             neutral[good] += sizes[group] / len(active)
     # Membership-count division cancels in H_T / H_1, including overlaps.
     return {good: current[good] / neutral[good] if neutral[good] > 0 else 1.
@@ -230,7 +263,48 @@ def render_values(extra_goods=(), *, profile=None, diet_target="stable") -> str:
     return "\n".join(lines) + "\n" + render_engel_values(extra_goods, profile=profile, target=diet_target)
 
 
-def market_allocation(groups, subscriptions, sizes, removed):
+def obsession_location_heat(goods, key):
+    """Accumulate weighted heat only at locations where that good is warm."""
+    lines = []
+    for good, pops in goods.items():
+        heat = f"sol_obs_x_{good}"
+        name = f"sol_obs_sub_heat_{good}"
+        populations = ["local_commoner_population" if pop == "commoners" else f"num_pop_type:{pop}"
+                       for pop in pops]
+        population = f"value = {populations[0]}" + "".join(f" add = {pop}" for pop in populations[1:])
+        lines += [
+            f"\t\t\tif = {{ limit = {{ has_variable = {heat} var:{heat} > 0 }}",
+            f"\t\t\t\tset_local_variable = {{ name = sol_sub_population_amount value = {{ {population} multiply = var:{heat} }} }}",
+            f"\t\t\t\tif = {{ limit = {{ {market_key_guard(name, key)} }}",
+            f'\t\t\t\t\tchange_local_variable = {{ name = sol_sub_population_amount add = {{ value = "global_variable_map({name}|{key})" }} }}',
+            "\t\t\t\t}",
+            f"\t\t\t\tremove_from_global_variable_map = {{ name = {name} key = {key} }}",
+            f"\t\t\t\tadd_to_global_variable_map = {{ name = {name} key = {key} value = local_var:sol_sub_population_amount }}",
+            "\t\t\t}",
+        ]
+    return lines
+
+
+def obsession_market_heat(goods, key):
+    lines = []
+    for good, pops in goods.items():
+        name = f"sol_obs_sub_heat_{good}"
+        populations = [f"local_var:sol_sub_population_{pop}" for pop in pops]
+        population = f"value = {populations[0]}" + "".join(f" add = {pop}" for pop in populations[1:])
+        lines += [
+            f"\t\t\tset_local_variable = {{ name = sol_obs_heat_{good} value = 0 }}",
+            f"\t\t\tif = {{ limit = {{ {market_key_guard(name, key)} }}",
+            f"\t\t\t\tset_local_variable = {{ name = sol_obs_sub_population value = {{ {population} }} }}",
+            "\t\t\t\tif = { limit = { local_var:sol_obs_sub_population > 0 }",
+            f'\t\t\t\t\tset_local_variable = {{ name = sol_obs_heat_{good} value = {{ value = "global_variable_map({name}|{key})" divide = local_var:sol_obs_sub_population min = 0 max = 100 }} }}',
+            "\t\t\t\t}",
+            "\t\t\t\tremove_local_variable = sol_obs_sub_population",
+            "\t\t\t}",
+        ]
+    return lines
+
+
+def market_allocation(groups, subscriptions, sizes, removed, obsession_goods):
     """Calculate group factors once per market and apply each occupation's response."""
     occupations = [('nobles',), ('clergy',), ('burghers',), ('laborers', 'peasants'), ('soldiers',)]
     memberships = {}
@@ -248,10 +322,41 @@ def market_allocation(groups, subscriptions, sizes, removed):
     scratch = []
     for group, members in groups.items():
         goods = [g for g in members if g not in removed]
+        coupled_goods = set(goods).intersection(OBSESSION_GROUPS.get(group, ((), ()))[0], obsession_goods)
+        budget = f"sol_obs_budget_{group}"
+        if coupled_goods:
+            lines.append(f"set_local_variable = {{ name = {budget} value = 1 }}")
+            scratch.append(budget)
         lines += ["set_local_variable = { name = sol_sub_group_count value = 0 }",
                   "set_local_variable = { name = sol_sub_group_weight value = 0 }"]
         for good in goods:
-            lines.append(f"if = {{ limit = {{ local_var:sol_sub_weight_{good} > 0 }} change_local_variable = {{ name = sol_sub_group_count add = 1 }} change_local_variable = {{ name = sol_sub_group_weight add = local_var:sol_sub_weight_{good} }} }}")
+            weight = f"sol_sub_weight_{good}"
+            count_and_sum = (f"change_local_variable = {{ name = sol_sub_group_count add = 1 }} "
+                             f"change_local_variable = {{ name = sol_sub_group_weight add = local_var:{weight} }}")
+            if good not in coupled_goods:
+                lines.append(f"if = {{ limit = {{ local_var:{weight} > 0 }} {count_and_sum} }}")
+                continue
+            heat = f"local_var:sol_obs_heat_{good}"
+            outcome = f"sol_obs_outcome_{good}"
+            lines += [
+                f"if = {{ limit = {{ local_var:{weight} > 0 }}",
+                "\tscope:sol_sub_country = {",
+                f"\t\tif = {{ limit = {{ has_variable = {outcome} }}",
+            ]
+            for index, (code, factor) in enumerate(OBSESSION_OUTCOMES.items()):
+                branch = "if" if index == 0 else "else_if"
+                lines.append(f"\t\t\t{branch} = {{ limit = {{ var:{outcome} = {code} }} change_local_variable = {{ name = {weight} multiply = {factor} }} }}")
+            lines += [
+                "\t\t}",
+                f"\t\telse_if = {{ limit = {{ {heat} > 0 }}",
+                f"\t\t\tset_local_variable = {{ name = sol_obs_weight_factor value = {{ value = {heat} multiply = {OBSESSION_WAVE_PER_HEAT} add = 1 }} }}",
+                f"\t\t\tchange_local_variable = {{ name = {weight} multiply = local_var:sol_obs_weight_factor }}",
+                "\t\t\tremove_local_variable = sol_obs_weight_factor",
+                f"\t\t\tchange_local_variable = {{ name = {budget} add = {{ value = {heat} multiply = {OBSESSION_BUDGET_PER_HEAT} }} }}",
+                "\t\t}",
+                "\t}",
+                f"\t{count_and_sum}", "}",
+            ]
         lines.append("if = { limit = { local_var:sol_sub_group_weight > 0 }")
         if overlaps.intersection(goods):
             name = f"sol_sub_gv_{group}"
@@ -266,7 +371,8 @@ def market_allocation(groups, subscriptions, sizes, removed):
             for kind, numerator in factors:
                 name = f"sol_sub_{kind}_{group}_{good}"
                 scratch.append(name)
-                lines.append(f"\t\tset_local_variable = {{ name = {name} value = {{ value = {numerator} multiply = {weight} divide = local_var:sol_sub_group_weight }} }}")
+                budget_scale = f" multiply = local_var:{budget}" if coupled_goods else ""
+                lines.append(f"\t\tset_local_variable = {{ name = {name} value = {{ value = {numerator} multiply = {weight} divide = local_var:sol_sub_group_weight{budget_scale} }} }}")
             lines.append("\t}")
         lines.append("}")
 
@@ -324,6 +430,8 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
     sizes = dict(CONFIG["historical_sizes"] if profile is None else profile.historical_sizes)
     sizes.update(group_sizes or {})
     subscriptions = {pop: [group for group in groups if group in (SUBSCRIBED if profile is None else profile.subscriptions)[pop]] for pop in POPS}
+    obsession_goods = {good: pops for group, (members, pops) in OBSESSION_GROUPS.items()
+                       for good in members if good in groups.get(group, ()) and good in active_core}
     assert not subscriptions['tribesmen'], "tribesmen must have no substitute basket"
     assert subscriptions['laborers'] == subscriptions['peasants'], "combined allocation requires identical subscriptions"
     populations = tuple(p for p in POPS if subscriptions[p]) + ('commoners',)
@@ -409,6 +517,7 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
                       f'\t\t\t\tremove_from_global_variable_map = {{ name = {name} key = {key} }}',
                       f'\t\t\t\tadd_to_global_variable_map = {{ name = {name} key = {key} value = local_var:sol_sub_population_amount }}']
         lines.append("\t\t\t}")
+    lines.extend(obsession_location_heat(obsession_goods, key))
     lines += ["\t\t}", "\t\tevery_market_present_in_country = {", "\t\t\tsave_scope_as = sol_sub_market"]
     for pop in populations:
         lines.append(f'\t\t\tset_local_variable = {{ name = sol_sub_population_{pop} value = "global_variable_map(sol_sub_market_population_{pop}|scope:sol_sub_market)" }}')
@@ -424,7 +533,8 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
                   f"\t\t\tif = {{ limit = {{ has_global_variable_map = {name} is_key_in_global_variable_map = {{ name = {name} target = scope:sol_sub_market }} has_global_variable_map = {supply} is_key_in_global_variable_map = {{ name = {supply} target = scope:sol_sub_market }}",
                   f'\t\t\t\t"global_variable_map({supply}|scope:sol_sub_market)" > 0 scope:sol_sub_country.var:sol_sub_external_{good} > 0 }}',
                   f'\t\t\t\tset_local_variable = {{ name = sol_sub_weight_{good} value = "global_variable_map({name}|scope:sol_sub_market)" }}', "\t\t\t}"]
-    lines.extend(market_allocation(groups, subscriptions, sizes, removed))
+    lines.extend(obsession_market_heat(obsession_goods, "scope:sol_sub_market"))
+    lines.extend(market_allocation(groups, subscriptions, sizes, removed, obsession_goods))
     for good in active_core:
         lines.append(f"\t\t\tremove_local_variable = sol_sub_weight_{good}")
     for name in ("group_count", "group_weight", "amount", "response"):
@@ -436,6 +546,9 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
         for category in CLASSES:
             lines += [f'\t\t\tremove_local_variable = sol_engel_average_{pop}_{category}',
                       f'\t\t\tremove_from_global_variable_map = {{ name = sol_engel_adjusted_{pop}_{category} key = scope:sol_sub_market }}']
+    for good in obsession_goods:
+        lines += [f"\t\t\tremove_local_variable = sol_obs_heat_{good}",
+                  f"\t\t\tremove_from_global_variable_map = {{ name = sol_obs_sub_heat_{good} key = scope:sol_sub_market }}"]
     lines += ["\t\t}", "\t\tremove_local_variable = sol_sub_population_amount", "\t}"]
     for good in active_core:
         lines += [f"\tif = {{ limit = {{ local_var:sol_sub_base_{good} > 0 }}",

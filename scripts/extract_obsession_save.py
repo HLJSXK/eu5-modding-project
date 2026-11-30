@@ -1,4 +1,4 @@
-"""Summarize SOL obsession telemetry from an EU5 observer save.
+"""Summarize Obsession diffusion and SOL economic coupling from an EU5 observer save.
 
 Plaintext saves are read directly. Packed saves require an EU5-capable
 Rakaly CLI on PATH (https://github.com/rakaly/cli).
@@ -15,7 +15,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from math import fsum
 from pathlib import Path
+from statistics import mean, median
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -26,17 +28,39 @@ from tools.eu5_save_parser.parser import SAVE_HEADER, SaveFormatError, decode_jo
 
 
 GOODS = ("coffee", "tea", "tobacco")
+COUPLED_AND_PEER_GOODS = (*GOODS, "wine", "cocoa", "beer", "liquor")
+COUPLED_GOOD_PATTERN = "|".join(COUPLED_AND_PEER_GOODS).encode()
+OUTCOMES = {-1: "reject", 0: "tradition", 1: "obsession"}
+OUTCOME_COHORTS = {value: f"outcome_{name}" for value, name in OUTCOMES.items()}
+TOP_COUNTRY_FIELDS = {
+    "outcome": "sol_obs_outcome",
+    "sub_multiplier": "sol_sub_multiplier",
+    "sub_size": "sol_sub_size",
+    "good_effective": "sol_good_effective",
+}
 GLOBALS = (
     "sol_obs_initialized", "sol_obs_month", "sol_obs_coffee_origin_month",
     "sol_obs_tea_pivot_total",
 )
 RECORD = re.compile(rb"(?m)^([ \t]*)(\d+)[ \t]*=[ \t]*\{[ \t]*\r?$")
 DATABASE_PREFIX = re.compile(rb"(?m)\s*(?:^[ \t]*\d+[ \t]*=[ \t]*none[ \t]*\r?$\s*)*")
-TOP_LEVEL = re.compile(rb"(?m)^[a-zA-Z_]\w*[ \t]*=[ \t]*\{")
-VARIABLE = re.compile(
-    rb'(?m)^([ \t]*)flag[ \t]*=[ \t]*"?(sol_obs_[a-z0-9_]+)"?[ \t]*\r?\n'
+TOP_LEVEL = re.compile(rb"\n[a-zA-Z_]\w*[ \t]*=[ \t]*\{")
+VARIABLE_ENTRY = (
+    rb'(?m)^([ \t]*)flag[ \t]*=[ \t]*"?(%s)"?[ \t]*\r?\n'
     rb'\1data[ \t]*=[ \t]*\{\s*type\s*=\s*"?value"?'
     rb'(?:\s+identity\s*=\s*(-?\d+))?\s*\}'
+)
+OBSESSION_VARIABLE_PATTERN = rb'sol_obs_[a-z0-9_]+'
+VARIABLE = re.compile(VARIABLE_ENTRY % OBSESSION_VARIABLE_PATTERN)
+COUNTRY_VARIABLE = re.compile(VARIABLE_ENTRY % (
+    OBSESSION_VARIABLE_PATTERN
+    + rb'|sol_(?:sub_(?:multiplier|size)|good_effective)_(?:' + COUPLED_GOOD_PATTERN + rb')'
+))
+MARKET_GOOD_TOKEN = re.compile(
+    rb'"(?:[^"\\]|\\.)*"|#[^\r\n]*|(?P<brace>[{}])'
+    rb'|(?<![^\s{}])(?P<breakdown>demanded|taken)\s*=\s*\{'
+    rb'|(?<![^\s{}])(?P<field>price|supply|demand|Pops)\s*=\s*'
+    rb'(?P<number>[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?=\s|[{}#]|$)'
 )
 ACTIVE_LIST = re.compile(
     rb'(?m)^([ \t]*)name[ \t]*=[ \t]*"?sol_obs_active_(coffee|tea|tobacco)"?[ \t]*\r?\n'
@@ -46,8 +70,11 @@ LIST_ITEM = re.compile(rb"(?m)^[ \t]*item[ \t]*=")
 
 
 def block_bounds(view, key, start, end, indent=b"", *, required=True):
-    opening = re.compile(rb"(?m)^" + indent + key + rb"[ \t]*=[ \t]*\{")
-    match = opening.search(view, start, end)
+    opening = indent + key + rb"[ \t]*=[ \t]*\{"
+    match = re.compile(opening).match(view, 0, end) if start == 0 else None
+    if not match:
+        # A literal newline prefix lets the regex engine skip directly to line starts.
+        match = re.compile(rb"\n" + opening).search(view, max(0, start - 1), end)
     if not match:
         if required:
             raise SaveFormatError(f"Missing {key.decode()} block")
@@ -58,12 +85,12 @@ def block_bounds(view, key, start, end, indent=b"", *, required=True):
     if not indent:
         # Some nested databases emit their record braces at column zero.
         next_section = TOP_LEVEL.search(view, match.end(), end)
-        return match.end(), next_section.start() if next_section else end
-    closing = re.compile(rb"(?m)^" + indent + rb"(?:\}[ \t]*)+\r?$")
+        return match.end(), next_section.start() + 1 if next_section else end
+    closing = re.compile(rb"\n" + indent + rb"(?:\}[ \t]*)+\r?(?=\n|$)")
     close = closing.search(view, match.end(), end)
     if not close:
         raise SaveFormatError(f"Unclosed {key.decode()} block")
-    return match.end(), close.start()
+    return match.end(), close.start() + 1
 
 
 def records(view, section, database):
@@ -81,33 +108,36 @@ def records(view, section, database):
     indent = first.group(1)
     if len(indent) > len(found.group(1)):
         _, end = block_bounds(view, database, start, end, found.group(1))
-    pattern = re.compile(rb"(?m)^" + indent + rb"(\d+)[ \t]*=[ \t]*\{[ \t]*\r?$")
+    pattern = re.compile(rb"\n" + indent + rb"(\d+)[ \t]*=[ \t]*\{[ \t]*\r?(?=\n|$)")
     previous = None
-    for match in pattern.finditer(view, first.start(), end):
+    for match in pattern.finditer(view, first.start() - 1, end):
         if previous is not None:
-            yield int(previous.group(1)), previous.end(), match.start(), indent
+            yield int(previous.group(1)), previous.end(), match.start() + 1, indent
         previous = match
     if previous is not None:
         yield int(previous.group(1)), previous.end(), end, indent
 
 
-def numeric_variables(view, start, end):
+def numeric_variables(view, start, end, pattern=VARIABLE):
     return {
         match.group(2).decode(): decode_jomini_fixed_point(int(match.group(3) or 0))
-        for match in VARIABLE.finditer(view, start, end)
+        for match in pattern.finditer(view, start, end)
     }
 
 
-def scoped_variables(view, section, database):
+def field_indent(view, start, end, indent):
+    first = re.compile(rb"(?m)^" + indent + rb"([ \t]+)\S").search(view, start, end)
+    return indent + first.group(1) if first else None
+
+
+def scoped_variables(view, section, database, pattern=VARIABLE):
     for entity_id, start, end, indent in records(view, section, database):
-        # The first direct field gives the indentation used by this record.
-        first = re.compile(rb"(?m)^" + indent + rb"([ \t]+)\S").search(view, start, end)
-        if first is None:
+        fields = field_indent(view, start, end, indent)
+        if fields is None:
             continue
-        bounds = block_bounds(view, b"variables", start, end, indent + first.group(1),
-                              required=False)
+        bounds = block_bounds(view, b"variables", start, end, fields, required=False)
         if bounds:
-            variables = numeric_variables(view, *bounds)
+            variables = numeric_variables(view, *bounds, pattern)
             if variables:
                 yield entity_id, variables
 
@@ -143,12 +173,138 @@ def country_tags(view):
             for match in tag.finditer(view, start, end)}
 
 
-def market_centers(view):
-    for _, start, end, indent in records(view, b"market_manager", b"database"):
-        center = re.compile(rb"(?m)^" + indent + rb"(\t| +)center[ \t]*=[ \t]*(\d+)\b")
+def market_records(view):
+    for market_id, start, end, indent in records(view, b"market_manager", b"database"):
+        fields = field_indent(view, start, end, indent)
+        if fields is None:
+            continue
+        center = re.compile(rb"(?m)^" + fields + rb"center[ \t]*=[ \t]*(\d+)\b")
         match = center.search(view, start, end)
-        if match:
-            yield int(match.group(2))
+        yield market_id, int(match.group(1)) if match else None, start, end, fields
+
+
+def market_centers(view):
+    for _, center_id, *_ in market_records(view):
+        if center_id is not None:
+            yield center_id
+
+
+def market_good_values(view, start, end):
+    """Read direct fields and Pops from this good's two trade breakdowns."""
+    values = {"price": None, "supply": 0.0, "demand": 0.0, "pop_demand": 0.0, "pop_taken": 0.0}
+    depth = 0
+    pop_metric = None
+    for token in MARKET_GOOD_TOKEN.finditer(view, start, end):
+        brace, breakdown, field, number = token.groups()
+        if brace == b"}":
+            if depth == 0:
+                break
+            depth -= 1
+            if depth == 0:
+                pop_metric = None
+        elif brace == b"{" or breakdown:
+            if depth == 0 and breakdown:
+                pop_metric = "pop_demand" if breakdown == b"demanded" else "pop_taken"
+            depth += 1
+        elif field == b"Pops" and depth == 1 and pop_metric:
+            values[pop_metric] = float(number)
+        elif field and field != b"Pops" and depth == 0:
+            values[field.decode()] = float(number)
+    return values
+
+
+def market_goods(view, start, end, fields):
+    bounds = block_bounds(view, b"goods", start, end, fields, required=False)
+    if not bounds:
+        return
+    start, end = bounds
+    indent = field_indent(view, start, end, fields)
+    if indent is None:
+        return
+    good_block = re.compile(rb"(?m)^" + indent + rb"(" + COUPLED_GOOD_PATTERN + rb")[ \t]*=[ \t]*\{")
+    for match in good_block.finditer(view, start, end):
+        yield match.group(1).decode(), market_good_values(view, match.end(), end)
+
+
+def present_values(rows, key):
+    return [row[key] for row in rows if row.get(key) is not None]
+
+
+def country_coupling(countries, good):
+    multiplier = f"sol_sub_multiplier_{good}"
+    effective = f"sol_good_effective_{good}"
+    multipliers = present_values(countries, multiplier)
+    effective_values = present_values(countries, effective)
+    summary = {
+        "countries_with_multiplier": len(multipliers),
+        "gt_1": sum(value > 1 for value in multipliers),
+        "lt_1": sum(value < 1 for value in multipliers),
+        "mean_multiplier": mean(multipliers) if multipliers else None,
+        "median_multiplier": median(multipliers) if multipliers else None,
+        "max_multiplier": max(multipliers, default=None),
+        "mean_effective": mean(effective_values) if effective_values else None,
+        "max_effective": max(effective_values, default=None),
+    }
+    if good in GOODS:
+        cohorts = {name: [] for name in ("active_wave", *OUTCOME_COHORTS.values(), "cold_neutral")}
+        outcome_key = f"sol_obs_outcome_{good}"
+        hot_key = f"sol_obs_hot20_{good}"
+        for variables in countries:
+            if multiplier not in variables:
+                continue
+            if variables.get(hot_key, 0) > 0:
+                cohorts["active_wave"].append(variables)
+            elif outcome_key not in variables:
+                cohorts["cold_neutral"].append(variables)
+            elif variables[outcome_key] in OUTCOME_COHORTS:
+                cohorts[OUTCOME_COHORTS[variables[outcome_key]]].append(variables)
+        summary["cohorts"] = {}
+        for name, members in cohorts.items():
+            multipliers = present_values(members, multiplier)
+            effective_values = present_values(members, effective)
+            summary["cohorts"][name] = {
+                "count": len(members),
+                "mean_multiplier": mean(multipliers) if multipliers else None,
+                "median_multiplier": median(multipliers) if multipliers else None,
+                "mean_effective": mean(effective_values) if effective_values else None,
+            }
+    return summary
+
+
+def market_coupling(markets, good):
+    supplied = [row for row in markets if row["supply"] > 0]
+    prices = present_values(markets, "price")
+    supplied_prices = present_values(supplied, "price")
+    summary = {
+        "markets_seen": len(markets),
+        "markets_with_supply": len(supplied),
+        "markets_with_pop_demand": sum(row["pop_demand"] > 0 for row in markets),
+        "total_supply": fsum(row["supply"] for row in markets),
+        "total_demand": fsum(row["demand"] for row in markets),
+        "total_pop_demand": fsum(row["pop_demand"] for row in markets),
+        "total_pop_taken": fsum(row["pop_taken"] for row in markets),
+        "mean_price_all": mean(prices) if prices else None,
+        "mean_price_supplied": mean(supplied_prices) if supplied_prices else None,
+    }
+    ranked = sorted(markets, key=lambda row: (-row["pop_demand"], row["market_id"]))
+    summary["top_pop_demand_markets"] = [
+        {key: value for key, value in row.items() if key not in ("demand", "mkt_contact")}
+        for row in ranked[:10]
+    ]
+    if good in GOODS:
+        hot, cold = [], []
+        for row in markets:
+            if row["supply"] > 0 or row["demand"] > 0 or row["pop_demand"] > 0:
+                (hot if row["mkt_contact"] >= 20 else cold).append(row)
+        for name, cohort in (("hot_markets", hot), ("cold_markets", cold)):
+            prices = present_values(cohort, "price")
+            summary[name] = {
+                "count": len(cohort),
+                "mean_price": mean(prices) if prices else None,
+                "total_pop_demand": fsum(row["pop_demand"] for row in cohort),
+                "total_pop_taken": fsum(row["pop_taken"] for row in cohort),
+            }
+    return summary
 
 
 def summarize(view):
@@ -163,11 +319,23 @@ def summarize(view):
     globals_summary.update({f"sol_obs_active_{good}": sizes[good] for good in GOODS})
 
     locations = dict(scoped_variables(view, b"locations", b"locations"))
-    markets = [locations.get(center, {}) for center in market_centers(view)]
-    countries = dict(scoped_variables(view, b"countries", b"database"))
+    markets = []
+    goods_by_market = {good: [] for good in COUPLED_AND_PEER_GOODS}
+    for market_id, center_id, start, end, fields in market_records(view):
+        center_values = locations.get(center_id, {})
+        if center_id is not None:
+            markets.append(center_values)
+        for good, values in market_goods(view, start, end, fields):
+            row = {"market_id": market_id, "center_id": center_id,
+                   "center_name": names.get(center_id), **values}
+            if good in GOODS:
+                row["mkt_x"] = center_values.get(f"sol_obs_mkt_x_{good}")
+                row["mkt_contact"] = center_values.get(f"sol_obs_mkt_contact_{good}", 0)
+            goods_by_market[good].append(row)
+    countries = dict(scoped_variables(view, b"countries", b"database", COUNTRY_VARIABLE))
     tags = country_tags(view)
 
-    location_summary, market_summary, checks, top_countries = {}, {}, {}, {}
+    location_summary, market_summary, checks, top_countries, outcomes = {}, {}, {}, {}, {}
     for good in GOODS:
         heat, fatigue = f"sol_obs_x_{good}", f"sol_obs_f_{good}"
         readings = [(i, values.get(heat, 0), values.get(fatigue, 0))
@@ -198,8 +366,18 @@ def summarize(view):
                           if values.get(hot20, 0) > 0),
                          key=lambda row: (-row[1], row[0]))
         top_countries[good] = [
-            {"country_id": i, "tag": tags.get(i), "hot20": n} for i, n in ranking[:15]
+            {"country_id": i, "tag": tags.get(i), "hot20": n,
+             **{field: countries[i].get(f"{variable}_{good}")
+                for field, variable in TOP_COUNTRY_FIELDS.items()}}
+            for i, n in ranking[:15]
         ]
+        outcome_key = f"sol_obs_outcome_{good}"
+        wave_seen_key = f"sol_obs_wave_seen_{good}"
+        outcomes[good] = {
+            "wave_seen": sum(v.get(wave_seen_key) == 1 for v in countries.values()),
+            **{name: sum(v.get(outcome_key) == value for v in countries.values())
+               for value, name in OUTCOMES.items()},
+        }
         checks[good] = {
             "active_list_size": sizes[good],
             "locations_x_gt_0": len(hottest),
@@ -216,8 +394,15 @@ def summarize(view):
             "tea_incumbents": sum(v.get("sol_obs_incumbent") == 2 for v in countries.values()),
             "tea_pivots_done": sum(v.get("sol_obs_tea_pivot_done") == 1 for v in countries.values()),
             "top_countries": top_countries,
+            "outcomes": outcomes,
         },
         "consistency": checks,
+        "coupling": {
+            "countries": {good: country_coupling(countries.values(), good)
+                          for good in COUPLED_AND_PEER_GOODS},
+            "markets": {good: market_coupling(goods_by_market[good], good)
+                        for good in COUPLED_AND_PEER_GOODS},
+        },
     }
 
 
@@ -265,8 +450,37 @@ def csv_rows(summary):
         for row in summary["countries"]["top_countries"][good]:
             yield ("country", good, row["country_id"], row["tag"], "hot20", row["hot20"])
     for metric, value in summary["countries"].items():
-        if metric != "top_countries":
+        if metric not in ("top_countries", "outcomes"):
             yield ("countries", "", "", "", metric, value)
+
+    for good, outcomes in summary["countries"].get("outcomes", {}).items():
+        for metric, value in outcomes.items():
+            yield ("country_outcomes", good, "", "", metric, value)
+        for row in summary["countries"]["top_countries"][good]:
+            for metric in TOP_COUNTRY_FIELDS:
+                yield ("coupling_country", good, row["country_id"], row["tag"], metric, row[metric])
+
+    coupling = summary.get("coupling", {})
+    for good, metrics in coupling.get("countries", {}).items():
+        for metric, value in metrics.items():
+            if metric == "cohorts":
+                for name, cohort in value.items():
+                    for cohort_metric, reading in cohort.items():
+                        yield ("coupling_country_cohort", good, "", name, cohort_metric, reading)
+            else:
+                yield ("coupling_countries", good, "", "", metric, value)
+    for good, metrics in coupling.get("markets", {}).items():
+        for metric, value in metrics.items():
+            if metric == "top_pop_demand_markets":
+                for row in value:
+                    for name, reading in row.items():
+                        if name not in ("market_id", "center_name"):
+                            yield ("coupling_market", good, row["market_id"], row["center_name"], name, reading)
+            elif metric in ("hot_markets", "cold_markets"):
+                for name, reading in value.items():
+                    yield ("coupling_market_cohort", good, "", metric, name, reading)
+            else:
+                yield ("coupling_markets", good, "", "", metric, value)
 
 
 def main(argv=None):

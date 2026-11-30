@@ -1,4 +1,4 @@
-"""Generate the standalone M0 EU5 observer trial from its pinned experiment."""
+"""Generate SOL Obsession runtime and the standalone observer trial."""
 
 import argparse
 import hashlib
@@ -12,8 +12,10 @@ if hasattr(sys.stdout, "reconfigure"):
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TRIAL = ROOT / "src/sol_obsession_trial"
-CONFIG = ROOT / "docs/design/obsession/experiments/country_incumbency_cap_20261124/config.json"
+TRIAL_TARGET = "sol_obsession_trial"
+TARGETS = ("stable", "sol_standalone", TRIAL_TARGET)
+TRIAL = ROOT / "src" / TRIAL_TARGET
+CONFIG = ROOT / "data/sol_obsession_config.json"
 CONFIG_SHA256 = "4736d920605703746dfb799f5c22c27248dddb88ca65d4dca011e3bebaa417e1"
 GOODS = ("coffee", "tea", "tobacco")
 DRINKS = GOODS[:2]
@@ -141,7 +143,7 @@ def values(config):
     parts = [fallback_value(name, default) for name, default in (
         ("incumbent", 0), ("incumbent_since", 0), ("tea_mult_until", 0),
         *((f"{field}_{good}", 0) for good in GOODS
-          for field in ("x", "f", "hot20", "hot45")),
+          for field in ("x", "f", "hot20", "hot45", "outcome")),
         *((name, 0) for name in market_fields()),
         *((f"{field}_{good}", default) for good in DRINKS
           for field, default in (("cap", 1), ("sub", 0), ("fscale", 1))),
@@ -340,7 +342,21 @@ def country_effects(config):
     }
     counters = {f"count{heat}_{good}": obs(f"hot{heat}_{good}")
                 for good in DRINKS for heat in (20, 45)}
+    counters["count20_tobacco"] = obs("hot20_tobacco")
     read_counts = [math_set(name, value, ("multiply", 100)) for name, value in counters.items()]
+    wave_updates = []
+    wave_cleanup = []
+    for good in GOODS:
+        wave = f"wave_seen_{good}"
+        outcome = f"outcome_{good}"
+        unresolved = f"NOT = {{ has_variable = {obs(outcome)} }}"
+        wave_updates += [
+            when(f"{unresolved}\nNOT = {{ has_variable = {obs(wave)} }}\n"
+                 f"{loc(f'count20_{good}')} >= {loc('acquire20')}", set_(wave, 1)),
+            when(f"has_variable = {obs(wave)}\n{unresolved}\n{obs(f'hot20_{good}')} <= 0",
+                 block("random_list", *(inline(1, set_(outcome, code)) for code in (-1, 0, 1)))),
+        ]
+        wave_cleanup.extend(when(f"has_variable = {obs(name)}", remove(name)) for name in (wave, outcome))
     incumbent = obs("incumbent")
     defaults = [set_(f"{field}_{good}", value)
                 for good in DRINKS for field, value in (("cap", 1), ("sub", 0), ("fscale", 1))]
@@ -401,13 +417,16 @@ def country_effects(config):
         block(obs("update_country"), *defaults,
               when("num_locations <= 0",
                    when("has_variable = sol_obs_incumbent", remove("incumbent")),
-                   when("has_variable = sol_obs_incumbent_since", remove("incumbent_since"))),
+                   when("has_variable = sol_obs_incumbent_since", remove("incumbent_since")),
+                   when("has_variable = sol_obs_tea_pivot_done", remove("tea_pivot_done")),
+                   when("has_variable = sol_obs_tea_mult_until", remove("tea_mult_until")),
+                   *wave_cleanup),
               block("else",
                     *(math_set(name, "num_locations", ("multiply", num(fixed[key] * 100)))
                       for name, key in thresholds.items()),
                     *read_counts,
                     when(eligible_pivot, invoke("tea_trade_pivot"), *read_counts),
-                    acquire, *scalars, local_cleanup(*thresholds, *counters))),
+                    acquire, *scalars, *wave_updates, local_cleanup(*thresholds, *counters))),
     ]
 
 
@@ -1022,29 +1041,31 @@ def localization(lang):
     return "\n".join([f"l_{lang}:", *(f' {key}: "{value}"' for key, value in strings.items())])
 
 
-def generated_files():
+def generated_files(*, include_trial=True):
     config = baseline()
-    metadata = {
-        "name": "SOL Obsession Trial",
-        "id": "hades.sol_obsession_trial",
-        "version": "261126",
-        "game_id": "eu5",
-        "supported_game_version": "1.4.*",
-        "short_description": "Observe coffee, tea, and tobacco obsessions spread across locations and markets.",
-        "tags": ["Balance", "Trade and Economics"],
-        "relationships": [],
-        "game_custom_data": {"multiplayer_synchronized": True},
-    }
     text_files = {
         "in_game/common/on_action/SOL_obs_on_actions.txt": on_actions(),
         "in_game/common/scripted_effects/SOL_obs_effects.txt": effects(config),
-        "in_game/common/scripted_effects/Z_SOL_obs_p0_probe.txt": probe(),
         "in_game/common/scripted_triggers/SOL_obs_triggers.txt": triggers(config),
         "in_game/common/script_values/SOL_obs_values.txt": values(config),
         "in_game/gfx/map/map_modes/SOL_obs_map_modes.txt": map_modes(),
     }
+    if include_trial:
+        text_files["in_game/common/scripted_effects/Z_SOL_obs_p0_probe.txt"] = probe()
     output = {path: (HEADER + value + "\n").encode("utf-8-sig") for path, value in text_files.items()}
-    output[".metadata/metadata.json"] = (json.dumps(metadata, indent=4) + "\n").encode("utf-8-sig")
+    if include_trial:
+        metadata = {
+            "name": "SOL Obsession Trial",
+            "id": "hades.sol_obsession_trial",
+            "version": "261126",
+            "game_id": "eu5",
+            "supported_game_version": "1.4.*",
+            "short_description": "Observe coffee, tea, and tobacco obsessions spread across locations and markets.",
+            "tags": ["Balance", "Trade and Economics"],
+            "relationships": [],
+            "game_custom_data": {"multiplayer_synchronized": True},
+        }
+        output[".metadata/metadata.json"] = (json.dumps(metadata, indent=4) + "\n").encode("utf-8-sig")
     for lang in ("english", "simp_chinese"):
         output[f"main_menu/localization/{lang}/SOL_obs_l_{lang}.yml"] = (localization(lang) + "\n").encode("utf-8-sig")
     icon_path = "main_menu/gfx/interface/icons/map_modes"
@@ -1058,25 +1079,35 @@ def generated_files():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", choices=(*TARGETS, "all"), default=TRIAL_TARGET)
     parser.add_argument("--check", action="store_true", help="check generated bytes without writing")
     args = parser.parse_args()
-    output = generated_files()
+    targets = TARGETS if args.target == "all" else (args.target,)
+    output = generated_files(include_trial=TRIAL_TARGET in targets)
     differences = []
-    for name, expected in output.items():
-        path = TRIAL / name
-        if path.is_file() and path.read_bytes() == expected:
-            continue
-        if args.check:
-            differences.append(name)
+    for target in targets:
+        count = 0
+        for name, expected in output.items():
+            if target != TRIAL_TARGET and name.endswith(("metadata.json", "Z_SOL_obs_p0_probe.txt")):
+                continue
+            count += 1
+            path = ROOT / "src" / target / name
+            if path.is_file() and path.read_bytes() == expected:
+                continue
+            if args.check:
+                differences.append(path.relative_to(ROOT))
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(expected)
+        verb = "Verified" if args.check else "Generated"
+        if target == TRIAL_TARGET:
+            print(f"{verb} {count} SOL Obsession Trial files.")
         else:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(expected)
+            print(f"{verb} {count} SOL Obsession files in {target}.")
     if differences:
         for name in differences:
             print(f"Out of date: {name}")
         return 1
-    verb = "Verified" if args.check else "Generated"
-    print(f"{verb} {len(output)} SOL Obsession Trial files.")
     return 0
 
 

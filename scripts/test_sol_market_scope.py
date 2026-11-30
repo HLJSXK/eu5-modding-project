@@ -128,10 +128,26 @@ class MarketScopeTests(unittest.TestCase):
                 dispatch, = [n for n in refresh if n.key == 'if' and any(x.key == 'every_owned_location' for x in n.value)]
                 locations, = [n for n in dispatch.value if n.key == 'every_owned_location']
                 guards = {}
+                heat_guards = {}
                 for branch in locations.value:
                     if branch.key != 'if':
                         continue
                     checks = next(n.value for n in branch.value if n.key == 'limit')
+                    if checks[0].key == 'has_variable':
+                        presence, positive = checks
+                        self.assertTrue(presence.value.startswith('sol_obs_x_'))
+                        good = presence.value.removeprefix('sol_obs_x_')
+                        self.assertEqual((positive.key, positive.op, positive.value), (f'var:sol_obs_x_{good}', '>', '0'))
+                        remove, add = branch.value[-2:]
+                        self.assertEqual((remove.key, add.key), ('remove_from_global_variable_map', 'add_to_global_variable_map'))
+                        self.assertEqual({n.key: n.value for n in remove.value},
+                                         {'name': f'sol_obs_sub_heat_{good}', 'key': 'scope:sol_sub_population_market'})
+                        self.assertEqual({n.key: n.value for n in add.value},
+                                         {'name': f'sol_obs_sub_heat_{good}', 'key': 'scope:sol_sub_population_market',
+                                          'value': 'local_var:sol_sub_population_amount'})
+                        self.assertNotIn(good, heat_guards)
+                        heat_guards[good] = f'sol_obs_sub_heat_{good}'
+                        continue
                     self.assertEqual(len(checks), 1)
                     guard, = checks
                     self.assertEqual((guard.op, guard.value), ('>', '0'))
@@ -140,9 +156,16 @@ class MarketScopeTests(unittest.TestCase):
                                  {'num_pop_type:nobles': 4, 'num_pop_type:clergy': 4, 'num_pop_type:burghers': 4,
                                   'num_pop_type:laborers': 1, 'num_pop_type:peasants': 1, 'num_pop_type:soldiers': 1,
                                   'local_commoner_population': 4})
+                self.assertEqual(set(heat_guards), {'coffee', 'tea', 'tobacco'})
                 market = [n for n in dispatch.value if n.key == 'every_market_present_in_country'][-1]
                 self.assertEqual(sum(n.key == 'set_local_variable' and any(
                     f.key == 'name' and f.value == 'sol_sub_group_count' for f in n.value) for n in market.value), 20)
+                self.assertEqual({f.value for n in market.value if n.key == 'set_local_variable' for f in n.value
+                                  if f.key == 'name' and f.value.startswith('sol_obs_budget_')},
+                                 {'sol_obs_budget_luxury_drinks', 'sol_obs_budget_intoxicants'})
+                cleanups = {f.value for n in market.value if n.key == 'remove_from_global_variable_map'
+                            for f in n.value if f.key == 'name' and f.value.startswith('sol_obs_sub_heat_')}
+                self.assertEqual(cleanups, set(heat_guards.values()))
 
     def test_jtg_literal_helpers_replace_only_existing_base_entries(self):
         root=Path(__file__).resolve().parents[1]/'src'
