@@ -47,6 +47,7 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
 
     def runtime(self,rows,kwargs,spend,profile,beta=False,target='stable'):
         rt=FactorRuntime(_load_good_rows())
+        rt.target = target
         if target not in ('stable', 'sol_standalone'):
             rt.globals['sol_market_substitution_initialized'] = 1.
         if beta:
@@ -73,12 +74,13 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
     def scenario(self,rt,rows,shortage=False):
         goods=list(rt.prices);country=Scope('country',external={g:(-1. if i%7==0 else -.8 if i%5==0 else .35) for i,g in enumerate(goods)})
         for index,amount in enumerate((17,31)):
-            weights={g:(.5 if i%2 else 1.5+index) for i,g in enumerate(goods)}
+            weights={g:(.5 if i%2 else 1.5+.5*index) for i,g in enumerate(goods)}
             market=rt.market(weights,supplied=(set(goods[::2]) if shortage else None))
             loc=Scope('location',owner=country,market=market,pops={p:amount*(j+1) for j,p in enumerate(POPS)})
             country.locations.append(loc)
             for g,price,q in rows:
                 for p in POPS:rt.maps[(f'sol_market_good_spending_{p}_{g}',id(market))]=q[p]*price*rt.maps['sol_market_consumes_'+g,id(market)]
+            rt.sum_base_spending(market)
         return country
 
     def economic(self,c):
@@ -91,6 +93,9 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
                 with self.subTest(target=target,shortage=shortage):
                     current=self.runtime(rows,kwargs,spend,profile,target=target);old=self.runtime(rows,kwargs,spend,profile,beta=True,target=target)
                     a=self.scenario(current,rows,shortage);b=self.scenario(old,rows,shortage)
+                    # Frozen beta has the same membership when all externals are positive.
+                    # Zero-external behavior is checked independently against the unified table.
+                    a.external = b.external = {g: max(-.99, x) for g, x in a.external.items()}
                     for enabled in (True,True,False,True):
                         current.enabled=old.enabled=enabled
                         current.run('sol_refresh_country_substitution',a);old.run('sol_refresh_country_substitution',b)
@@ -114,6 +119,68 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
                         self.assertFalse(current.local_context)
                         self.assertFalse(any(name.startswith(('sol_diet_','sol_engel_adjusted_','sol_sub_market_population_')) for name,key in current.maps))
 
+    def test_ai_and_human_match_every_target_good_with_local_and_keyed_population(self):
+        from sol_substitution import MARKET_SCHEMA
+        self.assertEqual(len(set(MARKET_SCHEMA.values())), 4)
+        for target, schema in MARKET_SCHEMA.items():
+            rows, kwargs, spend, profile = self.rows_target(target)
+            rt = self.runtime(rows, kwargs, spend, profile, target=target)
+            markets = self.scenario(rt, rows, shortage=True).locations
+            first, second = (loc.market for loc in markets)
+            empty = rt.market(dict.fromkeys(rt.prices, 1))
+            self.assertEqual(rt.maps['sol_market_substitute_cache', id(first)], schema)
+            def solve(human, use_second, force_maps):
+                country = Scope('country', human=human, external={g: (-1, -.4, .7)[i % 3]
+                                                                 for i, g in enumerate(rt.prices)})
+                for i, market in enumerate((first, second if use_second else first, None)):
+                    pop = {p: (i+1)*(j+1)**(i+1) for j, p in enumerate(POPS)}
+                    loc = Scope('location', owner=country, market=market, pops=pop)
+                    loc.variables.update(test_need=.45+i, test_daily=1.4-.2*i, test_luxury=2.1-i*.25)
+                    country.locations.append(loc)
+                if force_maps:
+                    country.locations.append(Scope('location', owner=country, market=empty))
+                rt.run('sol_refresh_country_substitution', country)
+                self.assertFalse(rt.local_context)
+                self.assertFalse(any(k.startswith(('sol_engel_adjusted_', 'sol_sub_market_population_')) for k, _ in rt.maps))
+                return {k: country.variables.get(k, 0) for g in rt.prices if g not in kwargs.get('removed_goods', ())
+                        for k in ('sol_sub_multiplier_'+g, 'sol_sub_size_'+g, 'sol_good_effective_'+g)}
+            for multi in (False, True):
+                reference = solve(True, multi, False)
+                for human, force_maps in ((False, False), (True, True), (False, True)):
+                    with self.subTest(target=target, multi=multi, human=human, force_maps=force_maps):
+                        actual = solve(human, multi, force_maps)
+                        for key, value in reference.items():
+                            self.assertAlmostEqual(actual[key], value, places=5, msg=key)
+
+    def test_shipped_spending_reader_selects_its_own_complete_schema(self):
+        from sol_substitution import MARKET_SCHEMA
+        for target, schema in MARKET_SCHEMA.items():
+            rows, kwargs, spend, profile = self.rows_target(target)
+            rt = self.runtime(rows, kwargs, spend, profile, target=target)
+            country = self.scenario(rt, rows, shortage=True)
+            loc = country.locations[0]
+            country.variables.update({'sol_good_effective_'+g: i % 3 * .7 for i, g in enumerate(rt.prices)})
+            expected = {}
+            for pop in POPS:
+                expected[pop] = sum(rt.maps['sol_market_good_spending_'+pop+'_'+g, id(loc.market)]
+                                    * country.variables['sol_good_effective_'+g] for g, _, q in rows
+                                    if round(q[pop], 5) > 0)
+            for marker in (None, 1, *sorted(set(MARKET_SCHEMA.values()))):
+                with self.subTest(target=target, marker=marker):
+                    key = ('sol_market_substitute_cache', id(loc.market))
+                    if marker is None:
+                        rt.maps.pop(key)
+                    else:
+                        rt.maps[key] = marker
+                    rt.maps.pop(('sol_country_market_spending_owner', id(loc.market)), None)
+                    before = rt.operations['remove_local_variable']
+                    rt.run('sol_compute_substitute_unit_spending', loc)
+                    # The complete reader owns one additional local (the effective delta).
+                    self.assertEqual(rt.operations['remove_local_variable'] - before, len(POPS)+1+(marker == schema))
+                    for pop in POPS:
+                        self.assertAlmostEqual(loc.variables['sol_unit_spending_'+pop], expected[pop], places=5)
+                    self.assertFalse(rt.local_context)
+
     def test_non_neutral_group_contribution_uses_budget_without_cancelling(self):
         rows=_load_good_rows();rt=self.runtime(rows,{}, {},None);country=self.scenario(rt,rows)
         for loc in country.locations:loc.variables.update(test_need=.5,test_daily=1.5,test_luxury=2.)
@@ -121,12 +188,12 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
         # Independent beta equations, modified only by each group's class multiplier.
         base={g:0. for g in CORE};target={g:0. for g in CORE};f={'need':.5,'daily':1.5,'luxury':2.}
         for loc in country.locations:
-            weights={g:(.5 if i%2 else 1.5+country.locations.index(loc)) for i,g in enumerate(rt.prices)}
+            weights={g:(.5 if i%2 else 1.5+.5*country.locations.index(loc)) for i,g in enumerate(rt.prices)}
             for pop in POPS:
                 current={g:0. for g in CORE};neutral=current.copy()
                 from gen_whole_group_baskets import groups_for_pop
                 for group,members in groups_for_pop(pop).items():
-                    active=[g for g in members if weights[g]>0 and 1+country.external[g]>0]
+                    active=[g for g in members if weights[g]>0]
                     if not active:continue
                     total=sum(weights[g] for g in active);n=CONFIG['historical_sizes'][group]
                     for g in active:
@@ -154,7 +221,7 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
         for pop in POPS:
             cur={g:0. for g in CORE};neutral=cur.copy()
             for group,members in groups_for_pop(pop).items():
-                active=[g for g in members if 1+c.external[g]>0];total=sum(weights[g] for g in active)
+                active=members;total=sum(weights[g] for g in active)
                 for g in active:
                     n=CONFIG['historical_sizes'][group];cur[g]+=n*weights[g]/total*weighted[GROUP_CLASS[group]];neutral[g]+=n/len(active)
             for g,price,q in rows:

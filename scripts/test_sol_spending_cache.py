@@ -18,6 +18,14 @@ class CountingRuntime(Runtime):
         super().__init__(rows, removed_goods=removed_goods)
         self.spending_reads = 0
         self.cached_spending_reads = 0
+        self.input_map_probes = 0
+
+    def test(self, node, scope):
+        if node.key in ('has_global_variable_map', 'is_key_in_global_variable_map'):
+            name = node.value if isinstance(node.value, str) else node.value[0].value
+            if name.startswith(('sol_market_base_spending_', 'sol_market_consumes_', 'sol_market_good_spending_')):
+                self.input_map_probes += 1
+        return super().test(node, scope)
 
     def value(self, node, scope, initial=0.):
         if isinstance(node, str) and node.startswith('global_variable_map(sol_market_good_spending_'):
@@ -32,8 +40,10 @@ class SpendingCacheTests(unittest.TestCase):
         rows = _load_good_rows() if rows is None else rows
         rt = CountingRuntime(rows, removed_goods=removed_goods)
         country = Scope('country')
-        market_scopes = [rt.market(dict.fromkeys(CORE, 1)) for _ in range(markets)]
+        market_scopes = [rt.market(dict.fromkeys(rt.prices, 1)) for _ in range(markets)]
         for index, market in enumerate(market_scopes):
+            # Exercise legacy saves unless a case explicitly installs complete annual data.
+            rt.maps.pop(('sol_market_substitute_cache', id(market)))
             for good, price, quantities in rows:
                 for pop in POPS:
                     if round(quantities[pop], 5) > 0:
@@ -89,19 +99,22 @@ class SpendingCacheTests(unittest.TestCase):
     def test_country_refresh_invalidates_same_owner_cache(self):
         rows, rt, country, markets = self.fixture()
         location = country.locations[0]
+        rt.refresh_factors(markets[0])
+        rt.sum_base_spending(markets[0])
         rt.run('sol_refresh_country_substitution', country)
         rt.run('sol_compute_substitute_unit_spending', location)
         before = location.variables['sol_unit_spending_nobles']
         country.external['cloth'] = -.75
         # The country's new factors and changed market cost must both be used.
         rt.maps[('sol_market_good_spending_nobles_cloth', id(markets[0]))] *= 2
+        rt.sum_base_spending(markets[0])
         rt.run('sol_refresh_country_substitution', country)
         self.assertNotIn(('sol_country_market_spending_owner', id(markets[0])), rt.maps)
         rt.spending_reads = 0
         rt.run('sol_compute_substitute_unit_spending', location)
         self.assert_spending(rows, rt, location)
         self.assertNotEqual(before, location.variables['sol_unit_spending_nobles'])
-        self.assertEqual(rt.spending_reads, 246)
+        self.assertEqual(rt.spending_reads, sum(q[p] > 0 for g, _, q in rows if g == "cloth" for p in POPS))
         rt.run('sol_clear_country_substitution', country)
         self.assertFalse(any(name.startswith('sol_country_market_spending_') and target == id(markets[0]) for name, target in rt.maps))
 
@@ -152,25 +165,25 @@ class SpendingCacheTests(unittest.TestCase):
             total = sum(rt.maps.get((f'sol_market_good_spending_{pop}_{g}', id(market)), 0) for g, _, _ in rows)
             self.assertAlmostEqual(rt.maps['sol_market_base_spending_'+pop, id(market)], total)
         self.assertFalse(rt.local_context)
-        # Simulate a partially populated fixture. Its base still equals the
-        # sum of its supplied costs. A missing per-good map contributes zero.
-        missing = rt.maps.pop(('sol_market_good_spending_nobles_cloth', id(market)))
-        rt.maps['sol_market_base_spending_nobles', id(market)] -= missing
-        base_key = ('sol_market_base_spending_clergy', id(market))
-        saved_base = rt.maps[base_key]
+        rt.spending_reads = 0
+        marker = ('sol_market_substitute_cache', id(market))
+        schema = rt.maps[marker]
         for label, effective in [('neutral', {}), ('dead zone', {'cloth': 1}),
                                  ('positive/negative and shortage', {'cloth': 1.25, 'leather': .5, 'wine': 2})]:
             country.variables = {'sol_good_effective_'+g: value for g, value in effective.items()}
             for fast in (True, False):
                 with self.subTest(case=label, fast=fast):
                     if fast:
-                        rt.maps[base_key] = saved_base
+                        rt.maps[marker] = schema
                     else:
-                        rt.maps.pop(base_key)
+                        rt.maps[marker] = 1
                     rt.maps.pop(('sol_country_market_spending_owner', id(market)), None)
                     rt.spending_reads = 0
+                    rt.input_map_probes = 0
+                    self.assertNotIn('sol_sub_size_cloth', country.variables)
                     rt.run('sol_compute_substitute_unit_spending', location)
                     self.assert_spending(rows, rt, location)
+                    self.assertEqual(rt.input_map_probes == 0, fast)
                     if fast:
                         reads = sum((f'sol_market_good_spending_{p}_{g}', id(market)) in rt.maps
                                     for g, factor in effective.items() if factor != 1 and g != 'wine' for p in POPS)
@@ -182,6 +195,7 @@ class SpendingCacheTests(unittest.TestCase):
                     self.assertEqual(rt.operations['set_variable'] - before['set_variable'], 7)
         # With a legacy basket, skip an explicitly unavailable good even when
         # its stale cost is positive. A missing supply key still permits use.
+        rt.maps.pop(('sol_market_good_spending_nobles_cloth', id(market)))
         wine_key = ('sol_market_good_spending_nobles_wine', id(market))
         rt.maps[wine_key] = 10
         totals = []

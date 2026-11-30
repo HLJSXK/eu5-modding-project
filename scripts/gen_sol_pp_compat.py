@@ -511,6 +511,9 @@ def _render_values(rows: List[Tuple[str, float, Dict[str, float]]]) -> str:
     from sol_engel_runtime import render_target_goods_ready, render_ui_ready
     text += 'REPLACE:'+render_target_goods_ready([g for g,_,q in rows if g!='lumber'],target='sol_pp_compatibility_submod')
     text += render_ui_ready([g for g,_,q in rows if g!='lumber'],target='sol_pp_compatibility_submod').replace('sol_pp_ui_ready_display =', 'REPLACE:sol_pp_ui_ready_display =').replace('sol_engel_ui_ready_display =', 'REPLACE:sol_engel_ui_ready_display =')
+    from sol_engel_runtime import render_budget_weights
+    text += render_budget_weights([r for r in rows if r[0] != 'lumber'], _sol_substitution.GROUPS,
+                                  _sol_substitution.SUBSCRIBED, replace=True)
     return text
 
 
@@ -699,7 +702,7 @@ def _replace_once(text: str, old: str, new: str, label: str) -> str:
 def _render_effects(rows: List[Tuple[str, float, Dict[str, float]]]) -> str:
     from sol_substitution import render_country_runtime, render_location_spending
     text = _read(STABLE_EFFECTS)
-    refresh = _generate_refresh_block(rows, calibrated_base=False)
+    refresh = _generate_refresh_block(rows, target="sol_pp_compatibility_submod")
     save_scope = "\t\tsave_scope_as = sol_market_cache"
     refresh = _replace_once(
         refresh,
@@ -929,8 +932,10 @@ def _append_callback(lines: List[str], setting_id: str, alias: str, numeric: boo
         ])
     if setting_id == "substitution":
         lines.extend(["\t\tevery_country = { sol_clear_country_substitution = yes }", "\t\tif = { limit = { sol_sol_is_on = yes } gls_recalculate_global_living_standard = yes }"])
+    if setting_id == "ai_reduced_freq":
+        lines.append("\t\t\tsol_invalidate_reduced_ai_modifier_markers = yes")
     if setting_id == "sol_on":
-        lines.append("\t\telse = { every_country = { sol_clear_country_substitution = yes every_owned_location = { remove_location_modifier = sol_local_pop_demand_modifier sol_clear_location_living_standard_modifiers = yes } } }")
+        lines.append("\t\telse = { every_country = { remove_variable = sol_ai_long_mod_applied sol_clear_country_substitution = yes every_owned_location = { remove_location_modifier = sol_local_pop_demand_modifier sol_clear_location_living_standard_modifiers = yes } } }")
     lines.append("\t\t}")
 
 

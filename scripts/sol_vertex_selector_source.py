@@ -192,22 +192,28 @@ def _emit_solve(size):
     lines = [f"sol_vertex_solve_{size} = {{", "\t" + _set("sol_v_ok", "1")]
     for pivot in range(1, size + 1):
         diag = f"local_var:sol_v_m_{pivot}_{pivot}"
-        lines += ["\tif = {", "\t\tlimit = { local_var:sol_v_ok = 1 }"]
-        lines.extend("\t\t" + line for line in _abs("sol_v_pivot_abs", diag))
-        lines.append("\t\tif = { limit = { local_var:sol_v_pivot_abs <= 0.00001 } " + _set("sol_v_ok", "0") + " }")
-        if pivot < size:
-            lines.append("\t\telse = {")
-            for row in range(pivot + 1, size + 1):
-                factor = _calc(f"local_var:sol_v_m_{row}_{pivot}", "divide", diag)
-                lines.append("\t\t\t" + _set("sol_v_factor", factor))
-                # Columns at or left of the pivot are dead after this division.
-                for col in range(pivot + 1, size + 1):
-                    cell = _subtract_product(f"sol_v_m_{row}_{col}", f"sol_v_m_{pivot}_{col}", "sol_v_factor")
-                    lines.extend("\t\t\t" + line for line in cell)
-                rhs = _subtract_product(f"sol_v_b_{row}", f"sol_v_b_{pivot}", "sol_v_factor")
-                lines.extend("\t\t\t" + line for line in rhs)
+        # The dispatcher already checked the untouched first pivot. Later
+        # diagonals must be checked after elimination, in their original order.
+        indent = "\t"
+        if pivot > 1:
+            lines += ["\tif = {", "\t\tlimit = { local_var:sol_v_ok = 1 }"]
+            lines.extend("\t\t" + line for line in _abs("sol_v_pivot_abs", diag))
+            lines.append("\t\tif = { limit = { local_var:sol_v_pivot_abs <= 0.00001 } " + _set("sol_v_ok", "0") + " }")
+            if pivot < size:
+                lines.append("\t\telse = {")
+                indent = "\t\t\t"
+        for row in range(pivot + 1, size + 1):
+            factor = _calc(f"local_var:sol_v_m_{row}_{pivot}", "divide", diag)
+            lines.append(indent + _set("sol_v_factor", factor))
+            for col in range(pivot + 1, size + 1):
+                cell = _subtract_product(f"sol_v_m_{row}_{col}", f"sol_v_m_{pivot}_{col}", "sol_v_factor")
+                lines.extend(indent + line for line in cell)
+            rhs = _subtract_product(f"sol_v_b_{row}", f"sol_v_b_{pivot}", "sol_v_factor")
+            lines.extend(indent + line for line in rhs)
+        if 1 < pivot < size:
             lines.append("\t\t}")
-        lines.append("\t}")
+        if pivot > 1:
+            lines.append("\t}")
     lines += ["\tif = {", "\t\tlimit = { local_var:sol_v_ok = 1 }"]
     for row in range(size, 0, -1):
         delta = f"sol_v_delta_{row}"
@@ -254,6 +260,14 @@ def emit_vertex_selector() -> list[str]:
         lines.extend(_emit_one_vertex(index, rows, free))
 
     lines.extend([
+        "# Reject a dead first pivot before copying the submatrix and RHS.",
+        "sol_vertex_try = {",
+        "\tif = {",
+        "\t\tlimit = { local_var:sol_v_exact_zero = 0 OR = { var:sol_original_m_$pivot$ > 0.00001 var:sol_original_m_$pivot$ < -0.00001 } }",
+        "\t\tsol_vertex_case_$case$ = yes",
+        "\t}",
+        "}",
+        "",
         "# Strict no-worsen vertex enumeration. Replaces the four L2 variants and",
         "# the minimax pass: the scaled-L1 optimum is attained at one of these",
         "# vertices, so a single sweep is both cheaper and exactly optimal.",
@@ -266,8 +280,33 @@ def emit_vertex_selector() -> list[str]:
         lines += ["\t" + _set(flag, "0"),
                   f"\tif = {{ limit = {{ local_var:{name} > 0.00001 }} " + _set(flag, "1") + " }"]
     lines += ["\t" + _set("sol_v_exact_zero", "0"), "\tsol_vertex_init = yes"]
-    for index in range(1, len(cases) + 1):
-        lines.append(f"\tif = {{ limit = {{ local_var:sol_v_exact_zero = 0 }} sol_vertex_case_{index} = yes }}")
+    # Elimination can amplify a tiny nonzero entry in a later column. Only a
+    # literal zero column stays zero for every row ordering and numeric mode.
+    for col in range(1, 5):
+        flag = f"sol_v_col_active_{col}"
+        cells = " ".join(f"var:sol_original_m_{row}_{col} != 0" for row in range(1, 5))
+        lines += ["\t" + _set(flag, "0"),
+                  f"\tif = {{ limit = {{ OR = {{ {cells} }} }} " + _set(flag, "1") + " }"]
+
+    for free, group in itertools.groupby(enumerate(cases, 1), key=lambda item: item[1][1]):
+        limits = ["local_var:sol_v_exact_zero = 0"]
+        limits.extend(f"local_var:sol_v_col_active_{col + 1} = 1" for col in free)
+        if len(free) == 4:
+            # The normalized, fixed-order exact solve can fail even if a
+            # permutation wins (HAB, fixed-5 replay). A zero row, however,
+            # proves all 24 full-size permutations fail. -9 means CMM skipped exact.
+            rows_present = " ".join(
+                "OR = { " + " ".join(f"var:sol_original_m_{r}_{c} != 0" for c in range(1, 5)) + " }"
+                for r in range(1, 5)
+            )
+            limits.append(f"OR = {{ var:sol_country_demand_exact_status = -9 AND = {{ {rows_present} }} }}")
+        lines.extend(["\tif = {", "\t\tlimit = { " + " ".join(limits) + " }"])
+        for index, (rows, _) in group:
+            if rows:
+                lines.append(f"\t\tsol_vertex_try = {{ case = {index} pivot = {rows[0] + 1}_{free[0] + 1} }}")
+            else:
+                lines.append(f"\t\tsol_vertex_case_{index} = yes")
+        lines.append("\t}")
     lines.extend([
         "\tif = {",
         "\t\tlimit = { local_var:sol_vertex_found = 1 }",

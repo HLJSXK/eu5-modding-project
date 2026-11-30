@@ -22,6 +22,24 @@ class ExternalDemandTests(unittest.TestCase):
             self.assertIn(f"global_{good}_pop_demand", declarations)
             self.assertIn(f"has_variable = sol_good_effective_{good}", text)
 
+    def test_zero_external_keeps_shared_response_but_zeroes_native_and_effective_demand(self):
+        rt = Runtime(_load_good_rows())
+        market = rt.market({'cloth': .5, 'leather': 1})
+        country = Scope('country')
+        country.locations = [Scope('location', market=market, owner=country, pops={'nobles': 12})]
+        shares = []
+        for external in (1, .00001, 0, -.1, 1):
+            country.external['cloth'] = external - 1
+            rt.run('sol_refresh_country_substitution', country)
+            shares.append(tuple(country.variables['sol_sub_multiplier_'+g] for g in ('cloth', 'leather')))
+            if external <= 0:
+                self.assertEqual(rt.auto_strength('cloth', country), 0)
+                self.assertNotIn('sol_sub_size_cloth', country.variables)
+                self.assertEqual(country.variables['sol_good_effective_cloth'], 0)
+        self.assertLess(shares[0][0], 1)
+        self.assertGreater(shares[0][1], 1)
+        self.assertEqual(shares, [shares[0]] * len(shares))
+
     def test_generated_external_multipliers_cache_refresh_and_disabled_lifecycle(self):
         rows = _load_good_rows()
         rt = Runtime(rows)
@@ -32,6 +50,11 @@ class ExternalDemandTests(unittest.TestCase):
         loc = Scope("location", owner=country, market=market)
         country.locations = [loc]
         rt.maps[("sol_market_good_spending_nobles_soap", id(market))] = 10
+        rt.maps["sol_market_consumes_soap", id(market)] = 1
+        for pop in POPS:
+            cost = 10 if pop == "nobles" else 0
+            rt.maps[f"sol_market_good_spending_{pop}_soap", id(market)] = cost
+            rt.maps[f"sol_market_base_spending_{pop}", id(market)] = cost
         country.variables["sol_good_effective_soap"] = 99
         rt.run("sol_compute_substitute_unit_spending", loc)
         self.assertEqual(loc.variables["sol_unit_spending_nobles"], 12.5)

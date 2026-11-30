@@ -18,6 +18,7 @@ class JtgRuntime(Runtime):
     def __init__(self):
         rows = jtg._combined_good_rows(jtg._load_rows())
         super().__init__(rows)
+        self.target = "sol_jtg_compatibility_submod"
         self.globals['sol_market_substitution_initialized'] = 1.
         p = load_jtg_profile()
         self.effects = {n.key.removeprefix("REPLACE:"): n.value for n in parse(render_country_runtime(rows, profile=p) + render_location_spending(rows, profile=p))}
@@ -42,6 +43,16 @@ class JtgRuntime(Runtime):
 
 
 class JtgExecution(unittest.TestCase):
+    def test_profile_only_values_match_shipped_lazy_budget_coefficients(self):
+        profile = load_jtg_profile()
+        published = jtg.SUBSTITUTION_VALUES_OUTPUT.read_text(encoding='utf-8-sig').splitlines()
+        coefficients = [line for line in render_values(profile=profile).splitlines()
+                        if line.startswith(('sol_engel_weight_', 'sol_engel_fallback_'))
+                        and not line.split(' = ', 1)[0].endswith('_sum')]
+        self.assertEqual(len(coefficients), 24)
+        for line in coefficients:
+            self.assertIn('REPLACE:' + line, published)
+
     def test_legacy_market_cache_requires_profile_schema(self):
         class LegacyRuntime(JtgRuntime):
             migrated = False
@@ -95,10 +106,11 @@ class JtgExecution(unittest.TestCase):
             rt.maps[("sol_market_substitute_weight_" + g, id(loc.market))] = w
         # Missing whale oil supply excludes it from both historical and current averages.
         rt.maps[("sol_market_consumes_whaleoil", id(loc.market))] = 0
+        rt.refresh_factors(loc.market)
         rt.run("sol_refresh_country_substitution", country)
         p = load_jtg_profile()
         # Frozen beta Algorithm A with neutral Engel. Native external demand
-        # controls eligibility and the final delta, never the group weights.
+        # scales the final signed delta.
         expected = BETA['response'](weights, set(weights) - {'whaleoil'}, pop='nobles', profile=p)
         for good in jtg.EXPECTED_DEMAND_GOODS:
             self.assertAlmostEqual(country.variables['sol_sub_multiplier_'+good],expected.get(good,1),msg=good)
@@ -123,8 +135,10 @@ class JtgExecution(unittest.TestCase):
         other = Scope("country", external={"candles": -.5})
         otherloc = Scope("location", owner=other, market=loc.market, pops={"nobles": 100})
         other.locations = [otherloc]
-        for good in rt.prices:
-            rt.maps[("sol_market_good_spending_nobles_" + good, id(loc.market))] = 1
+        for good, _, quantities in rt.rows:
+            if quantities["nobles"] > 0:
+                rt.maps[("sol_market_good_spending_nobles_" + good, id(loc.market))] = 1
+        rt.sum_base_spending(loc.market)
         for owner, location in ((country, loc), (other, otherloc), (country, loc)):
             rt.run("sol_refresh_country_substitution", owner)
             rt.run("sol_compute_substitute_unit_spending", location)
@@ -148,6 +162,7 @@ class JtgExecution(unittest.TestCase):
         for external, expected in ((.5, 1.5), (-.5, .5), (-2, 0)):
             rt, country, loc = self.fixture(external={"candles": external})
             rt.maps[("sol_market_good_spending_nobles_candles", id(loc.market))] = 10
+            rt.sum_base_spending(loc.market)
             rt.run("sol_compute_substitute_unit_spending", loc)
             self.assertAlmostEqual(loc.variables["sol_unit_spending_nobles"], 10 * expected)
 

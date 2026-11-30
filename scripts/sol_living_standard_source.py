@@ -136,25 +136,25 @@ def render_feedback_localization(language: str) -> str:
 
 def render_feedback_effects() -> str:
     migration, low, high = FEEDBACK_MODIFIERS
-    return f"""# Location scope. Read the scheduled SOL cache in the existing monthly apply pass.
-# No new traversal or calculation cadence; an absent cache is neutral.
+    return f"""# Location scope. Apply the scheduled SOL cache for the current owner.
+# An absent cache clears all living-standard feedback.
 sol_apply_location_living_standard_modifiers = {{
 \tif = {{
 \t\tlimit = {{ has_variable = sol_location_sol }}
 \t\tadd_location_modifier = {{
 \t\t\tmodifier = {migration}
-\t\t\tmonths = 1
+\t\t\tmonths = owner.sol_country_location_modifier_months
 \t\t\tmode = replace
 \t\t\tsize = {{ value = var:sol_location_sol multiply = 0.02 min = 0 max = 0.5 }}
 \t\t}}
 \t\tif = {{
 \t\t\tlimit = {{ var:sol_location_sol < 0.1 }}
-\t\t\tadd_location_modifier = {{ modifier = {low} months = 1 mode = replace }}
+\t\t\tadd_location_modifier = {{ modifier = {low} months = owner.sol_country_location_modifier_months mode = replace }}
 \t\t\tremove_location_modifier = {high}
 \t\t}}
 \t\telse_if = {{
 \t\t\tlimit = {{ var:sol_location_sol > 10 }}
-\t\t\tadd_location_modifier = {{ modifier = {high} months = 1 mode = replace }}
+\t\t\tadd_location_modifier = {{ modifier = {high} months = owner.sol_country_location_modifier_months mode = replace }}
 \t\t\tremove_location_modifier = {low}
 \t\t}}
 \t\telse = {{
@@ -190,9 +190,15 @@ def population(estate: str) -> str:
     return "local_commoner_population" if estate == "commoners" else f"num_pop_type:{estate}"
 
 
-def render_values() -> str:
+def render_values(target: str = "stable") -> str:
+    reduced = "is_ai = yes" if target == "sol_standalone" else "is_ai = yes sol_ai_reduced_freq_is_on = yes"
     lines = [
         HEADER.rstrip(), "",
+        "# Country scope. Annual AI renewal has a three-month overlap.",
+        "sol_country_location_modifier_months = {",
+        "\tvalue = 1",
+        f"\tif = {{ limit = {{ {reduced} }} value = 15 }}",
+        "}",
         "# Monthly liquid funds -> annual funds for living-standard accounting.",
         "sol_ls_annualization_factor = { value = 12 }",
         "# Location SOL modifier: annual gold-equivalent per thousand, not baseline baskets.",

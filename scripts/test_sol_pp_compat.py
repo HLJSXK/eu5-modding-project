@@ -112,6 +112,19 @@ class PPCompatibilityTests(unittest.TestCase):
             for path in (ROOT / "src" / target).rglob("*.txt"):
                 self.assertNotIn("sol_substitute_silk", path.read_text(encoding="utf-8-sig"))
 
+    def test_packaged_engel_weights_override_each_target_coefficient(self):
+        from sol_engel_runtime import ACTIVE_POOLS, CLASSES
+        text = pp.VALUES_OUTPUT.read_text(encoding='utf-8-sig')
+        weights = re.findall(r'^REPLACE:sol_engel_(weight|fallback)_(\w+)_(need|daily|luxury) = (.*)$',
+                             text, re.MULTILINE)
+        expected = {(mode, estate, tier) for mode in ('weight', 'fallback')
+                    for estate in ACTIVE_POOLS for tier in CLASSES}
+        self.assertEqual({(mode, estate, tier) for mode, estate, tier, _ in weights}, expected)
+        self.assertEqual(len(weights), len(expected))
+        for _, _, _, formula in weights:
+            self.assertIn('var:sol_engel_snapshot_', formula)
+            self.assertNotIn('num_pop_type:', formula)
+
     def test_luxury_budget_is_preserved_when_silk_is_added(self) -> None:
         base_rows = {good: (price, quantities) for good, price, quantities in pp._load_compatibility_good_rows()}
         compat_rows = {good: (price, quantities) for good, price, quantities in pp._compat_good_rows()}

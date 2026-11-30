@@ -82,7 +82,7 @@ def f_coef(scope: str, funds: str, need: str) -> str:
 
 
 def f_capacity_components(scope: str, funds: str, need: str) -> tuple[str, str, str]:
-    """Read final values prepared at the economic refresh; no GUI normalization."""
+    """Bind the read-only PP bar and cursor values for this scope."""
     prefix = funds.removesuffix('_funds_display')
     return tuple(f"{scope}.ScriptValue('{prefix}_{field}_display')"
                  for field in ('negative', 'positive', 'cursor_left'))

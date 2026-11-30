@@ -286,13 +286,15 @@ class LivingStandardTests(unittest.TestCase):
             effects = {node.key: node.value for _, node in effects_of(target)}
             apply_nodes = list(walk(effects['sol_apply_local_pop_demand_modifiers']))
             self.assertEqual(sum(n.key == 'every_owned_location' for n in apply_nodes), 1)
-            self.assertEqual(sum(n.key == 'sol_apply_location_living_standard_modifiers' for n in apply_nodes), 1)
+            self.assertEqual(sum(n.key == 'sol_apply_cached_location_modifiers' for n in apply_nodes), 1)
+            cached = list(walk(effects['sol_apply_cached_location_modifiers']))
+            self.assertEqual(sum(n.key == 'sol_apply_location_living_standard_modifiers' for n in cached), 1)
             feedback = list(walk(effects['sol_apply_location_living_standard_modifiers']))
             self.assertFalse(any(n.key.startswith('every_') for n in feedback))
             for node in feedback:
                 if node.key == 'add_location_modifier':
                     fields = {n.key: n.value for n in node.value}
-                    self.assertEqual(fields['months'], '1')
+                    self.assertEqual(fields['months'], 'owner.sol_country_location_modifier_months')
                     self.assertEqual(fields['mode'], 'replace')
         for target in ('stable', 'sol_pp_compatibility_submod', 'sol_mnt_compatibility_submod'):
             folder = ROOT / 'src' / target / 'in_game/common/scripted_effects'
@@ -501,7 +503,7 @@ class LivingStandardTests(unittest.TestCase):
         for target in BASE_TARGETS:
             path = ROOT / "src" / target / "in_game/common/script_values/SOL_living_standard_values.txt"
             self.assertTrue(path.read_bytes().startswith(b"\xef\xbb\xbf"))
-            self.assertEqual(path.read_text(encoding="utf-8-sig"), render_values())
+            self.assertEqual(path.read_text(encoding="utf-8-sig"), render_values(target))
             effects = (ROOT / "src" / target / "in_game/common/scripted_effects/A_SOL_economy_effects.txt")
             self.assertIn(render_effects().strip(), effects.read_text(encoding="utf-8-sig"))
 
