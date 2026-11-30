@@ -153,6 +153,9 @@ class Runtime:
         if node == 'this': return scope.identity if scope.kind=='flag' else scope
         if node.startswith('modifier:sol_'):
             return scope.diet.get(node[len('modifier:sol_'):-len('_weight')],0.)
+        if node.startswith('local_variable_map('):
+            name, key = node[len('local_variable_map('):-1].split('|')
+            return self.local_maps[name][self.value(key, scope)]
         if node.startswith('variable_map('):
             self.require_storage(scope,'variable_map read')
             name,key=node[len('variable_map('):-1].split('|')
@@ -208,6 +211,9 @@ class Runtime:
             if (id(scope),name) not in self.scoped_maps:raise AssertionError('map size requires an existing guarded map')
             size=len(self.scoped_maps[(id(scope),name)]);rhs=self.value(threshold.value,scope)
             return {'=':lambda:size==rhs,'>':lambda:size>rhs,'<':lambda:size<rhs,'>=':lambda:size>=rhs,'<=':lambda:size<=rhs}[threshold.op]()
+        if key == 'is_key_in_local_variable_map':
+            fields = {n.key: n.value for n in val}
+            return self.value(fields['target'], scope) in getattr(self, 'local_maps', {}).get(fields['name'], {})
         if key == 'is_key_in_variable_map':
             self.require_storage(scope,key)
             fields={n.key:n.value for n in val}
@@ -325,6 +331,13 @@ class Runtime:
             elif key=='set_global_variable':
                 if not hasattr(self,'globals'):self.globals={}
                 fields={n.key:n.value for n in val};self.globals[fields['name']]=self.value(fields['value'],scope)
+            elif key == 'add_to_local_variable_map':
+                fields = {n.key: n.value for n in val}
+                if not hasattr(self, 'local_maps'):
+                    self.local_maps = {}
+                self.local_maps.setdefault(fields['name'], {})[self.value(fields['key'], scope)] = self.value(fields['value'], scope)
+            elif key == 'clear_local_variable_map':
+                getattr(self, 'local_maps', {}).pop(val, None)
             elif key=='clear_global_variable_map':
                 self.maps={k:v for k,v in self.maps.items() if k[0]!=val}
             elif key in ('remove_from_global_variable_map', 'add_to_global_variable_map'):

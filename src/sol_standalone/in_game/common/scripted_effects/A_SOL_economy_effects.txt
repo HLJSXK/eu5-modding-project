@@ -57,6 +57,7 @@ sol_compute_location_trade_income = {
 		remove_local_variable = sol_trade_power_commoners
 		remove_local_variable = sol_trade_power_tribesmen
 	}
+	remove_variable = sol_location_trade_weight
 }
 
 
@@ -136,40 +137,35 @@ gls_compute_savings_pressure = {
 
 sol_count_location_estate_buildings = {
 	# root = location. Cached yearly; each estate building has 1 gold maintenance.
-	set_variable = { name = sol_location_estate_buildings_nobles value = 0 }
-	set_variable = { name = sol_location_estate_buildings_clergy value = 0 }
-	set_variable = { name = sol_location_estate_buildings_burghers value = 0 }
-	set_variable = { name = sol_location_estate_buildings_commoners value = 0 }
-	set_variable = { name = sol_location_estate_buildings_tribesmen value = 0 }
+	set_variable = { name = sol_location_estate_building_maintenance_nobles value = 0 }
+	set_variable = { name = sol_location_estate_building_maintenance_clergy value = 0 }
+	set_variable = { name = sol_location_estate_building_maintenance_burghers value = 0 }
+	set_variable = { name = sol_location_estate_building_maintenance_commoners value = 0 }
+	set_variable = { name = sol_location_estate_building_maintenance_tribesmen value = 0 }
 
 	every_buildings_in_location = {
 		if = {
 			limit = { estate_type ?= estate_type:nobles_estate }
-			location = { change_variable = { name = sol_location_estate_buildings_nobles add = 1 } }
+			location = { change_variable = { name = sol_location_estate_building_maintenance_nobles add = 1 } }
 		}
 		if = {
 			limit = { estate_type ?= estate_type:clergy_estate }
-			location = { change_variable = { name = sol_location_estate_buildings_clergy add = 1 } }
+			location = { change_variable = { name = sol_location_estate_building_maintenance_clergy add = 1 } }
 		}
 		if = {
 			limit = { estate_type ?= estate_type:burghers_estate }
-			location = { change_variable = { name = sol_location_estate_buildings_burghers add = 1 } }
+			location = { change_variable = { name = sol_location_estate_building_maintenance_burghers add = 1 } }
 		}
 		if = {
 			limit = { estate_type ?= estate_type:peasants_estate }
-			location = { change_variable = { name = sol_location_estate_buildings_commoners add = 1 } }
+			location = { change_variable = { name = sol_location_estate_building_maintenance_commoners add = 1 } }
 		}
 		if = {
 			limit = { estate_type ?= estate_type:tribes_estate }
-			location = { change_variable = { name = sol_location_estate_buildings_tribesmen add = 1 } }
+			location = { change_variable = { name = sol_location_estate_building_maintenance_tribesmen add = 1 } }
 		}
 	}
 
-	set_variable = { name = sol_location_estate_building_maintenance_nobles value = var:sol_location_estate_buildings_nobles }
-	set_variable = { name = sol_location_estate_building_maintenance_clergy value = var:sol_location_estate_buildings_clergy }
-	set_variable = { name = sol_location_estate_building_maintenance_burghers value = var:sol_location_estate_buildings_burghers }
-	set_variable = { name = sol_location_estate_building_maintenance_commoners value = var:sol_location_estate_buildings_commoners }
-	set_variable = { name = sol_location_estate_building_maintenance_tribesmen value = var:sol_location_estate_buildings_tribesmen }
 }
 
 sol_update_estate_building_maintenance = {
@@ -4278,8 +4274,8 @@ sol_compute_location_pop_demand = {
 		set_local_variable = { name = sol_unit_spending_tribesmen value = 0 }
 	}
 	if = { limit = { OR = { NOT = { has_variable = sol_engel_funds_prepared } NOT = { exists = market } } } sol_prepare_location_funds = yes }
+	else_if = { limit = { NOT = { AND = { has_variable = sol_engel_local_goods_retired_v2 var:sol_engel_local_goods_retired_v2 = 2 } } } sol_retire_location_scratch = yes }
 	remove_variable = sol_engel_funds_prepared
-	sol_retire_location_scratch = yes
 	set_variable = { name = sol_location_nobles_base_spending value = { value = local_var:sol_unit_spending_nobles multiply = num_pop_type:nobles } }
 	set_variable = { name = sol_location_clergy_base_spending value = { value = local_var:sol_unit_spending_clergy multiply = num_pop_type:clergy } }
 	set_variable = { name = sol_location_burghers_base_spending value = { value = local_var:sol_unit_spending_burghers multiply = num_pop_type:burghers } }
@@ -4291,9 +4287,6 @@ sol_compute_location_pop_demand = {
 	change_variable = { name = sol_location_commoners_base_spending add = local_var:sol_location_laborers_base_spending }
 	change_variable = { name = sol_location_commoners_base_spending add = local_var:sol_location_peasants_base_spending }
 	change_variable = { name = sol_location_commoners_base_spending add = local_var:sol_location_soldiers_base_spending }
-	set_local_variable = { name = sol_location_lower_base_spending value = 0 }
-	change_local_variable = { name = sol_location_lower_base_spending add = var:sol_location_commoners_base_spending }
-	change_local_variable = { name = sol_location_lower_base_spending add = var:sol_location_tribesmen_base_spending }
 	set_variable = { name = sol_location_base_total_spending value = 0 }
 	change_variable = { name = sol_location_base_total_spending add = var:sol_location_nobles_base_spending }
 	change_variable = { name = sol_location_base_total_spending add = var:sol_location_clergy_base_spending }
@@ -4310,18 +4303,6 @@ sol_compute_location_pop_demand = {
 	}
 	set_variable = { name = sol_location_final_demand_scale value = var:sol_location_raw_demand_scale }
 	set_variable = { name = sol_location_pop_demand_modifier_size value = { value = var:sol_location_final_demand_scale subtract = 1 } }
-	set_variable = { name = sol_location_baseline_total_spending value = { value = var:sol_location_base_total_spending multiply = var:sol_location_raw_demand_scale } }
-	set_variable = { name = sol_location_share_nobles value = 0 }
-	set_variable = { name = sol_location_share_clergy value = 0 }
-	set_variable = { name = sol_location_share_burghers value = 0 }
-	set_variable = { name = sol_location_share_lower value = 0 }
-	if = {
-		limit = { var:sol_location_baseline_total_spending > 0.00001 }
-		set_variable = { name = sol_location_share_nobles value = { value = var:sol_location_nobles_base_spending divide = var:sol_location_base_total_spending min = 0 } }
-		set_variable = { name = sol_location_share_clergy value = { value = var:sol_location_clergy_base_spending divide = var:sol_location_base_total_spending min = 0 } }
-		set_variable = { name = sol_location_share_burghers value = { value = var:sol_location_burghers_base_spending divide = var:sol_location_base_total_spending min = 0 } }
-		set_variable = { name = sol_location_share_lower value = { value = local_var:sol_location_lower_base_spending divide = var:sol_location_base_total_spending min = 0 } }
-	}
 	remove_local_variable = sol_unit_spending_nobles
 	remove_local_variable = sol_unit_spending_clergy
 	remove_local_variable = sol_unit_spending_burghers
@@ -4332,87 +4313,108 @@ sol_compute_location_pop_demand = {
 	remove_local_variable = sol_location_laborers_base_spending
 	remove_local_variable = sol_location_peasants_base_spending
 	remove_local_variable = sol_location_soldiers_base_spending
-	remove_local_variable = sol_location_lower_base_spending
 	# Living standard is derived from the purchasing-power caches above; demand never reads it.
 	sol_compute_location_living_standard = yes
 }
 
-sol_location_demand_clip_class_score = {
-	if = { limit = { var:$score$ > 3 } set_variable = { name = $score$ value = 3 } }
-	if = { limit = { var:$score$ < -3 } set_variable = { name = $score$ value = -3 } }
+sol_location_prepare_demand_class_scores = {
+	# The ordering and assignment passes have separate local lifetimes.
+	# Both call this inside the original baseline-spending eligibility gate.
+	# @validate_local_variable_cleanup
+	set_local_variable = { name = sol_location_lower_base_spending value = { value = var:sol_location_commoners_base_spending add = var:sol_location_tribesmen_base_spending } }
+	set_local_variable = { name = sol_location_share_nobles value = { value = var:sol_location_nobles_base_spending divide = var:sol_location_base_total_spending min = 0 } }
+	set_local_variable = { name = sol_location_share_clergy value = { value = var:sol_location_clergy_base_spending divide = var:sol_location_base_total_spending min = 0 } }
+	set_local_variable = { name = sol_location_share_burghers value = { value = var:sol_location_burghers_base_spending divide = var:sol_location_base_total_spending min = 0 } }
+	set_local_variable = { name = sol_location_share_lower value = { value = local_var:sol_location_lower_base_spending divide = var:sol_location_base_total_spending min = 0 } }
+	set_local_variable = { name = sol_location_demand_score_nobles value = { value = local_var:sol_location_share_nobles subtract = owner.var:sol_country_share_nobles divide = owner.var:sol_country_class_normalizer_nobles min = -3 max = 3 } }
+	set_local_variable = { name = sol_location_demand_score_clergy value = { value = local_var:sol_location_share_clergy subtract = owner.var:sol_country_share_clergy divide = owner.var:sol_country_class_normalizer_clergy min = -3 max = 3 } }
+	set_local_variable = { name = sol_location_demand_score_burghers value = { value = local_var:sol_location_share_burghers subtract = owner.var:sol_country_share_burghers divide = owner.var:sol_country_class_normalizer_burghers min = -3 max = 3 } }
+	set_local_variable = { name = sol_location_demand_score_lower value = { value = local_var:sol_location_share_lower subtract = owner.var:sol_country_share_lower divide = owner.var:sol_country_class_normalizer_lower min = -3 max = 3 } }
+	remove_local_variable = sol_location_lower_base_spending
+	remove_local_variable = sol_location_share_nobles
+	remove_local_variable = sol_location_share_clergy
+	remove_local_variable = sol_location_share_burghers
+	remove_local_variable = sol_location_share_lower
 }
 
 sol_location_demand_consider_structural_class = {
 	if = {
-		limit = { var:$score$ > var:sol_location_demand_structural_best_score }
-		set_variable = { name = sol_location_demand_structural_second_score value = var:sol_location_demand_structural_best_score }
-		set_variable = { name = sol_location_demand_structural_best_score value = var:$score$ }
+		limit = { local_var:$score$ > local_var:sol_location_demand_structural_best_score }
+		set_local_variable = { name = sol_location_demand_structural_second_score value = local_var:sol_location_demand_structural_best_score }
+		set_local_variable = { name = sol_location_demand_structural_best_score value = local_var:$score$ }
 	}
 	else_if = {
-		limit = { var:$score$ > var:sol_location_demand_structural_second_score }
-		set_variable = { name = sol_location_demand_structural_second_score value = var:$score$ }
+		limit = { local_var:$score$ > local_var:sol_location_demand_structural_second_score }
+		set_local_variable = { name = sol_location_demand_structural_second_score value = local_var:$score$ }
 	}
 }
 
-sol_location_prepare_demand_class_scores = {
-	# Scores measure relative over-representation against the country structure.
-	# The country normalizers have a 0.02 floor and scores are capped to [-3, 3].
-	set_variable = { name = sol_location_demand_class value = 0 }
-	set_variable = { name = sol_location_demand_structural_best_score value = -3.1 }
-	set_variable = { name = sol_location_demand_structural_second_score value = -3.1 }
-	set_variable = { name = sol_location_demand_class_confidence value = 0 }
-	set_variable = { name = sol_location_demand_score_nobles value = 0 }
-	set_variable = { name = sol_location_demand_score_clergy value = 0 }
-	set_variable = { name = sol_location_demand_score_burghers value = 0 }
-	set_variable = { name = sol_location_demand_score_lower value = 0 }
+sol_location_prepare_demand_confidence = {
+	# @validate_local_variable_cleanup
+	set_variable = { name = sol_location_baseline_total_spending value = { value = var:sol_location_base_total_spending multiply = var:sol_location_raw_demand_scale } }
 	if = {
-		limit = { var:sol_location_base_total_spending > 0.00001 }
-		set_variable = { name = sol_location_demand_score_nobles value = { value = var:sol_location_share_nobles subtract = owner.var:sol_country_share_nobles divide = owner.var:sol_country_class_normalizer_nobles } }
-		set_variable = { name = sol_location_demand_score_clergy value = { value = var:sol_location_share_clergy subtract = owner.var:sol_country_share_clergy divide = owner.var:sol_country_class_normalizer_clergy } }
-		set_variable = { name = sol_location_demand_score_burghers value = { value = var:sol_location_share_burghers subtract = owner.var:sol_country_share_burghers divide = owner.var:sol_country_class_normalizer_burghers } }
-		set_variable = { name = sol_location_demand_score_lower value = { value = var:sol_location_share_lower subtract = owner.var:sol_country_share_lower divide = owner.var:sol_country_class_normalizer_lower } }
-		sol_location_demand_clip_class_score = { score = sol_location_demand_score_nobles }
-		sol_location_demand_clip_class_score = { score = sol_location_demand_score_clergy }
-		sol_location_demand_clip_class_score = { score = sol_location_demand_score_burghers }
-		sol_location_demand_clip_class_score = { score = sol_location_demand_score_lower }
-		sol_location_demand_consider_structural_class = { score = sol_location_demand_score_nobles }
-		sol_location_demand_consider_structural_class = { score = sol_location_demand_score_clergy }
-		sol_location_demand_consider_structural_class = { score = sol_location_demand_score_burghers }
-		sol_location_demand_consider_structural_class = { score = sol_location_demand_score_lower }
-		set_variable = { name = sol_location_demand_class_confidence value = { value = var:sol_location_demand_structural_best_score subtract = var:sol_location_demand_structural_second_score min = 0 } }
+		limit = { var:sol_location_baseline_total_spending > 0.00001 }
+		set_variable = { name = sol_location_demand_class_confidence value = 0 }
+		if = {
+			limit = { var:sol_location_base_total_spending > 0.00001 }
+			sol_location_prepare_demand_class_scores = yes
+			set_local_variable = { name = sol_location_demand_structural_best_score value = -3.1 }
+			set_local_variable = { name = sol_location_demand_structural_second_score value = -3.1 }
+			sol_location_demand_consider_structural_class = { score = sol_location_demand_score_nobles }
+			sol_location_demand_consider_structural_class = { score = sol_location_demand_score_clergy }
+			sol_location_demand_consider_structural_class = { score = sol_location_demand_score_burghers }
+			sol_location_demand_consider_structural_class = { score = sol_location_demand_score_lower }
+			set_variable = { name = sol_location_demand_class_confidence value = { value = local_var:sol_location_demand_structural_best_score subtract = local_var:sol_location_demand_structural_second_score min = 0 } }
+			remove_local_variable = sol_location_demand_score_nobles
+			remove_local_variable = sol_location_demand_score_clergy
+			remove_local_variable = sol_location_demand_score_burghers
+			remove_local_variable = sol_location_demand_score_lower
+			remove_local_variable = sol_location_demand_structural_best_score
+			remove_local_variable = sol_location_demand_structural_second_score
+		}
 	}
+	else = { remove_variable = sol_location_baseline_total_spending }
 }
 
 sol_location_demand_consider_capacity_class = {
-	set_variable = { name = sol_location_demand_class_penalty_candidate value = 0 }
+	set_local_variable = { name = sol_location_demand_class_penalty_candidate value = 0 }
 	if = {
 		limit = { owner.var:sol_country_class_target_capacity_$class$ > 0.00001 }
-		set_variable = { name = sol_location_demand_class_penalty_candidate value = { value = owner.var:sol_country_class_baseline_total_$class$ divide = owner.var:sol_country_class_target_capacity_$class$ multiply = owner.var:sol_country_class_balance_weight } }
+		set_local_variable = { name = sol_location_demand_class_penalty_candidate value = { value = owner.var:sol_country_class_baseline_total_$class$ divide = owner.var:sol_country_class_target_capacity_$class$ multiply = owner.var:sol_country_class_balance_weight } }
 	}
-	set_variable = { name = sol_location_demand_class_score_candidate value = { value = var:$score$ subtract = var:sol_location_demand_class_penalty_candidate } }
+	set_local_variable = { name = sol_location_demand_class_score_candidate value = { value = local_var:$score$ subtract = local_var:sol_location_demand_class_penalty_candidate } }
 	if = {
-		limit = { var:sol_location_demand_class_score_candidate > var:sol_location_demand_class_score }
+		limit = { local_var:sol_location_demand_class_score_candidate > local_var:sol_location_demand_class_score }
 		set_variable = { name = sol_location_demand_class value = $class$ }
-		set_variable = { name = sol_location_demand_class_score value = var:sol_location_demand_class_score_candidate }
+		set_local_variable = { name = sol_location_demand_class_score value = local_var:sol_location_demand_class_score_candidate }
 	}
 }
 
 sol_location_assign_demand_class = {
+	# @validate_local_variable_cleanup
 	# High-confidence locations are processed first by the country driver.
 	# Each candidate loses balance_weight * current raw-weighted capacity / its dynamic target.
 	# Positive-side classes are intentionally tiny anchors; almost all remaining capacity follows raw overspending.
 	# Fixed basis order for exact ties: nobles, clergy, burghers, lower.
 	set_variable = { name = sol_location_demand_class value = 0 }
-	set_variable = { name = sol_location_demand_class_score value = -999 }
-	set_variable = { name = sol_location_demand_class_score_candidate value = 0 }
-	set_variable = { name = sol_location_demand_class_penalty_candidate value = 0 }
+	set_local_variable = { name = sol_location_demand_class_score value = -999 }
+	set_local_variable = { name = sol_location_demand_class_score_candidate value = 0 }
+	set_local_variable = { name = sol_location_demand_class_penalty_candidate value = 0 }
 	if = {
 		limit = { var:sol_location_base_total_spending > 0.00001 }
+		sol_location_prepare_demand_class_scores = yes
 		sol_location_demand_consider_capacity_class = { class = 1 score = sol_location_demand_score_nobles }
 		sol_location_demand_consider_capacity_class = { class = 2 score = sol_location_demand_score_clergy }
 		sol_location_demand_consider_capacity_class = { class = 3 score = sol_location_demand_score_burghers }
 		sol_location_demand_consider_capacity_class = { class = 4 score = sol_location_demand_score_lower }
+		remove_local_variable = sol_location_demand_score_nobles
+		remove_local_variable = sol_location_demand_score_clergy
+		remove_local_variable = sol_location_demand_score_burghers
+		remove_local_variable = sol_location_demand_score_lower
 	}
+	remove_local_variable = sol_location_demand_class_score
+	remove_local_variable = sol_location_demand_class_score_candidate
+	remove_local_variable = sol_location_demand_class_penalty_candidate
 }
 
 sol_country_demand_fill_class_column = {
@@ -4608,13 +4610,16 @@ sol_solve_country_pop_demand_raw_only = {
 
 sol_solve_country_pop_demand = {
 	sol_oos_trace_country = { stage = solve_begin }
+	# @validate_local_variable_cleanup
 	sol_ls_reset_country_living_standard = yes
 	sol_prepare_country_trade_income = yes
 	set_variable = { name = sol_pp_locations_prepared value = 1 }
 	if = { limit = { is_human = yes } sol_pp_reset_country = yes }
 	else_if = { limit = { OR = { has_variable = sol_pp_ready has_variable = sol_pp_ui_schema } } sol_pp_clear = yes }
 	gls_compute_savings_pressure = yes
+	set_local_variable = { name = sol_trade_weights_pending value = 1 }
 	sol_refresh_country_substitution = yes
+	remove_local_variable = sol_trade_weights_pending
 	if = { limit = { is_human = yes sol_substitution_is_on = yes num_locations > 0 } sol_engel_begin_country_budget = yes }
 	# Size prefilter, checked before anything else because num_locations is
 	# known up front while the non-empty class count only exists after the
@@ -4869,11 +4874,10 @@ sol_solve_country_pop_demand_solver = {
 		limit = { num_locations > 0 var:sol_country_base_spending_total > 0.00001 }
 		every_owned_location = {
 			limit = { is_land = yes }
-			sol_location_prepare_demand_class_scores = yes
-			save_scope_as = sol_demand_cached_location
+			sol_location_prepare_demand_confidence = yes
 		}
 		ordered_owned_location = {
-			limit = { is_land = yes var:sol_location_baseline_total_spending > 0.00001 }
+			limit = { is_land = yes has_variable = sol_location_baseline_total_spending }
 			order_by = var:sol_location_demand_class_confidence
 			# ordered_* defaults to a single result; an explicit high max is required for the full pass.
 			max = 100000
@@ -4886,6 +4890,10 @@ sol_solve_country_pop_demand_solver = {
 				sol_country_demand_accumulate_class = { class = 3 }
 				sol_country_demand_accumulate_class = { class = 4 }
 			}
+			add_to_local_variable_map = { name = sol_assigned_demand_classes key = this value = var:sol_location_demand_class }
+			remove_variable = sol_location_demand_class
+			remove_variable = sol_location_demand_class_confidence
+			remove_variable = sol_location_baseline_total_spending
 		}
 	}
 	set_variable = { name = sol_country_demand_anchor_count value = 0 }
@@ -4936,13 +4944,16 @@ sol_solve_country_pop_demand_solver = {
 	if = {
 		limit = { var:sol_country_demand_selected_strategy > 0 num_locations > 0 }
 		every_owned_location = {
-			limit = { is_land = yes }
+			limit = { is_land = yes is_key_in_local_variable_map = { name = sol_assigned_demand_classes target = this } }
+			set_variable = { name = sol_location_demand_class value = "local_variable_map(sol_assigned_demand_classes|this)" }
 			sol_country_demand_apply_class = { class = 1 }
 			sol_country_demand_apply_class = { class = 2 }
 			sol_country_demand_apply_class = { class = 3 }
 			sol_country_demand_apply_class = { class = 4 }
+			remove_variable = sol_location_demand_class
 		}
 	}
+	clear_local_variable_map = sol_assigned_demand_classes
 	sol_country_demand_log_refresh = yes
 }
 
@@ -5720,7 +5731,7 @@ gls_accumulate_panel_stats = {
 		every_owned_location = {
 			limit = { is_land = yes }
 			# Reuse the solve above; do not overwrite its final scale or prepare funds twice.
-			if = { limit = { NOT = { has_variable = sol_location_final_demand_scale } } sol_compute_location_pop_demand = yes }
+			if = { limit = { NOT = { has_variable = sol_location_final_demand_scale } } sol_compute_location_pop_demand = yes sol_ls_clear_location_totals = yes }
 			save_scope_as = gls_cached_location
 			owner = {
 				change_variable = { name = gls_location_count add = 1 }
@@ -7264,6 +7275,16 @@ sol_ls_accumulate_country_living_standard = {
 		change_variable = { name = sol_ls_pop_tribesmen add = scope:sol_ls_living_standard_location.num_pop_type:tribesmen }
 		change_variable = { name = sol_ls_sol_total_tribesmen add = scope:sol_ls_living_standard_location.var:sol_location_tribesmen_sol_total }
 	}
+	sol_ls_clear_location_totals = yes
+}
+
+sol_ls_clear_location_totals = {
+	remove_variable = sol_location_sol_total
+	remove_variable = sol_location_nobles_sol_total
+	remove_variable = sol_location_clergy_sol_total
+	remove_variable = sol_location_burghers_sol_total
+	remove_variable = sol_location_commoners_sol_total
+	remove_variable = sol_location_tribesmen_sol_total
 }
 
 sol_ls_finalize_country_living_standard = {

@@ -13,7 +13,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 from gen_market_unit_consumption import _load_good_rows
 from gen_whole_group_baskets import GROUPS, SUBSCRIBED, POPS
-from sol_engel_runtime import ACTIVE_POOLS, RETIRED_LOCATION_VARS, BREAKPOINTS, POOLS, PP_UI_FIELDS, CLASSES, GROUP_CLASS, coefficients, pool, fmt
+from sol_engel_runtime import ACTIVE_POOLS, R51_LOCATION_VARS, RETIRED_LOCATION_VARS, SCRATCH_SENTINELS, BREAKPOINTS, POOLS, PP_UI_FIELDS, CLASSES, GROUP_CLASS, coefficients, pool, fmt
 from test_sol_substitution import Runtime, Scope, parse
 from test_sol_substitution_budget import oracle
 
@@ -33,8 +33,9 @@ class EngelRuntime(Runtime):
         for name in ('sol_solve_country_pop_demand','sol_solve_country_pop_demand_raw_only','sol_solve_country_pop_demand_solver'):
             self.effects[name]=economy[name]
         # This fixture supplies total income explicitly; trade accounting has its own suite.
-        for name in ('sol_ls_reset_country_living_standard','sol_ls_accumulate_country_living_standard','sol_ls_finalize_country_living_standard','sol_ls_finalize_country_living_standard_yoy','gls_compute_savings_pressure','sol_oos_trace_country','sol_prepare_country_trade_income','sol_compute_location_trade_income'):
+        for name in ('sol_ls_reset_country_living_standard','sol_ls_accumulate_country_living_standard','sol_ls_finalize_country_living_standard','sol_ls_finalize_country_living_standard_yoy','gls_compute_savings_pressure','sol_oos_trace_country','sol_prepare_country_trade_income'):
             self.effects[name]=[]
+        self.effects["sol_compute_location_trade_income"] = economy["sol_compute_location_trade_income"]
 
     def run(self,effect,scope):
         self.calls[effect]+=1
@@ -113,7 +114,7 @@ class EngelTests(unittest.TestCase):
         return rt,country,loc,m
 
     def test_retired_location_scratch_in_all_deploy_files(self):
-        names = set(RETIRED_LOCATION_VARS)
+        names = set(R51_LOCATION_VARS)
         expected = {
             'sol_location_savings_pressure_adjustment', 'sol_location_liquid_funds_multiplier', 'sol_location_total_income',
             *(f'sol_location_{pool}_{field}' for pool in POOLS for field in ('income', 'net_income')),
@@ -165,13 +166,30 @@ class EngelTests(unittest.TestCase):
                     self.assertLessEqual(local_reads, local_writes, (path, name))
                     self.assertEqual(local_writes, clean & names, (path, name))
 
+    def test_round_52_migration_inventory(self):
+        bases = ('nobles', 'clergy', 'burghers', 'lower')
+        expected = {
+            *(f'sol_location_estate_buildings_{estate}' for estate in POOLS),
+            *(f'sol_pp_{estate}_funds' for estate in POOLS),
+            *(f'sol_location_{estate}_sol_total' for estate in POOLS),
+            *(f'sol_location_share_{basis}' for basis in bases),
+            *(f'sol_location_demand_score_{basis}' for basis in bases),
+            *(f'sol_location_demand_{field}' for field in (
+                'structural_best_score', 'structural_second_score', 'class_score',
+                'class_score_candidate', 'class_penalty_candidate', 'class', 'class_confidence')),
+            'sol_location_sol_total', 'sol_location_trade_weight', 'sol_location_baseline_total_spending',
+        }
+        self.assertEqual(set(RETIRED_LOCATION_VARS) - set(R51_LOCATION_VARS), expected)
+        self.assertLessEqual(len(SCRATCH_SENTINELS), 12)
+        self.assertLessEqual(set(SCRATCH_SENTINELS), set(RETIRED_LOCATION_VARS))
+
     def test_scratch_migration_self_extinguishes_and_preserves_legacy_pp_guard(self):
         rt, country, loc, _ = self.fixture()
         # Every single-field partial save must extinguish, including middle fields.
         for name in RETIRED_LOCATION_VARS:
             loc.variables = {name: 42, 'keep': 7}
             rt.run('sol_retire_location_scratch', loc)
-            self.assertEqual(loc.variables, {'keep': 7}, name)
+            self.assertEqual(loc.variables, {'keep': 7, 'sol_engel_local_goods_retired_v2': 2}, name)
             before = rt.operations.copy()
             rt.run('sol_retire_location_scratch', loc)
             self.assertEqual(rt.operations, before)
@@ -382,7 +400,7 @@ class EngelTests(unittest.TestCase):
         rt.run('sol_refresh_country_substitution',c);self.finalize(rt,c)
         self.assertNotIn('sol_engel_nobles_good_wheat',l.variables)
         self.assertNotIn('sol_engel_nobles_max_good',l.variables)
-        self.assertEqual(l.variables['sol_engel_local_goods_retired_v2'],1)
+        self.assertEqual(l.variables['sol_engel_local_goods_retired_v2'],2)
         before=rt.operations['remove_variable'];rt.run('sol_engel_retire_location_goods',l)
         self.assertEqual(rt.operations['remove_variable'],before)
         rt.run('sol_clear_country_substitution',c);before=rt.operations['remove_variable'];rt.run('sol_clear_country_substitution',c)
@@ -392,7 +410,7 @@ class EngelTests(unittest.TestCase):
         rt,c,l,m=self.fixture();rt.run('sol_refresh_country_substitution',c)
         for p in ACTIVE_POOLS:
             for category in CLASSES:l.variables[f'sol_engel_factor_{p}_{category}']=0
-        l.variables['sol_pp_nobles_funds']=.00001
+        l.variables['sol_location_nobles_liquid_funds']=.00001
         rt.run('sol_engel_prepare_budget_location',l)
         amounts=[rt.value('sol_engel_nobles_'+x+'_display',l) for x in CLASSES]
         classes = independent_classes(_load_good_rows(), GROUPS, SUBSCRIBED, 'nobles')
@@ -433,8 +451,8 @@ class EngelTests(unittest.TestCase):
         for low_reference in (False,True):
             rt=FixedBudgetRuntime();c=Scope('country');l=Scope('location',owner=c,market=rt.market(dict.fromkeys(rt.prices,1)),pops={'nobles':1 if low_reference else .00001})
             for e in (*POOLS,'total'):
-                l.variables['sol_pp_'+e+'_funds']=0;l.variables['sol_pp_'+e+'_basket']=0
-            l.variables.update(sol_pp_ready=1,sol_pp_nobles_funds=.00001,sol_pp_nobles_basket=.00001)
+                l.variables['sol_location_'+e+'_liquid_funds']=0;l.variables['sol_pp_'+e+'_basket']=0
+            l.variables.update(sol_pp_ready=1,sol_location_nobles_liquid_funds=.00001,sol_pp_nobles_basket=.00001)
             for p0 in ACTIVE_POOLS:
                 for category in CLASSES:l.variables[f'sol_engel_factor_{p0}_{category}']=0
             if low_reference:
@@ -659,7 +677,7 @@ class EngelTests(unittest.TestCase):
                 rt, country, loc, market = self.fixture()
                 rt.effects.update(math)
                 if baseline:
-                    rt.effects.update({k: v for k, v in old.items() if k.startswith(('sol_pp_', 'sol_engel_'))})
+                    rt.effects.update({k: v for k, v in old.items() if k.startswith(('sol_pp_', 'sol_engel_', 'sol_location_'))})
                     for name in ('sol_compute_substitute_unit_spending', 'sol_compute_location_pop_demand', 'sol_solve_country_pop_demand', 'sol_solve_country_pop_demand_raw_only',
                                  'sol_solve_country_pop_demand_solver', 'sol_engel_finalize_country'):
                         rt.effects[name] = old[name]
@@ -831,7 +849,44 @@ class EngelTests(unittest.TestCase):
                     self.assertAlmostEqual(rt.value('sol_engel_nobles_need_share_display',scope),country.variables['sol_engel_nobles_need']/country.variables['sol_engel_nobles_sum'])
                 if target=='sol_jtg_compatibility_submod':self.assert_jtg_hud_cached_display(rt,country)
                 self.assert_lazy_snapshot_parity(rt, country, loc, paths)
+                self.assert_refresh_lifetimes(rt, country, loc, base)
                 print('Full Engel effects executed:',target)
+
+    def assert_refresh_lifetimes(self, rt, country, loc, base):
+        effects = ROOT / "src" / base / "in_game/common/scripted_effects"
+        for path in (effects / "A_SOL_economy_effects.txt", effects / "B_SOL_country_demand_solver.txt"):
+            for node in parse(path.read_text(encoding="utf-8-sig")):
+                if node.key.startswith(("sol_location_", "sol_country_demand_", "sol_vertex_", "sol_solve_country_pop_demand")):
+                    rt.effects[node.key] = node.value
+        rt.effects["sol_country_demand_log_refresh"] = []
+        country.human = True
+        for pop in POPS:
+            rt.maps[f"sol_market_good_spending_{pop}_wheat", id(loc.market)] = 1
+        rt.sum_base_spending(loc.market)
+        for size, strategy in ((1, 0), (5, 0), (5, 8)):
+            while len(country.locations) < size:
+                market = loc.market if len(country.locations) < 4 else None
+                country.locations.append(Scope("location", owner=country, market=market,
+                                               pops=loc.pops.copy(), variables={"input_nobles": 9}))
+            for place in country.locations:
+                place.variables.update(dict.fromkeys(RETIRED_LOCATION_VARS, 91))
+                place.variables["sol_engel_local_goods_retired_v2"] = 1
+            # Matrix replay tests the numerical selector. Force both downstream
+            # outcomes here, including the fallback that skips final application.
+            rt.effects["sol_country_demand_solve_approximation"] = parse(
+                f"set_variable = {{ name = sol_country_demand_selected_strategy value = {strategy} }}")
+            before_ordered = rt.operations["ordered_owned_location"]
+            rt.run("sol_solve_country_pop_demand", country)
+            self.assertEqual(country.variables["sol_country_demand_selected_strategy"], strategy)
+            self.assertEqual(rt.operations["ordered_owned_location"] - before_ordered, int(size >= 5))
+            self.assertFalse(rt.local_context)
+            self.assertFalse(getattr(rt, "local_maps", {}))
+            for place in country.locations:
+                self.assertFalse(set(place.variables).intersection(RETIRED_LOCATION_VARS), rt.target)
+            for estate in POOLS:
+                self.assertEqual(country.variables[f"sol_pp_{estate}_funds"], sum(
+                    place.variables[f"sol_location_{estate}_liquid_funds"] for place in country.locations
+                    if "sol_pp_ready" in place.variables))
 
     def assert_lazy_snapshot_parity(self, rt, country, loc, effect_paths):
         """Compare with the actual R4.2 target effects on the identical economic snapshot."""
@@ -863,7 +918,7 @@ class EngelTests(unittest.TestCase):
                 self.assertIn(key, loc.variables)
             old_loc = Scope('location', owner=country, market=loc.market,
                             pops=loc.pops.copy(), variables=loc.variables.copy())
-            eager.run('sol_pp_finalize_display', old_loc)
+            eager.run('sol_pp_prepare_location', old_loc)
             eager.run('sol_engel_prepare_budget_location', old_loc)
             # Live changes between anniversaries must leave every widget at the solved value.
             loc.pops = {'soldiers': 99}
@@ -887,7 +942,7 @@ class EngelTests(unittest.TestCase):
         count = rt.calls['sol_prepare_location_funds']
         rt.run('sol_compute_location_pop_demand', loc)
         self.assertEqual(rt.calls['sol_prepare_location_funds'], count + 1)
-        self.assertEqual(loc.variables['sol_pp_commoners_funds'], 2000)
+        self.assertEqual(rt.value('sol_pp_commoners_funds_display', loc), 2000)
         self.assertEqual(rt.value('sol_engel_ready_display', loc), 0)
         self.assertEqual(rt.value('sol_pp_ready_display', loc), 1)
 

@@ -248,7 +248,9 @@ def render_effects() -> str:
         pop = "local_sol_population_sum" if metric == "all" else population(metric)
         lines.append(f"\t\tchange_variable = {{ name = sol_ls_pop_{metric} add = scope:sol_ls_living_standard_location.{pop} }}")
         lines.append(f"\t\tchange_variable = {{ name = sol_ls_sol_total_{metric} add = scope:sol_ls_living_standard_location.var:{total} }}")
-    lines += ["\t}", "}", "", "sol_ls_finalize_country_living_standard = {",
+    lines += ["\t}", "\tsol_ls_clear_location_totals = yes", "}", "", "sol_ls_clear_location_totals = {",
+              *(f"\tremove_variable = {location_total(e)}" for e in (None, *ESTATES)),
+              "}", "", "sol_ls_finalize_country_living_standard = {",
               "\t# SOL and population totals are complete in both solver paths."]
     for metric in METRICS:
         name = public_name(metric)

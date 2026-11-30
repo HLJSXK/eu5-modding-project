@@ -33,6 +33,8 @@ SOL_EFFECTS = {
     # Read-only observer; test_sol_oos restricts its AST to logging and guards.
     "sol_oos_trace_country",
     "sol_compute_location_living_standard",
+    "sol_ls_clear_location_totals",
+    "sol_retire_location_scratch",
     "sol_ls_reset_country_living_standard",
     "sol_ls_accumulate_country_living_standard",
     "sol_ls_finalize_country_living_standard",
@@ -325,8 +327,8 @@ class LivingStandardTests(unittest.TestCase):
         solve(runtime, country)
         for place in country.locations:
             for estate in ESTATES:
-                self.assertAlmostEqual(place.variables[f"sol_location_{estate}_sol_total"],
-                                       place.variables[f"sol_location_{estate}_liquid_funds"] * 12)
+                self.assertNotIn(f"sol_location_{estate}_sol_total", place.variables)
+            self.assertNotIn("sol_location_sol_total", place.variables)
             self.assertAlmostEqual(place.variables["sol_location_sol"],
                                    place.variables["sol_location_liquid_funds"] * 12 / sum(place.pops.values()))
         self.assertAlmostEqual(country.variables["sol_ls_sol"], 12 * 12 / 3.75)
@@ -437,7 +439,7 @@ class LivingStandardTests(unittest.TestCase):
                 if not mentions_sol(effect):
                     continue
                 with self.subTest(target=target, effect=effect.key):
-                    self.assertIn(effect.key, SOL_EFFECTS, str(path))
+                    self.assertIn(effect.key.removeprefix("REPLACE:"), SOL_EFFECTS, str(path))
                 for node in walk([effect]):
                     if node.key in ("set_variable", "change_variable") and isinstance(node.value, list):
                         name = next(n.value for n in node.value if n.key == "name")

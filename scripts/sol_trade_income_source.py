@@ -56,7 +56,7 @@ def render_effects() -> str:
     lines += ["\t\t}"]
     for name in ("local_pool", "power_total", *(f"power_{e}" for e in ESTATES)):
         lines.append(f"\t\tremove_local_variable = sol_trade_{name}")
-    lines += ["\t}", "}", ""]
+    lines += ["\t}", "\tremove_variable = sol_location_trade_weight", "}", ""]
     return "\n".join(lines)
 
 
