@@ -93,6 +93,7 @@ def main() -> None:
         _run(["scripts/gen_sol_lshud.py", "--target", target_arg, *mode_args])
         for target in base_targets:
             _run(["scripts/gen_sol_obsession_trial.py", "--target", target, *mode_args])
+        _run(["scripts/gen_sol_obsession_situations.py", "--target", target_arg, *mode_args])
         _run(["scripts/gen_sol_goods_tooltip.py", "--target", target_arg, *mode_args])
         _run(["scripts/gen_sol_messages.py", "--target", target_arg, *mode_args])
 

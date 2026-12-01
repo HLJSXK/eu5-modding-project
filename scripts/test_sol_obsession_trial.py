@@ -70,6 +70,7 @@ class Scope:
     def __init__(self, **links):
         self.links = links
         self.variables = {}
+        self.modifiers = set()
 
 
 class Mirror:
@@ -172,6 +173,8 @@ class Mirror:
             return self.resolve(rhs, scope, prev) is not None
         if key == "has_variable":
             return rhs in scope.variables
+        if key == "has_country_modifier":
+            return rhs in scope.modifiers
         if key == "has_owner":
             return ("owner" in scope.links) == (rhs == "yes")
         if key == "has_global_variable":
@@ -206,6 +209,12 @@ class Mirror:
                 self.random_rolls += 1
                 assert all(weight == "1" and operator == "=" for weight, operator, _ in rhs)
                 self.run(rhs[self.random_choice][2], scope, prev)
+            elif key == "hidden_effect":
+                self.run(rhs, scope, prev)
+            elif key == "add_country_modifier":
+                scope.modifiers.add(next(value for field, _, value in rhs if field == "modifier"))
+            elif key == "remove_country_modifier":
+                scope.modifiers.discard(rhs)
             elif (key.startswith(("set_", "change_", "remove_")) and key.endswith("variable")
                   and key != "remove_list_global_variable"):
                 target = self.local if "_local_" in key else self.globals if "_global_" in key else scope.variables
@@ -281,9 +290,12 @@ def test_main_runtime_has_distinct_files_and_symbols(target):
     for name, expected in runtime.items():
         path = root / name
         assert path.read_bytes() == expected
-        assert list(root.rglob(path.name)) == [path]
         if path.suffix == ".dds":
+            # Situation and map-mode icons have independent key-based lookup paths.
+            situation_icon = root / "main_menu/gfx/interface/icons/situations" / path.name
+            assert set(root.rglob(path.name)) == {path, situation_icon}
             continue
+        assert list(root.rglob(path.name)) == [path]
         assert expected.startswith(b"\xef\xbb\xbf")
         source = expected.decode("utf-8-sig")
         pattern = (r"^[ \t]+([^:\s]+):" if path.suffix == ".yml"
@@ -804,7 +816,7 @@ def test_emitted_country_acquisition_and_guard(coffee, tea, incumbent, capped):
 
 @pytest.mark.parametrize("good", trial.GOODS)
 @pytest.mark.parametrize("choice,outcome", [(0, -1), (1, 0), (2, 1)])
-def test_wave_latches_at_twenty_percent_and_resolves_once_after_full_cooldown(good, choice, outcome):
+def test_wave_latches_at_twenty_percent_and_resolves_once_after_minimum_wave_age(good, choice, outcome):
     mirror = Mirror(random_choice=choice)
     country, _ = mirror_country([0] * 20, [0] * 20)
     hot, seen, result = [f"sol_obs_{field}_{good}" for field in ("hot20", "wave_seen", "outcome")]
@@ -819,6 +831,11 @@ def test_wave_latches_at_twenty_percent_and_resolves_once_after_full_cooldown(go
         assert not mirror.local
 
     country.variables[hot] = 0
+    months = f"sol_obs_wave_months_{good}"
+    while country.variables[months] < 23:
+        mirror.effect("sol_obs_update_country", country)
+        assert result not in country.variables
+        assert mirror.random_rolls == 0
     mirror.effect("sol_obs_update_country", country)
     assert country.variables[result] == outcome
     assert mirror.resolve(result, country, None) == outcome
@@ -832,14 +849,17 @@ def test_wave_latches_at_twenty_percent_and_resolves_once_after_full_cooldown(go
         assert country.variables[result] == outcome
         assert mirror.random_rolls == 1
 
-    country.variables.update(sol_obs_tea_pivot_done=1, sol_obs_tea_mult_until=670)
+    stance = f"sol_obs_stance_{good}"
+    policy = f"sol_obs_policy_{good}"
+    country.variables.update({stance: 5, policy: 2, "sol_obs_tea_pivot_done": 1, "sol_obs_tea_mult_until": 670})
     country.links["num_locations"] = 0
     mirror.effect("sol_obs_update_country", country)
     assert seen not in country.variables
-    assert result not in country.variables
+    assert country.variables[result] == outcome
+    assert not {months, stance, policy} & country.variables.keys()
     assert "sol_obs_tea_pivot_done" not in country.variables
     assert "sol_obs_tea_mult_until" not in country.variables
-    assert mirror.resolve(result, country, None) == 0
+    assert mirror.resolve(result, country, None) == outcome
     assert not mirror.local
 
 

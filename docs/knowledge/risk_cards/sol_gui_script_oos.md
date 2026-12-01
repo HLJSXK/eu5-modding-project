@@ -49,3 +49,9 @@
 `scripts/test_sol_economy_cadence.py` 离线执行真实生命周期入口，覆盖大厅前不重算、选国后重算、SOL 开关、新局无迁移提示、AI 不消费提示、全体人类一次通知、旧标记不干扰、读档保留去重标记和旧 GUI 引用清除。联机新局、暂停读档和继续运行后的脉冲仍需实机验收；离线检查不证明运行时同步。
 
 stable 仍依赖 CMF；若依赖本身继续使用 GUI scripted-GUI 桥接，仅清除 SOL 的三个入口不能证明整个模组组合已无这类路径。需分别审计依赖版本，不能宣称整个组合 OOS 已修复。
+
+## Obsession situations (2026-11-30)
+
+The coffee, tea, and tobacco panels read cached counters and country state through guarded script values. Native `on_start`, `on_monthly`, and `on_ended` own the situation lifecycle, and native generic actions own policy changes. The runtime totals reuse the monthly country cleanup pass. The independent observer trial ships the resolver and policy-variable cleanup without references to situation-only modifiers.
+
+The situation generator owns the AI-list entries, additive message types, and all five message localization suffixes together. The EU5 1.4 source references are `common/situations/black_death.txt`, `common/generic_actions/black_death.txt`, and `in_game/gui/panels/situation/common.gui`. Offline tests exercise the emitted scripts and package registrations. The shared renderer previews the panel with sample data.
