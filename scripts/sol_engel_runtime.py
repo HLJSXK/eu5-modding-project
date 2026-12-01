@@ -94,8 +94,8 @@ PP_UI_FIELDS = ('y', 'balance', 'negative', 'positive', 'cursor_left', 'cursor_r
 
 
 def display_schema(goods, *, profile=None, target='stable'):
-    """Versioned, target-resolved identity for precomputed presentation values."""
-    return goods_order_schema(goods, profile=profile, target=target) + 300000000
+    """Target-specific snapshot contract for read-only presentation values."""
+    return goods_order_schema(goods, profile=profile, target=target) + 300000001
 
 
 def engel_display_schema(goods, *, profile=None, target='stable'):
@@ -114,8 +114,9 @@ def render_ui_ready(goods, *, profile=None, target='stable'):
 
 
 def purchasing_power_effects(rows, schema):
-    """Prepare final display values only at the existing location/country refresh."""
+    """Snapshot the fixed baskets and funds and publish the map balance."""
     out=['sol_pp_prepare_location = {',
+         'remove_variable = sol_engel_ui_schema',
          'if = { limit = { is_land = yes exists = owner exists = market }',
          setv('sol_pp_ready','1'),setv('sol_pp_total_funds','0'),setv('sol_pp_total_basket','0')]
     for estate in POOLS:
@@ -123,32 +124,30 @@ def purchasing_power_effects(rows, schema):
                 setv(f'sol_pp_{estate}_basket',calc('value = 0 '+reference_terms(rows,estate)))]
         for field in ('funds','basket'):
             out += [f'change_variable = {{ name = sol_pp_total_{field} add = var:sol_pp_{estate}_{field} }}']
-    out += ['sol_pp_finalize_display = yes','}', 'else = { sol_pp_clear = yes }', '}', 'sol_pp_reset_country = {','remove_variable = sol_pp_ui_schema',setv('sol_pp_ready','1')]
-    for estate in (*POOLS,'total'):
-        for field in ('funds','basket'): out += [setv(f'sol_pp_{estate}_{field}','0')]
-    out += ['}', 'sol_pp_accumulate_country = {','if = { limit = { has_variable = sol_pp_ready }','save_scope_as = sol_pp_location','owner = {']
-    for estate in (*POOLS,'total'):
-        for field in ('funds','basket'):
-            out += [f'change_variable = {{ name = sol_pp_{estate}_{field} add = scope:sol_pp_location.var:sol_pp_{estate}_{field} }}']
-    out += ['}', '}', '}', 'sol_pp_finalize_display = {','remove_variable = sol_pp_ui_schema',
-            'if = { limit = { has_variable = sol_pp_ready }']
-    for estate in (*POOLS,'total'):
-        prefix=f'sol_pp_{estate}'
-        out += [f'if = {{ limit = {{ var:{prefix}_basket > 0 }}',
-                setv(prefix+'_y',calc(f'value = var:{prefix}_funds divide = var:{prefix}_basket')),
-                setv(prefix+'_balance',calc(f'value = var:{prefix}_y subtract = 1')),
-                setv(prefix+'_negative',calc(f'value = var:{prefix}_y min = 0 max = 1 multiply = -1 add = 1')),
-                setv(prefix+'_positive',calc(f'value = var:{prefix}_balance min = 0 max = 2 divide = 2')),
-                setv(prefix+'_cursor_left',calc(
-                    f'value = var:{prefix}_y min = 0 max = 1 divide = 2 '
-                    f'if = {{ limit = {{ var:{prefix}_balance > 0 }} value = var:{prefix}_positive divide = 2 add = 0.5 }} '
-                    'min = 0 max = 1 multiply = 10000 floor = yes')),
-                setv(prefix+'_cursor_right',calc(f'value = 10000 subtract = var:{prefix}_cursor_left')),
-                '}', 'else = {']
+    out += ['sol_pp_finalize_display = yes', '}', 'else = { sol_pp_clear = yes if = { limit = { OR = { has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_nobles_y } } sol_engel_clear_location = yes } }', '}',
+            'sol_pp_reset_country = {', 'remove_variable = sol_pp_ui_schema', setv('sol_pp_ready','1')]
+    for estate in (*POOLS, 'total'):
+        for field in ('funds', 'basket'):
+            out.append(setv(f'sol_pp_{estate}_{field}', '0'))
+    out += ['}', 'sol_pp_accumulate_country = {', 'if = { limit = { has_variable = sol_pp_ready }',
+            'save_scope_as = sol_pp_location', 'owner = {']
+    for estate in (*POOLS, 'total'):
+        for field in ('funds', 'basket'):
+            name = f'sol_pp_{estate}_{field}'
+            out.append(f'change_variable = {{ name = {name} add = scope:sol_pp_location.var:{name} }}')
+    out += ['}', '}', '}', 'sol_pp_finalize_display = {',
+            'if = { limit = { has_variable = sol_pp_ready }',
+            'if = { limit = { has_variable = sol_pp_total_y }']
+    # Retire eager fields once on the first refresh of a pre-A2 save.
+    for estate in (*POOLS, 'total'):
         for field in PP_UI_FIELDS:
-            out.append(setv(prefix+'_'+field, '5000' if field.startswith('cursor_') else '0'))
-        out.append('}')
-    out += [setv('sol_pp_ui_schema',str(schema)),'}','}', 'sol_pp_clear = {','remove_variable = sol_pp_ready','remove_variable = sol_pp_ui_schema']
+            if (estate, field) != ('total', 'balance'):
+                out.append(f'remove_variable = sol_pp_{estate}_{field}')
+    out += ['}', setv('sol_pp_total_balance', calc(
+        'value = 0 if = { limit = { var:sol_pp_total_basket > 0 } '
+        'value = var:sol_pp_total_funds divide = var:sol_pp_total_basket subtract = 1 }')),
+        setv('sol_pp_ui_schema', str(schema)), '}', '}', 'sol_pp_clear = {',
+        'remove_variable = sol_pp_ready', 'remove_variable = sol_pp_ui_schema']
     for estate in (*POOLS,'total'):
         for field in ('funds','basket',*PP_UI_FIELDS): out += [f'remove_variable = sol_pp_{estate}_{field}']
     out += ['}']
@@ -176,7 +175,7 @@ def render_target_goods_ready(goods, *, profile=None, target='stable'):
             ' } }\n')
 
 
-def budget_target_effects(rows, groups, subscriptions, tables, *, profile=None, target='stable'):
+def budget_target_effects(rows, *, profile=None, target='stable'):
     """Read existing curves/funds and retain allocation targets; never recompute goods at locations."""
     goods=[g for g,_,_ in rows]
     schema=goods_order_schema(goods,profile=profile,target=target)
@@ -185,8 +184,6 @@ def budget_target_effects(rows, groups, subscriptions, tables, *, profile=None, 
     tiers=good_tier_ids(goods,profile=profile)
     fields=('basket','y','segment','fraction','funds','sum',*CLASSES)
     active_pools=[e for e in POOLS if any(round(q[p],5)>0 for _,_,q in rows for p in POPS if pool(p)==e)]
-    def sum_terms(terms):
-        return terms[0]+' '+ ' '.join('add = { '+t+' }' for t in terms[1:]) if terms else 'value = 0'
     out=['sol_engel_clear_budget = {','remove_variable = sol_engel_budget_v2_ready',
          'remove_variable = sol_engel_ready','remove_variable = sol_engel_active',
          'remove_variable = sol_engel_funds_prepared','remove_variable = sol_engel_ui_schema']
@@ -201,18 +198,21 @@ def budget_target_effects(rows, groups, subscriptions, tables, *, profile=None, 
         out += [f'remove_variable = sol_engel_{estate}_good_{g}' for g in goods]
     out += ['}',setv('sol_engel_local_goods_retired_v2','1'),'}','}',
             'sol_engel_clear_location = {','sol_engel_clear_budget = yes','sol_engel_retire_location_goods = yes']
+    for pop in POPS:
+        if pool(pop) in ACTIVE_POOLS:
+            out.append(f'remove_variable = sol_engel_snapshot_{pop}')
     for pop in (*POPS, 'commoners'):
         out += [f'remove_variable = sol_engel_factor_{pop}_{c}' for c in CLASSES]
     out += ['}', 'sol_engel_clear_country = {',
             'set_local_variable = { name = sol_engel_clear_needed value = 0 }',
-            'if = { limit = { OR = { has_variable = sol_engel_ready has_variable = sol_engel_active has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_target_goods_v2_ready has_variable = sol_engel_goods_order_v3_ready has_variable = sol_engel_goods_ui_schema has_variable = sol_engel_ui_schema } } set_local_variable = { name = sol_engel_clear_needed value = 1 } }']
+            'if = { limit = { OR = { has_variable = sol_engel_locations_prepared has_variable = sol_engel_ready has_variable = sol_engel_active has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_target_goods_v2_ready has_variable = sol_engel_goods_order_v3_ready has_variable = sol_engel_goods_ui_schema has_variable = sol_engel_ui_schema } } set_local_variable = { name = sol_engel_clear_needed value = 1 } }']
     for estate in (*POOLS,'total'):
         for family in ('amounts','shares','bars'):
             name=f'sol_engel_{estate}_goods_{family}'
             out += [f'if = {{ limit = {{ has_variable_map = {name} }}',
                     f'if = {{ limit = {{ variable_map_size = {{ name = {name} value > 0 }} }} set_local_variable = {{ name = sol_engel_clear_needed value = 1 }} }}','}']
     out += ['if = { limit = { local_var:sol_engel_clear_needed = 1 }',
-            'sol_engel_clear_budget = yes','sol_engel_clear_country_targets = yes',
+            'remove_variable = sol_engel_locations_prepared','sol_engel_clear_budget = yes','sol_engel_clear_country_targets = yes',
             'every_owned_location = { sol_engel_clear_location = yes }','sol_engel_clear_maps = yes','}','remove_local_variable = sol_engel_clear_needed','}',
             'sol_engel_clear_country_targets = {','remove_variable = sol_engel_target_goods_v2_ready','remove_variable = sol_engel_goods_order_v3_ready','remove_variable = sol_engel_goods_ui_schema','clear_variable_list = sol_engel_empty_goods_order']
     for estate in (*POOLS,'total'):
@@ -240,7 +240,7 @@ def budget_target_effects(rows, groups, subscriptions, tables, *, profile=None, 
         for name in ('sol_engel_reset_country_targets', 'sol_engel_publish_country_targets',
                      'sol_engel_prepare_budget_location', 'sol_engel_finalize_display'):
             out += [name + ' = {', *invalidate, '}']
-        out += country_budget_effects(invalidate, ['remove_variable = sol_engel_funds_prepared', *invalidate], invalidate)
+        out += country_budget_effects(invalidate, invalidate, invalidate)
         return out
     supported = {estate: [g for g, _, q in rows if any(pool(p) == estate and round(q[p], 5) > 0 for p in POPS)]
                  for estate in active_pools}
@@ -284,69 +284,68 @@ def budget_target_effects(rows, groups, subscriptions, tables, *, profile=None, 
     for g in goods:
         out += [f'remove_from_global_variable_map = {{ name = sol_engel_goods_tier key = goods:{g} }}',f'add_to_global_variable_map = {{ name = sol_engel_goods_tier key = goods:{g} value = {tiers[g]} }}']
     out += [f'set_global_variable = {{ name = sol_engel_goods_tier_schema value = {schema} }}','}','remove_local_variable = sol_engel_metadata_missing','}', 'sol_engel_prepare_budget_location = {',
-            'sol_engel_retire_location_goods = yes','remove_variable = sol_engel_budget_v2_ready',
-            'if = { limit = { exists = market exists = owner has_variable = sol_pp_ready }']
-    for estate in (*POOLS,'total'):
-        for field in ('sum',*CLASSES):out += [setv(f'sol_engel_{estate}_{field}','0')]
-        for field in ('basket','funds'):out += [setv(f'sol_engel_{estate}_{field}',f'var:sol_pp_{estate}_{field}')]
-    for estate in active_pools:
-        pops=[p for p in POPS if pool(p)==estate]
-        out += [f'if = {{ limit = {{ var:sol_engel_{estate}_basket > 0 var:sol_engel_{estate}_funds > 0 }}']
-        costs={p:[sum(round(q[p],5)*price*class_shares(groups,subscriptions,p,g)[i] for g,price,q in rows) for i in range(3)] for p in pops}
-        for i,c in enumerate(CLASSES):
-            terms=sum_terms([f'value = num_pop_type:{p} multiply = {fmt(costs[p][i])} multiply = var:sol_engel_factor_{estate}_{c}' for p in pops if costs[p][i]>0])
-            out += [f'set_local_variable = {{ name = sol_engel_budget_{c} value = {{ {terms} }} }}']
-        out += ['set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }']
-        # Tiny positive funds may quantize every first-segment factor to zero.
-        # Reuse that segment's generated endpoint proportions rather than inventing a denominator.
-        out += ['if = { limit = { local_var:sol_engel_budget_weight <= 0 }']
-        for i,c in enumerate(CLASSES):
-            terms=sum_terms([f'value = num_pop_type:{p} multiply = {fmt(100000*costs[p][i]*(tables[estate][0][i][0]*float(BREAKPOINTS[1])+tables[estate][0][i][1]))}' for p in pops if costs[p][i]>0])
-            out += [f'set_local_variable = {{ name = sol_engel_budget_{c} value = {{ {terms} }} }}']
-        out += ['set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }','}',
-                'if = { limit = { local_var:sol_engel_budget_weight > 0 }',
-                setv(f'sol_engel_{estate}_need',calc(f'value = var:sol_engel_{estate}_funds multiply = local_var:sol_engel_budget_need divide = local_var:sol_engel_budget_weight min = 0 max = var:sol_engel_{estate}_funds')),
-                f'set_local_variable = {{ name = sol_engel_budget_remaining value = {{ value = var:sol_engel_{estate}_funds subtract = var:sol_engel_{estate}_need min = 0 }} }}',
-                setv(f'sol_engel_{estate}_daily',calc(f'value = var:sol_engel_{estate}_funds multiply = local_var:sol_engel_budget_daily divide = local_var:sol_engel_budget_weight min = 0 max = local_var:sol_engel_budget_remaining')),
-                setv(f'sol_engel_{estate}_luxury',calc(f'value = local_var:sol_engel_budget_remaining subtract = var:sol_engel_{estate}_daily min = 0')),
-                setv(f'sol_engel_{estate}_sum',f'var:sol_engel_{estate}_funds'),'}','}']
-    for i,estate in enumerate(active_pools):
-        for field in ('sum',*CLASSES):out += [setv(f'sol_engel_total_{field}',f'var:sol_engel_{estate}_{field}') if i==0 else f'change_variable = {{ name = sol_engel_total_{field} add = var:sol_engel_{estate}_{field} }}']
-    out += [f'remove_local_variable = sol_engel_budget_{x}' for x in (*CLASSES,'weight','remaining')]
-    out += ['sol_engel_finalize_display = yes',setv('sol_engel_budget_v2_ready','1'),setv('sol_engel_ready','1'),'}','else = { sol_engel_clear_location = yes }','}']
-    reset = ['remove_variable = sol_engel_budget_v2_ready']
+            'sol_engel_retire_location_goods = yes',
+            'if = { limit = { exists = market exists = owner has_variable = sol_pp_ready }',
+            'if = { limit = { has_variable = sol_engel_total_sum }']
+    # Economic basket/y/segment/fraction and factors belong to the solver.
+    for estate in (*POOLS, 'total'):
+        if estate == 'total':
+            out.append('remove_variable = sol_engel_total_basket')
+        for field in ('sum', 'funds', *CLASSES, *(c+'_share' for c in CLASSES)):
+            out.append(f'remove_variable = sol_engel_{estate}_{field}')
+    out += ['}']
+    for pop in POPS:
+        if pool(pop) in active_pools:
+            out.append(setv(f'sol_engel_snapshot_{pop}', f'num_pop_type:{pop}'))
+    out += ['sol_engel_finalize_display = yes', '}', 'else = { sol_engel_clear_location = yes }', '}']
+    reset = ['remove_variable = sol_engel_budget_v2_ready',
+             'if = { limit = { has_variable = sol_engel_total_need_share }']
+    for estate in (*POOLS, 'total'):
+        for field in ('basket', 'funds', *(c+'_share' for c in CLASSES)):
+            reset.append(f'remove_variable = sol_engel_{estate}_{field}')
+    reset.append('}')
+    accumulate = []
     finish = []
     for estate in (*POOLS, 'total'):
         for field in ('sum', *CLASSES):
-            reset.append(setv(f'sol_engel_{estate}_{field}', '0'))
-        for field in ('basket', 'funds'):
-            pp = f'sol_pp_{estate}_{field}'
-            value = calc(f'value = 0 if = {{ limit = {{ has_variable = {pp} }} value = var:{pp} }}')
-            finish.append(setv(f'sol_engel_{estate}_{field}', value))
-    accumulate = [
-        'remove_variable = sol_engel_funds_prepared',
-        'sol_engel_prepare_budget_location = yes',
-        'if = { limit = { has_variable = sol_engel_budget_v2_ready }',
-        'save_scope_as = sol_engel_budget_location', 'owner = {',
-    ]
-    for estate in active_pools:
-        for field in ('sum', *CLASSES):
             name = f'sol_engel_{estate}_{field}'
-            accumulate.append(f'change_variable = {{ name = {name} add = scope:sol_engel_budget_location.var:{name} }}')
-    accumulate += ['}', '}']
-    for i, estate in enumerate(active_pools):
-        for field in ('sum', *CLASSES):
-            total = f'sol_engel_total_{field}'
-            amount = f'var:sol_engel_{estate}_{field}'
-            finish.append(setv(total, amount) if i == 0 else f'change_variable = {{ name = {total} add = {amount} }}')
-    finish += ['sol_engel_finalize_display = yes', setv('sol_engel_budget_v2_ready', '1'), setv('sol_engel_ready', '1')]
+            reset.append(setv(name, '0'))
+            if estate in active_pools:
+                finish.append(f'change_variable = {{ name = sol_engel_total_{field} add = var:{name} }}')
+    # On a human solve, normalize each pool once and aggregate directly into the owner.
+    # Tooltip getters use the very same weights, clamp order and residual.
+    for estate in active_pools:
+        funds = f'var:sol_pp_{estate}_funds'
+        weight = 'local_var:sol_engel_budget_weight'
+        accumulate += [f'if = {{ limit = {{ var:sol_pp_{estate}_basket > 0 {funds} > 0 }}']
+        for mode in ('weight', 'fallback'):
+            if mode == 'fallback':
+                accumulate.append(f'if = {{ limit = {{ {weight} <= 0 }}')
+            for c in CLASSES:
+                accumulate.append(f'set_local_variable = {{ name = sol_engel_budget_{c} value = sol_engel_{mode}_{estate}_{c} }}')
+            accumulate.append('set_local_variable = { name = sol_engel_budget_weight value = { value = local_var:sol_engel_budget_need add = local_var:sol_engel_budget_daily add = local_var:sol_engel_budget_luxury } }')
+            if mode == 'fallback':
+                accumulate.append('}')
+        accumulate.append(f'if = {{ limit = {{ {weight} > 0 }}')
+        remaining = funds
+        for c in ('need', 'daily'):
+            amount = f'local_var:sol_engel_budget_{c}'
+            formula = budget_fraction(funds, amount, weight, remaining)
+            accumulate.append(f'set_local_variable = {{ name = sol_engel_budget_{c} value = {{ {formula} }} }}')
+            accumulate.append(f'set_local_variable = {{ name = sol_engel_budget_remaining value = {{ value = {remaining} subtract = {amount} min = 0 }} }}')
+            remaining = 'local_var:sol_engel_budget_remaining'
+        accumulate += ['owner = {',
+                       f'change_variable = {{ name = sol_engel_{estate}_sum add = scope:sol_engel_budget_location.var:sol_pp_{estate}_funds }}']
+        for c in CLASSES:
+            amount = remaining if c == 'luxury' else f'local_var:sol_engel_budget_{c}'
+            accumulate.append(f'change_variable = {{ name = sol_engel_{estate}_{c} add = {amount} }}')
+        accumulate += ['}', '}', '}']
+    accumulate.insert(0, 'save_scope_as = sol_engel_budget_location')
+    accumulate.extend(f'remove_local_variable = sol_engel_budget_{field}' for field in (*CLASSES, 'weight', 'remaining'))
+    finish.append('sol_engel_finalize_display = yes')
     out += country_budget_effects(reset, accumulate, finish)
-    out += ['sol_engel_finalize_display = {','remove_variable = sol_engel_ui_schema']
-    for estate in (*POOLS, 'total'):
-        for category in CLASSES:
-            out += [setv(f'sol_engel_{estate}_{category}_share','0'),
-                    f'if = {{ limit = {{ var:sol_engel_{estate}_sum > 0 }} '+setv(f'sol_engel_{estate}_{category}_share',calc(f'value = var:sol_engel_{estate}_{category} divide = var:sol_engel_{estate}_sum'))+' }']
-    out += [setv('sol_engel_ui_schema',str(ui_schema)),'}']
+    out += ['sol_engel_finalize_display = {', setv('sol_engel_budget_v2_ready','1'),
+            setv('sol_engel_ready','1'), setv('sol_engel_ui_schema',str(ui_schema)), '}']
     return out
 
 
@@ -355,17 +354,22 @@ def country_budget_effects(reset, accumulate, finish):
     enabled = 'sol_substitution_is_on = yes num_locations > 0'
     return [
         'sol_engel_begin_country_budget = {',
-        f'if = {{ limit = {{ {enabled} }}', *reset, setv(prepared, '1'), '}',
+        f'if = {{ limit = {{ is_human = yes {enabled} }}', *reset, setv(prepared, '1'), '}',
         f'else = {{ remove_variable = {prepared} }}', '}',
         'sol_engel_accumulate_budget_location = {',
-        f'if = {{ limit = {{ owner = {{ has_variable = {prepared} }} }}', *accumulate, '}', '}',
+        f'if = {{ limit = {{ sol_engel_ready_display > 0 owner = {{ is_human = yes has_variable = {prepared} }} }}',
+        *accumulate, '}', '}',
         'sol_engel_finalize_country = {',
-        f'if = {{ limit = {{ {enabled} }}',
+        f'if = {{ limit = {{ is_human = yes {enabled} }}',
         f'if = {{ limit = {{ NOT = {{ has_variable = {prepared} }} }}',
         'sol_engel_begin_country_budget = yes',
-        'every_owned_location = { limit = { is_land = yes } sol_engel_accumulate_budget_location = yes }', '}',
+        'every_owned_location = { limit = { is_land = yes }',
+        'if = { limit = { exists = market } sol_engel_accumulate_budget_location = yes }',
+        'else = { sol_engel_clear_location = yes }', '}', '}',
         f'remove_variable = {prepared}', *finish, '}',
-        f'else = {{ remove_variable = {prepared} sol_engel_clear_country = yes }}', '}',
+        f'else_if = {{ limit = {{ OR = {{ sol_substitution_is_on = no num_locations <= 0 }} }} remove_variable = {prepared} sol_engel_clear_country = yes }}',
+        'else_if = { limit = { OR = { has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_ui_schema '
+        f'has_variable = {prepared} }} }} remove_variable = {prepared} sol_engel_clear_budget = yes }}', '}',
     ]
 
 
@@ -406,7 +410,9 @@ def render_runtime(rows, groups, subscriptions, *, diet=None, profile=None, targ
         out.extend(setv(prefix+'_'+field, '0') for field in ('y', 'segment', 'fraction'))
         out.extend(setv(f'sol_engel_factor_{estate}_{c}', '1') for c in CLASSES)
         out.append('}')
-    out += ['}'] + budget_target_effects(rows, groups, subscriptions, tables,profile=profile,target=target)
+    if ENGEL_DISPLAY_STATS:
+        out.append('sol_engel_prepare_budget_location = yes')
+    out += ['}'] + budget_target_effects(rows, profile=profile,target=target)
     # Compatibility generators prefix only top-level definitions with REPLACE:.
     # Keep calls nested so they cannot be mistaken for replacement declarations.
     indented=[]
@@ -431,21 +437,117 @@ def render_good_display_values(good):
     return '\n'.join(out)+'\n'
 
 
+def render_budget_weights(rows, groups, subscriptions, *, replace=False):
+    """Target-specific coefficients, with the legacy per-pop multiplication order."""
+    tables = coefficients(rows, groups, subscriptions)
+    out = []
+    for estate in ACTIVE_POOLS:
+        for i, category in enumerate(CLASSES):
+            slope, intercept = tables[estate][0][i]
+            normal, fallback = [], []
+            for pop in POPS:
+                if pool(pop) != estate:
+                    continue
+                cost = sum(round(q[pop], 5) * price * class_shares(groups, subscriptions, pop, g)[i]
+                           for g, price, q in rows)
+                if cost > 0:
+                    count = f'value = var:sol_engel_snapshot_{pop} multiply = '
+                    normal.append(count + fmt(cost) + f' multiply = var:sol_engel_factor_{estate}_{category}')
+                    fallback.append(count + fmt(100000 * cost * (slope * float(BREAKPOINTS[1]) + intercept)))
+            for mode, terms in (('weight', normal), ('fallback', fallback)):
+                name = f'sol_engel_{mode}_{estate}_{category}'
+                body = ' '.join([terms[0], *(f'add = {{ {term} }}' for term in terms[1:])]) if terms else 'value = 0'
+                out.append(f'{"REPLACE:" if replace else ""}{name} = {{ {body} }}')
+    return '\n'.join(out) + '\n'
+
+
+def budget_fraction(funds, amount, weight, ceiling):
+    return f'value = {funds} multiply = {amount} divide = {weight} min = 0 max = {ceiling}'
+
+
+def local_budget_values(estate):
+    """Pure calculations on the six population snapshots, PP inputs and factors."""
+    prefix = f'sol_engel_local_{estate}'
+    funds = f'var:sol_pp_{estate}_funds'
+    eligible = f'var:sol_pp_{estate}_basket > 0 {funds} > 0'
+    out = []
+    for mode in ('weight', 'fallback'):
+        weights = f'sol_engel_{mode}_{estate}'
+        out.append(f'{weights}_sum = {{ value = {weights}_need add = {weights}_daily add = {weights}_luxury }}')
+    # Retain the old endpoint fallback for tiny funds whose normal weights truncate to zero.
+    for field in ('sum', 'need', 'daily'):
+        parts = [f'{prefix}_{field} = {{ value = 0 if = {{ limit = {{ {eligible} }}']
+        for mode, branch in (('weight', 'if'), ('fallback', 'else_if')):
+            weights = f'sol_engel_{mode}_{estate}'
+            parts.append(f'{branch} = {{ limit = {{ {weights}_sum > 0 }}')
+            if field != 'sum':
+                bound = funds if field == 'need' else calc(f'value = {funds} subtract = {prefix}_need min = 0')
+                parts.append(budget_fraction(funds, f'{weights}_{field}', f'{weights}_sum', bound))
+            else:
+                parts.append(f'value = {funds}')
+            parts.append('}')
+        out.append(' '.join([*parts, '} }']))
+    out.append(f'{prefix}_luxury = {{ value = {prefix}_sum subtract = {prefix}_need min = 0 subtract = {prefix}_daily min = 0 }}')
+    return out
+
+
+def pp_display_values(estate):
+    prefix = f'sol_pp_{estate}'
+    basket = f'var:{prefix}_basket'
+    ratio = f'value = var:{prefix}_funds divide = {basket}'
+    balance = f'{prefix}_balance_display'
+    formulas = {
+        'y': ratio,
+        'negative': ratio + ' min = 0 max = 1 multiply = -1 add = 1',
+        'positive': f'value = {balance} min = 0 max = 2 divide = 2',
+        'cursor_left': (ratio + ' min = 0 max = 1 divide = 2 '
+                        f'if = {{ limit = {{ {balance} > 0 }} value = {prefix}_positive_display divide = 2 add = 0.5 }} '
+                        'min = 0 max = 1 multiply = 10000 floor = yes'),
+        'cursor_right': f'value = 10000 subtract = {prefix}_cursor_left_display',
+    }
+    if estate != 'total':
+        formulas['balance'] = ratio + ' subtract = 1'
+    out = []
+    cached = ('funds', 'basket', 'balance') if estate == 'total' else ('funds', 'basket')
+    for field in cached:
+        name = f'{prefix}_{field}'
+        out.append(f'{name}_display = {{ value = 0 if = {{ limit = {{ sol_pp_ui_ready_display > 0 has_variable = {name} }} value = var:{name} }} }}')
+    for field, formula in formulas.items():
+        default = 5000 if field.startswith('cursor_') else 0
+        out.append(f'{prefix}_{field}_display = {{ value = 0 if = {{ limit = {{ sol_pp_ui_ready_display > 0 }} '
+                   f'value = {default} if = {{ limit = {{ {basket} > 0 }} {formula} }} }} }}')
+    return out
+
+
 def render_display_values(extra_goods=(), *, profile=None, target="stable"):
     from sol_goods_order import PRIMARY_GROUP
     base_goods = tuple(PRIMARY_GROUP) if profile is None else tuple(profile.goods)
     goods = tuple(dict.fromkeys((*base_goods, *extra_goods)))
-    out=['# Precomputed presentation values; guarded variable reads only, no GUI ratios.']
-    out += [render_ui_ready(goods,profile=profile,target=target)]
-    out += ['sol_pp_ready_display = { value = sol_pp_ui_ready_display }']
-    for estate in (*POOLS,'total'):
-        for field in ('funds','basket',*PP_UI_FIELDS):
-            name=f'sol_pp_{estate}_{field}'
-            out += [f'{name}_display = {{ value = 0 if = {{ limit = {{ sol_pp_ui_ready_display > 0 has_variable = {name} }} value = var:{name} }} }}']
-    for estate in (*POOLS,'total'):
-        for field in ('basket','funds','sum','segment',*CLASSES,*(c+'_share' for c in CLASSES)):
-            name=f'sol_engel_{estate}_{field}'
-            out += [f'{name}_display = {{ value = 0 if = {{ limit = {{ sol_engel_ui_ready_display > 0 has_variable = sol_engel_budget_v2_ready has_variable = {name} }} value = var:{name} }} }}']
+    out = ['# Read-only tooltip formulas use the last synchronized economic snapshot.',
+           render_ui_ready(goods, profile=profile, target=target),
+           'sol_pp_ready_display = { value = sol_pp_ui_ready_display }']
+    for estate in ACTIVE_POOLS:
+        out.extend(local_budget_values(estate))
+    for field in ('sum', *CLASSES):
+        terms = ' '.join(f'add = sol_engel_local_{estate}_{field}' for estate in ACTIVE_POOLS)
+        out.append(f'sol_engel_local_total_{field} = {{ value = 0 {terms} }}')
+    for estate in (*POOLS, 'total'):
+        out.extend(pp_display_values(estate))
+        prefix = f'sol_engel_{estate}'
+        for field in ('funds', 'basket', 'segment'):
+            name = f'{prefix}_{field}'
+            source = name if field == 'segment' else f'sol_pp_{estate}_{field}'
+            out.append(f'{name}_display = {{ value = 0 if = {{ limit = {{ sol_engel_ready_display > 0 has_variable = {source} }} value = var:{source} }} }}')
+        for field in ('sum', *CLASSES):
+            name = f'{prefix}_{field}'
+            # New location snapshots carry counts. Country scopes hold the amount-weighted sums.
+            local = f'sol_engel_local_{estate}_{field}' if estate != 'tribesmen' else '0'
+            out.append(f'{name}_display = {{ value = 0 if = {{ limit = {{ sol_engel_ready_display > 0 }} '
+                       f'if = {{ limit = {{ has_variable = sol_engel_snapshot_nobles }} value = {local} }} '
+                       f'else_if = {{ limit = {{ has_variable = {name} }} value = var:{name} }} }} }}')
+        for c in CLASSES:
+            out.append(f'{prefix}_{c}_share_display = {{ value = 0 if = {{ limit = {{ {prefix}_sum_display > 0 }} '
+                       f'value = {prefix}_{c}_display divide = {prefix}_sum_display }} }}')
         for field in ('allocated_sum','max_good'):
             name=f'sol_engel_{estate}_{field}'
             out += [f'{name}_display = {{ value = 0 if = {{ limit = {{ sol_engel_target_goods_ready_display > 0 has_variable = {name} }} value = var:{name} }} }}']

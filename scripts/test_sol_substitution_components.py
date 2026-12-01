@@ -99,6 +99,7 @@ class ComponentTests(unittest.TestCase):
         for good, value in first.items():
             self.assertAlmostEqual(country.variables[f"sol_sub_multiplier_{good}"], 2 * value)
         runtime.maps["sol_market_substitute_weight_coffee", id(location.market)] = 1.5
+        runtime.refresh_factors(location.market)
         runtime.run("sol_refresh_country_substitution", country)
         self.assertEqual(country.variables["sol_sub_multiplier_coffee"], 6.)
         self.assertEqual(country.variables["sol_sub_multiplier_cocoa"], 6.)

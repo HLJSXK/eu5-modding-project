@@ -80,6 +80,33 @@ class PurchasingPowerTests(unittest.TestCase):
         rt.master=True;c.locations=[];rt.run('sol_solve_country_pop_demand',c)
         self.assertEqual(rt.value('sol_pp_total_basket_display',c),0)
 
+    def test_ai_demotion_and_master_cleanup_keep_separate_location_lifetimes(self):
+        rt, country, loc, market = self.fixture()
+        rt.run('sol_solve_country_pop_demand', country)
+        country.human = False
+        rt.run('sol_solve_country_pop_demand', country)
+        self.assertNotIn('sol_pp_total_balance', country.variables)
+        self.assertNotIn('sol_engel_total_sum', country.variables)
+        self.assertEqual(rt.value('sol_engel_ready_display', loc), 1)
+        calls = rt.calls.copy()
+        rt.run('sol_solve_country_pop_demand', country)
+        for helper in ('sol_pp_clear', 'sol_engel_clear_budget', 'sol_engel_finalize_country'):
+            self.assertEqual(rt.calls[helper], calls[helper])
+        loc.market = None
+        rt.run('sol_solve_country_pop_demand', country)
+        for key in ('sol_pp_ready', 'sol_engel_ui_schema', 'sol_engel_snapshot_soldiers', 'sol_engel_funds_prepared'):
+            self.assertNotIn(key, loc.variables)
+        loc.market = market
+        rt.run('sol_solve_country_pop_demand', country)
+        rt.enabled = False
+        rt.run('sol_solve_country_pop_demand', country)
+        self.assertNotIn('sol_engel_snapshot_soldiers', loc.variables)
+        self.assertEqual(rt.value('sol_pp_ready_display', loc), 1)
+        rt.master = False
+        rt.run('sol_clear_country_substitution', country)
+        self.assertNotIn('sol_pp_total_balance', loc.variables)
+        self.assertNotIn('sol_pp_locations_prepared', country.variables)
+
     def test_missing_zero_and_tiny_positive_baskets(self):
         rt,c,l,m=self.fixture()
         self.assertEqual(rt.value('sol_pp_ready_display',l),0)
@@ -113,10 +140,11 @@ class PurchasingPowerTests(unittest.TestCase):
             self.assertAlmostEqual(rt.value('sol_pp_total_negative_display',l),expected_negative)
             self.assertAlmostEqual(rt.value('sol_pp_total_positive_display',l),expected_positive)
             self.assertEqual(rt.value('sol_pp_total_cursor_left_display',l),math.floor(min(1,max(0,position))*10000))
-            self.assertEqual(l.variables['sol_pp_total_cursor_right']+l.variables['sol_pp_total_cursor_left'],10000)
-        cached=rt.value('sol_pp_total_y_display',l)
+            self.assertEqual(rt.value('sol_pp_total_cursor_right_display',l)+rt.value('sol_pp_total_cursor_left_display',l),10000)
+        cached=rt.value('sol_pp_total_balance_display',l)
         l.variables['sol_pp_total_funds']=999
-        self.assertEqual(rt.value('sol_pp_total_y_display',l),cached)
+        self.assertEqual(rt.value('sol_pp_total_balance_display',l),cached)
+        self.assertEqual(rt.value('sol_pp_total_y_display',l),999)
         l.variables['sol_pp_ui_schema']+=1
         self.assertEqual(rt.value('sol_pp_ready_display',l),0)
         self.assertEqual(rt.value('sol_pp_total_y_display',l),0)
@@ -156,8 +184,8 @@ class PurchasingPowerTests(unittest.TestCase):
             positive=trunc(min(Decimal(2),max(Decimal(0),trunc(y-1)))/2)
             position=trunc(trunc(positive/2)+Decimal('.5')) if y>1 else trunc(min(Decimal(1),max(Decimal(0),y))/2)
             weight=int(trunc(position*10000))
-            self.assertEqual(l.variables['sol_pp_total_cursor_left'],weight,raw)
-            self.assertEqual(l.variables['sol_pp_total_cursor_right'],10000-weight,raw)
+            self.assertEqual(rt.value('sol_pp_total_cursor_left_display',l),weight,raw)
+            self.assertEqual(rt.value('sol_pp_total_cursor_right_display',l),10000-weight,raw)
 
 
 if __name__=='__main__':unittest.main()

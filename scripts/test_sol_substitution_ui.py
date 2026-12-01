@@ -242,6 +242,25 @@ class SubstitutionUI(unittest.TestCase):
             for key in ('SOL_SUB_SUMMARY', 'SOL_SUB_LEGEND', 'SOL_SUB_SCOPE_NOTE'):
                 self.assertNotIn(key, source)
 
+    def test_snapshot_bindings_are_read_only_and_country_rows_are_player_scoped(self):
+        files = ('SOL_economy_local.gui', 'SOL_engel_tooltips.gui', 'SOL_lshud.gui',
+                 'SOL_map_tooltips.gui', 'panels/situation/global_living_standard.gui')
+        targets = ('stable', 'sol_standalone', 'sol_pp_compatibility_submod',
+                   'sol_mnt_compatibility_submod', 'sol_jtg_compatibility_submod')
+        for target in targets:
+            root = ROOT / 'src' / target / 'in_game/gui'
+            for name in files:
+                candidates = (root / ('zz_' + name), root / name, ROOT / 'src/stable/in_game/gui' / name)
+                text = next(p for p in candidates if p.exists()).read_text(encoding='utf-8-sig')
+                self.assertNotRegex(text, r'GetScriptedGui|\.Execute\(|ShowScriptedEffect')
+                scopes = re.findall(r"([\w.]+)\.ScriptValue\('sol_(?:pp|engel)_", text)
+                expected = {'Player.MakeScope', 'Location.MakeScope'}
+                self.assertLessEqual(set(scopes), expected, (target, name))
+                if name == 'SOL_map_tooltips.gui':
+                    self.assertFalse(scopes)
+                else:
+                    self.assertTrue(scopes, (target, name))
+
     def test_supply_legend_removed_everywhere(self):
         for target in ('stable', 'sol_standalone', 'sol_pp_compatibility_submod', 'sol_jtg_compatibility_submod'):
             for rel in ('in_game/gui/panels/situation/global_living_standard.gui',):

@@ -20,6 +20,7 @@ def stock_market(runtime, country, supplied, *, weights=None, pops=None):
         for pop in POPS:
             cost = runtime.quantities[f"sol_unit_consumption_{pop}_{good}"] * runtime.prices[good]
             runtime.maps[f"sol_market_good_spending_{pop}_{good}", id(market)] = cost
+    runtime.sum_base_spending(market)
     return location
 
 
@@ -74,7 +75,8 @@ def test_stacked_budget_reaches_overlap_via_current_contribution(heats):
         response(dict.fromkeys(supplied, 1.), supplied, pop="nobles", obsession_heat=heats))
 
 
-def test_unsupplied_goods_neither_enter_spending_nor_raise_wine_budget():
+@pytest.mark.parametrize("cache_complete", [True, False])
+def test_unsupplied_goods_neither_enter_spending_nor_raise_wine_budget(cache_complete):
     runtime = Runtime(_load_good_rows())
     country = Scope("country", variables={"sol_obs_outcome_coffee": 1, "sol_obs_outcome_tobacco": 1})
     location = stock_market(runtime, country, {"tea", "wine", "beer"})
@@ -83,6 +85,8 @@ def test_unsupplied_goods_neither_enter_spending_nor_raise_wine_budget():
     for good in ("coffee", "tobacco"):
         runtime.maps[f"sol_market_good_spending_nobles_{good}", id(location.market)] = 100
     runtime.run("sol_refresh_country_substitution", country)
+    if not cache_complete:
+        runtime.maps.pop(("sol_market_substitute_cache", id(location.market)))
     runtime.run("sol_compute_substitute_unit_spending", location)
     assert country.variables["sol_substitute_goods_count"] == 3
     assert all(multiplier(country, good) == 1 for good in CORE)
@@ -130,9 +134,10 @@ def test_resolved_coffee_and_active_tea_apply_independent_coupling():
                                            obsession_outcomes={"coffee": 1}))
 
 
-def test_market_heat_uses_subscribed_population_and_country_isolation():
+@pytest.mark.parametrize("human", [True, False])
+def test_market_heat_uses_subscribed_population_and_country_isolation(human):
     runtime = Runtime(_load_good_rows())
-    country, other = Scope("country"), Scope("country")
+    country, other = Scope("country", human=human), Scope("country", human=human)
     supplied = {"coffee", "tea", "cocoa", "tobacco", "beer", "wine"}
     hot = stock_market(runtime, country, supplied, pops={"nobles": 1, "soldiers": 3,
                                                         "laborers": 30, "tribesmen": 1000})
@@ -144,6 +149,7 @@ def test_market_heat_uses_subscribed_population_and_country_isolation():
     country.locations.append(cold)
     other.locations.append(Scope("location", owner=other, market=hot.market, pops={"nobles": 100}))
 
+    shared = {key: value for key, value in runtime.maps.items() if key[0].startswith("sol_market_sub_")}
     runtime.run("sol_refresh_country_substitution", country)
     # Drink population is 4 hot / 6 cold, tobacco is 34 hot / 6 cold.
     heats = {"coffee": 40, "tea": 18, "tobacco": 85}
@@ -158,7 +164,10 @@ def test_market_heat_uses_subscribed_population_and_country_isolation():
         assert multiplier(country, good) == pytest.approx(expected / total)
     runtime.run("sol_refresh_country_substitution", other)
     assert all(multiplier(other, good) == 1 for good in supplied)
-    assert not any(name.startswith("sol_obs_sub_heat_") for name, _ in runtime.maps)
+    assert runtime.operations["every_owned_location"] == 2  # One visit to each country's location list.
+    assert not runtime.local_context
+    assert not any(name.startswith("sol_obs_sub_") for name, _ in runtime.maps)
+    assert {key: value for key, value in runtime.maps.items() if key[0].startswith("sol_market_sub_")} == shared
 
 
 def test_cold_runtime_and_explicit_tradition_are_exactly_neutral():

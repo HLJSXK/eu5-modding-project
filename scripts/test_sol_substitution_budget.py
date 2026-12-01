@@ -12,7 +12,7 @@ from gen_whole_group_baskets import groups_for_pop
 from gen_market_unit_consumption import _load_good_rows
 import test_sol_beta_engel_diagnostic as diagnostic
 from gen_sol_chain import TARGET_NAMES
-from test_sol_substitution import Runtime, Scope
+from test_sol_substitution import Runtime, Scope, shipped_market_refresh
 
 
 def oracle(groups, quantities, prices, external, weights, supplied, market_prices=None):
@@ -63,15 +63,16 @@ class BudgetTests(unittest.TestCase):
                     for group, members in kwargs.get("group_overrides", {}).items():
                         if group in groups:
                             groups[group] = members
-                    eligible = {good for good in supplied if external[good] > 0}
-                    expected = response(weights, eligible, groups, profile=profile,
+                    expected = response(weights, supplied, groups, profile=profile,
+                                        removed_goods=kwargs.get("removed_goods", ()),
                                         obsession_heat=heat, obsession_outcomes=outcomes)
 
                     # Actual costs use current prices. Algorithm A uses reference prices for T/B.
                     costs = {}
                     for i, (good, price, _) in enumerate(rows):
                         costs[good] = runtime.quantities[f"sol_unit_consumption_nobles_{good}"] * price * (1 + i % 3)
-                        runtime.maps[f"sol_market_good_spending_nobles_{good}", id(market)] = costs[good]
+                        runtime.maps[f"sol_market_good_spending_nobles_{good}", id(market)] = costs[good] if good in supplied else 0
+                    runtime.sum_base_spending(market)
                     runtime.run("sol_refresh_country_substitution", country)
                     runtime.run("sol_compute_substitute_unit_spending", location)
 
@@ -175,18 +176,17 @@ class BudgetTests(unittest.TestCase):
 
     def test_fully_missing_supply_and_cache_refresh(self):
         runtime = Runtime(_load_good_rows())
+        runtime.effects["sol_oos_trace_global"] = []
+        runtime.effects["sol_refresh_market_pop_demand_maps"] = shipped_market_refresh("stable")
         country = Scope("country")
         market = runtime.market(dict.fromkeys(CORE, 1.), supplied=set())
         location = Scope("location", owner=country, market=market, pops={"nobles": 100})
         country.locations = [location]
-        total = 0.
-        for good, price in runtime.prices.items():
-            cost = runtime.quantities[f"sol_unit_consumption_nobles_{good}"] * price
-            runtime.maps[f"sol_market_good_spending_nobles_{good}", id(market)] = cost
-            total += cost
-        for supplied, expected in ((0, 0.), (1, total), (0, 0.)):
-            for good in CORE:
-                runtime.maps[f"sol_market_consumes_{good}", id(market)] = supplied
+        total = sum(runtime.quantities[f"sol_unit_consumption_nobles_{good}"] * price
+                    for good, price in runtime.prices.items())
+        for supplied, expected in (({}, 0.), (dict.fromkeys(runtime.prices, 1), total), ({}, 0.)):
+            market.supply = supplied
+            runtime.run("sol_refresh_market_pop_demand_maps", country)
             runtime.run("sol_refresh_country_substitution", country)
             runtime.run("sol_compute_substitute_unit_spending", location)
             self.assertAlmostEqual(location.variables["sol_unit_spending_nobles"], expected)

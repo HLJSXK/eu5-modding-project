@@ -22,7 +22,7 @@ from typing import Dict, List, Tuple
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from sol_substitution import market_details, map_write
+from sol_substitution import CONFIG, GROUPS, MARKET_SCHEMA, market_details, market_group_tables, map_write
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 INPUT_CSV = REPO_ROOT / "data" / "demand_price_table.csv"
@@ -162,7 +162,7 @@ def _load_compatibility_good_rows() -> List[Tuple[str, float, Dict[str, float]]]
 
 
 def _generate_refresh_block(
-    good_rows: List[Tuple[str, float, Dict[str, float]]], *, profile=None, calibrated_base=True
+    good_rows: List[Tuple[str, float, Dict[str, float]]], *, profile=None, target="stable"
 ) -> str:
     local_names = [f"sol_market_{pop_type}_unit_spending" for pop_type in POP_TYPES]
     lines: List[str] = [
@@ -172,6 +172,7 @@ def _generate_refresh_block(
         "\t# Also tracks which goods have suppressed demand (market_price > default_price).",
         "\tevery_market_in_world = {",
         "\t\tsave_scope_as = sol_market_cache",
+        "\t\tremove_from_global_variable_map = { name = sol_market_substitute_cache key = scope:sol_market_cache }",
         "\t\t# Country-adjusted totals must not survive a price/supply map refresh.",
         "\t\tremove_from_global_variable_map = { name = sol_country_market_spending_owner key = scope:sol_market_cache }",
     ]
@@ -227,7 +228,12 @@ def _generate_refresh_block(
             ]
         )
     lines.append("")
-    lines.extend(map_write("sol_market_substitute_cache", "1"))
+    supported = {good for good, _, quantities in good_rows if _consuming_pop_types(quantities)}
+    groups = GROUPS if profile is None else profile.groups
+    groups = {group: [g for g in members if g in supported] for group, members in groups.items()}
+    sizes = CONFIG["historical_sizes"] if profile is None else profile.historical_sizes
+    lines.extend(market_group_tables(groups, sizes))
+    lines.extend(map_write("sol_market_substitute_cache", str(MARKET_SCHEMA[target])))
     lines.append("\t\t# Local variables persist beyond this recurring market pass; clear all scratch values.")
     for name in local_names:
         lines.append(f"\t\tremove_local_variable = {name}")
@@ -235,7 +241,7 @@ def _generate_refresh_block(
         [
             "\t}",
             "\tset_global_variable = { name = sol_market_pop_demand_maps_initialized value = 1 }",
-            f"\tset_global_variable = {{ name = sol_market_substitution_initialized value = {2 if calibrated_base and profile is None else 1} }}",
+            f"\tset_global_variable = {{ name = sol_market_substitution_initialized value = {2 if target in ('stable', 'sol_standalone') else 1} }}",
             "}",
         ]
     )

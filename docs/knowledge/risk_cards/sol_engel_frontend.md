@@ -2,6 +2,12 @@
 
 > **Verified 2026-11-18:** the no-profile baseline restored complete location/country Engel tooltips, sorted goods details, purchasing power, the HUD and dynamic maps. The user confirmed smoothness in the final EU5 1.4.9 sample. See the [current handoff](../SOL_Religion_Culture_Replan_Handoff_20261119.md).
 
+## Round 4.3 snapshot contract (2026-11-30)
+
+Every eligible location keeps its PP funds and fixed baskets, including the total balance used by the map. The location Engel snapshot adds the six subscribed occupation counts beside the twelve economic factors. Laborers, peasants and soldiers have individual class costs even though they share a commoner curve. Tooltip ScriptValues read the snapshot, preserve the tiny-weight endpoint fallback and compute luxury from the remaining funds. The GUI keeps its existing read-only entry points. Native hidden-widget evaluation frequency still requires measurement.
+
+Country PP and Engel budget rows bind to Player.MakeScope. The foreign-country map tooltip uses the separate country goods dataset. Human countries accumulate normalized amounts during their economic refresh. Demotion retires the country display once and keeps foreign location tooltips available. The economic consumer clears sol_engel_funds_prepared independently of these display paths. Target-specific PP and Engel schemas reject pre-A2 display data until the next refresh.
+
 ## Historical UI isolation rounds R6–R8 (2026-11-17)
 
 R8 removed both Engel levels after R7 still stuttered. R7 had removed country Engel alone. The round-specific manifests remain available for diagnosis. [R8 record](../../analysis/engel_all_tooltips_r8_return_r5_20261117/README.md), [R7 record](../../analysis/engel_country_only_isolation_r7_20261117/README.md).

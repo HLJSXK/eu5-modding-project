@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression checks for the MnT 0.2.13 compatibility source contract."""
+"""Regression checks for the MnT 0.2.14 compatibility source contract."""
 
 import json
 import sys
@@ -40,17 +40,17 @@ class MntCompatibilityTests(unittest.TestCase):
         blocks = mnt._parse_top_level_blocks(rendered, Path("generated.txt"))
         self.assertEqual([(block.operation, block.key) for block in blocks], [("REPLACE", "sample_price")])
 
-    def test_reference_version_is_pinned_to_mnt_013(self):
+    def test_reference_version_is_pinned_to_mnt_014(self):
         mnt._validate_mnt_version()
 
         with TemporaryDirectory() as temp_dir:
             metadata = Path(temp_dir) / "metadata.json"
             metadata.write_text(
-                json.dumps({"version": "0.2.12", "supported_game_version": "1.4.*"}),
+                json.dumps({"version": "0.2.13", "supported_game_version": "1.4.*"}),
                 encoding="utf-8",
             )
             with patch.object(mnt, "MNT_METADATA", metadata):
-                with self.assertRaisesRegex(ValueError, "targets MnT 0.2.13"):
+                with self.assertRaisesRegex(ValueError, "targets MnT 0.2.14"):
                     mnt._validate_mnt_version()
 
     def test_epbm_keeps_all_three_mnt_building_loops_and_charge_body(self):

@@ -36,7 +36,7 @@ TARGET_ROOT = REPO_ROOT / "src" / "sol_mnt_compatibility_submod"
 STABLE_ROOT = REPO_ROOT / "src" / "stable"
 MNT_ROOT = REPO_ROOT / ".eu5-base" / "reference_mods" / "3735059838"
 MNT_METADATA = MNT_ROOT / ".metadata" / "metadata.json"
-EXPECTED_MNT_VERSION = "0.2.13"
+EXPECTED_MNT_VERSION = "0.2.14"
 EXPECTED_MNT_GAME_VERSION = "1.4.*"
 VANILLA_ROOT = REPO_ROOT / ".eu5-base" / "reference_game_files" / "game"
 
@@ -587,7 +587,11 @@ def _render_values_and_refresh(
     values += 'REPLACE:'+render_target_goods_ready([g for g,_,q in rows],target='sol_mnt_compatibility_submod')
     values += render_ui_ready([g for g,_,q in rows],target='sol_mnt_compatibility_submod').replace('sol_pp_ui_ready_display =', 'REPLACE:sol_pp_ui_ready_display =').replace('sol_engel_ui_ready_display =', 'REPLACE:sol_engel_ui_ready_display =')
 
-    refresh = _generate_refresh_block(rows, calibrated_base=False)
+    from sol_engel_runtime import render_budget_weights
+    from sol_substitution import GROUPS, SUBSCRIBED
+    values += render_budget_weights(rows, GROUPS, SUBSCRIBED, replace=True)
+
+    refresh = _generate_refresh_block(rows, target="sol_mnt_compatibility_submod")
     refresh = refresh.replace(
         "sol_refresh_market_pop_demand_maps = {",
         "REPLACE:sol_refresh_market_pop_demand_maps = {",
@@ -1027,8 +1031,10 @@ def _append_callback(
         )
     if setting_id == "substitution":
         lines.extend(["\t\tevery_country = { sol_clear_country_substitution = yes }", "\t\tif = { limit = { sol_sol_is_on = yes } gls_recalculate_global_living_standard = yes }"])
+    if setting_id == "ai_reduced_freq":
+        lines.append("\t\t\tsol_invalidate_reduced_ai_modifier_markers = yes")
     if setting_id == "sol_on":
-        lines.append("\t\telse = { every_country = { sol_clear_country_substitution = yes every_owned_location = { remove_location_modifier = sol_local_pop_demand_modifier sol_clear_location_living_standard_modifiers = yes } } }")
+        lines.append("\t\telse = { every_country = { remove_variable = sol_ai_long_mod_applied sol_clear_country_substitution = yes every_owned_location = { remove_location_modifier = sol_local_pop_demand_modifier sol_clear_location_living_standard_modifiers = yes } } }")
     lines.append("\t\t}")
 
 
