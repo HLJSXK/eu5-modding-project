@@ -36,7 +36,63 @@ class LocalModifierTests(unittest.TestCase):
                 validate.issues.clear()
 
 
+class MapKeyGuardTests(unittest.TestCase):
+    def test_short_circuit_paths(self):
+        for kind in ("global_", "", "local_"):
+            guard = f"has_{kind}variable_map = x"
+            probe = f"is_key_in_{kind}variable_map = {{ name = x target = this }}"
+            absent = f"NOT = {{ {guard} }}"
+            missing = f"NOT = {{ {probe} }}"
+            cases = [
+                (f"{guard} {probe}", 0),
+                (f"{guard} {missing}", 0),
+                (f"NOT = {{ AND = {{ {guard} {probe} }} }}", 0),
+                (f"OR = {{ {absent} {missing} }}", 0),
+                (f"AND = {{ {guard} always = yes }} {probe}", 0),
+                (f"{probe} {guard}", 1),
+                (missing, 1),
+                (f"{guard.replace('= x', '= y')} {probe}", 1),
+                (f"{absent} {probe}", 1),
+                (f"OR = {{ {guard} {probe} }}", 1),
+                (f"OR = {{ always = yes {guard} }} {probe}", 1),
+                (f"OR = {{ NOT = {{ AND = {{ {guard} always = yes }} }} {missing} }}", 0),
+                (f"OR = {{ NOT = {{ OR = {{ {guard} always = yes }} }} {missing} }}", 1),
+            ]
+            for body, errors in cases:
+                with self.subTest(kind=kind, body=body), patch.object(validate, "issues", []):
+                    validate.check_variable_map_key_guards(validate.REPO_ROOT / "example.txt",
+                                                           "limit = { " + body + " }")
+                    self.assertEqual(len(validate.issues), errors)
+
+    def test_guards_cannot_cross_branches_owners_or_storage_kinds(self):
+        guard = "has_variable_map = x"
+        probe = "is_key_in_variable_map = { name = x target = this }"
+        for body in (f"if = {{ limit = {{ {guard} }} }} else_if = {{ limit = {{ {probe} }} }}",
+                     f"limit = {{ {guard} owner = {{ {probe} }} }}",
+                     f"limit = {{ owner = {{ {guard} }} {probe} }}",
+                     f"limit = {{ has_local_variable_map = x {probe} }}",
+                     f"limit = {{ # {guard}\n{probe} }}"):
+            with self.subTest(body=body), patch.object(validate, "issues", []):
+                validate.check_variable_map_key_guards(validate.REPO_ROOT / "example.txt", body)
+                self.assertEqual(len(validate.issues), 1)
+
+
 class GlobalMapInsertTests(unittest.TestCase):
+    def test_insert_after_failed_membership_requires_the_exact_key(self):
+        guard = "has_global_variable_map = x"
+        probe = "is_key_in_global_variable_map = { name = x target = this }"
+        insert = "add_to_global_variable_map = { name = x key = this value = 1 }"
+        cases = [
+            (f"if = {{ limit = {{ {guard} {probe} }} }} else = {{ {insert} }}", 0),
+            (f"if = {{ limit = {{ {guard} {probe} always = no }} }} else = {{ {insert} }}", 1),
+            (f"if = {{ limit = {{ {guard} {probe} }} }} else = {{ unknown_effect = yes {insert} }}", 1),
+            (f"if = {{ limit = {{ OR = {{ NOT = {{ {guard} }} NOT = {{ {probe} }} }} }} {insert} }}", 0),
+        ]
+        for body, errors in cases:
+            with self.subTest(body=body), patch.object(validate, "issues", []):
+                validate.check_global_variable_map_updates(validate.REPO_ROOT / "example.txt", "effect = { " + body + " }")
+                self.assertEqual(len(validate.issues), errors)
+
     def test_insert_requires_proven_absence(self):
         insert = "add_to_global_variable_map = { name = x key = scope:sol_market_cache value = 1 }"
         loop = "every_market_in_world = { save_scope_as = sol_market_cache " + insert + " }"

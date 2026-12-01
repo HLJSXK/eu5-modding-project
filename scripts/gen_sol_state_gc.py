@@ -8,7 +8,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from gen_market_unit_consumption import POP_TYPES, _find_effect_block
-from sol_substitution import MARKET_SCHEMA, map_write
+from sol_substitution import MARKET_SCHEMA, global_map_key_guard, map_write
 from gen_sol_chain import BASE_TARGET_NAMES, TARGET_NAMES, REPO_ROOT, _resolve_targets
 from sol_country_scratch import HISTORICAL_SOLVER_RETIRED, RETIRED_EXTERNAL_GOODS, SOLVER_SCRATCH
 
@@ -95,12 +95,12 @@ def compact_spending():
         lines += [f"\tif = {{ limit = {{ has_global_variable_map = {name}",
                   f"\t\tglobal_variable_map_size = {{ name = {name} value > local_var:{count} }} }}",
                   "\t\tevery_market_in_world = {",
-                  f"\t\t\tlimit = {{ is_key_in_global_variable_map = {{ name = {name} target = this }} }}",
+                  f"\t\t\tlimit = {{ {global_map_key_guard(name, 'this')} }}",
                   f'\t\t\tset_local_variable = {{ name = sol_gc_value value = "global_variable_map({name}|this)" }}',
                   *map_write(copy, "local_var:sol_gc_value", "\t\t\t", "this"),
                   "\t\t}", f"\t\tclear_global_variable_map = {name}",
                   "\t\tevery_market_in_world = {",
-                  f"\t\t\tlimit = {{ is_key_in_global_variable_map = {{ name = {copy} target = this }} }}",
+                  f"\t\t\tlimit = {{ {global_map_key_guard(copy, 'this')} }}",
                   f'\t\t\tset_local_variable = {{ name = sol_gc_value value = "global_variable_map({copy}|this)" }}',
                   *map_write(name, "local_var:sol_gc_value", "\t\t\t", "this"),
                   "\t\t}", f"\t\tclear_global_variable_map = {copy}", "\t\tremove_local_variable = sol_gc_value",
@@ -129,12 +129,12 @@ def effects(target):
         *(f"\tif = {{ limit = {{ has_variable_map = {n} }} clear_variable_map = {n} }}" for n in maps),
         *(f"\tif = {{ limit = {{ has_variable_list = {n} }} clear_variable_list = {n} }}" for n in lists),
         "\tremove_from_global_variable_map = { name = gls_goods_countries key = this }",
-        *(f"\tif = {{ limit = {{ is_key_in_global_variable_map = {{ name = gls_country_consumes_{g} target = this }} }} "
+        *(f"\tif = {{ limit = {{ {global_map_key_guard(f'gls_country_consumes_{g}', 'this')} }} "
           f"remove_from_global_variable_map = {{ name = gls_country_consumes_{g} key = this }} }}" for g in RETIRED_EXTERNAL_GOODS)]
     content["sol_gc_if_landless"] = [
         f"\tif = {{ limit = {{ {INACTIVE} OR = {{",
         *(f"\t\thas_variable = {n}" for n in SENTINELS),
-        "\t\tis_key_in_global_variable_map = { name = gls_goods_countries target = this }",
+        f"\t\tAND = {{ {global_map_key_guard('gls_goods_countries', 'this')} }}",
         "\t} } sol_clear_landless_country_state = yes }"]
     content["sol_gc_unowned_location"] = [
         "\tif = { limit = { OR = {",
@@ -153,7 +153,7 @@ def effects(target):
     content["sol_sweep_landless_country_state"] += [
         "\tif = { limit = { has_global_variable_map = gls_goods_countries }",
         "\t\tset_local_variable = { name = sol_gc_goods_countries value = 0 }",
-        f"\t\tevery_country = {{ limit = {{ {ACTIVE} is_key_in_global_variable_map = {{ name = gls_goods_countries target = this }} }}",
+        f"\t\tevery_country = {{ limit = {{ {ACTIVE} {global_map_key_guard('gls_goods_countries', 'this')} }}",
         "\t\t\tchange_local_variable = { name = sol_gc_goods_countries add = 1 }", "\t\t}",
         "\t\tif = { limit = { global_variable_map_size = { name = gls_goods_countries value > local_var:sol_gc_goods_countries } }",
         "\t\t\tsol_compact_country_goods = yes", "\t\t}",
@@ -165,7 +165,7 @@ def effects(target):
                "\t\tset_local_variable = { name = sol_gc_has_goods value = 0 }"]
     for g in RETIRED_EXTERNAL_GOODS:
         name = f"gls_country_consumes_{g}"
-        migrate += [f"\t\tif = {{ limit = {{ is_key_in_global_variable_map = {{ name = {name} target = this }}",
+        migrate += [f"\t\tif = {{ limit = {{ {global_map_key_guard(name, 'this')}",
                     f'\t\t\t"global_variable_map({name}|this)" > 0 }}',
                     f"\t\t\tadd_to_local_variable_list = {{ name = sol_gc_keep_{g} target = this }}",
                     "\t\t\tset_local_variable = { name = sol_gc_has_goods value = 1 }", "\t\t}"]

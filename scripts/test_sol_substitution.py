@@ -91,6 +91,7 @@ class Runtime:
         self.auto_modifiers = {n.key: n.value for n in parse(render_modifiers())}
         self.operations = Counter()
         self.local_context = {}
+        self.local_maps = {}
         self.scoped_maps = {}
         self.map_item = None
         self.previous_scope = None
@@ -204,6 +205,9 @@ class Runtime:
     def condition(self, nodes, scope):
         return all(self.test(n, scope) for n in nodes)
 
+    def global_map_exists(self, name):
+        return name in getattr(self, 'empty_maps', set()) or any(k[0] == name for k in self.maps)
+
     def test(self, node, scope):
         key, val = node.key, node.value
         if key == 'always': return val == 'yes'
@@ -225,13 +229,23 @@ class Runtime:
             if (id(scope),name) not in self.scoped_maps:raise AssertionError('map size requires an existing guarded map')
             size=len(self.scoped_maps[(id(scope),name)]);rhs=self.value(threshold.value,scope)
             return {'=':lambda:size==rhs,'>':lambda:size>rhs,'<':lambda:size<rhs,'>=':lambda:size>=rhs,'<=':lambda:size<=rhs}[threshold.op]()
-        if key == 'is_key_in_local_variable_map':
+        if key == 'has_local_variable_map':
+            return val in self.local_maps
+        if key in ('is_key_in_local_variable_map', 'is_key_in_variable_map', 'is_key_in_global_variable_map'):
             fields = {n.key: n.value for n in val}
-            return self.value(fields['target'], scope) in getattr(self, 'local_maps', {}).get(fields['name'], {})
-        if key == 'is_key_in_variable_map':
-            self.require_storage(scope,key)
-            fields={n.key:n.value for n in val}
-            return self.value(fields['target'],scope) in self.scoped_maps.get((id(scope),fields['name']),{})
+            name = fields['name']
+            if key == 'is_key_in_global_variable_map':
+                if self.global_map_exists(name):
+                    return (name, id(self.value(fields['target'], scope))) in self.maps
+            else:
+                if key == 'is_key_in_variable_map':
+                    self.require_storage(scope, key)
+                    bucket = self.scoped_maps.get((id(scope), name))
+                else:
+                    bucket = self.local_maps.get(name)
+                if bucket is not None:
+                    return self.value(fields['target'], scope) in bucket
+            raise AssertionError(f'{key}: This scope does not have the map under {name}')
         if key == 'OR': return any(self.test(n, scope) for n in val)
         if key == 'AND': return self.condition(val, scope)
         if key == 'NOT': return not any(self.test(child, scope) for child in val)
@@ -244,15 +258,12 @@ class Runtime:
             # metadata/schema must use real presence and fail on undefined reads.
             return val in getattr(self,'globals',{}) if val.startswith(('sol_engel_goods_tier', 'sol_sparse_maps_')) or val in ('sol_market_pop_demand_maps_initialized', 'sol_state_gc_year') else True
         if key == 'has_global_variable_map':
-            return val in getattr(self, 'empty_maps', set()) or any(k[0] == val for k in self.maps)
+            return self.global_map_exists(val)
         if key == 'global_variable_map_size':
             name, comparison = val
             size = sum(k[0] == name.value for k in self.maps)
             assert comparison.op == '>'
             return size > self.value(comparison.value, scope)
-        if key == 'is_key_in_global_variable_map':
-            fields = {n.key: n.value for n in val}
-            return (fields['name'], id(self.value(fields['target'], scope))) in self.maps
         if key == 'sol_substitution_is_on': return self.enabled == (val == 'yes')
         if key == 'is_land': return scope.kind == 'location'
         if key == 'is_human': return scope.human == (val == 'yes')
@@ -363,8 +374,6 @@ class Runtime:
                 fields={n.key:n.value for n in val};self.globals[fields['name']]=self.value(fields['value'],scope)
             elif key == 'add_to_local_variable_map':
                 fields = {n.key: n.value for n in val}
-                if not hasattr(self, 'local_maps'):
-                    self.local_maps = {}
                 self.local_maps.setdefault(fields['name'], {})[self.value(fields['key'], scope)] = self.value(fields['value'], scope)
             elif key == 'clear_local_variable_map':
                 getattr(self, 'local_maps', {}).pop(val, None)

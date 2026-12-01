@@ -473,7 +473,7 @@ def render_good_display_values(good):
         out += [f'{name}_display = {{ value = 0 if = {{ limit = {{ sol_engel_target_goods_ready_display > 0 has_variable = {name} }} value = var:{name} }} }}']
         for suffix, family in (('share','shares'),('bar','bars')):
             mapname=f'sol_engel_{estate}_goods_{family}'
-            out += [f'{name}_{suffix}_display = {{ value = 0 if = {{ limit = {{ sol_engel_target_goods_ready_display > 0 has_variable_map = {mapname} }} if = {{ limit = {{ is_key_in_variable_map = {{ name = {mapname} target = goods:{good} }} }} value = "variable_map({mapname}|goods:{good})" }} }} }}']
+            out += [f'{name}_{suffix}_display = {{ value = 0 if = {{ limit = {{ sol_engel_target_goods_ready_display > 0 has_variable_map = {mapname} is_key_in_variable_map = {{ name = {mapname} target = goods:{good} }} }} value = "variable_map({mapname}|goods:{good})" }} }}']
     return '\n'.join(out)+'\n'
 
 

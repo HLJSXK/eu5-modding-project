@@ -25,6 +25,25 @@ The comparison tool recovers malformed v1 emissions without counting localizatio
 error echoes, and marks broken formats/values as invalid evidence. See
 `docs/guides/SOL_OOS_Diagnostics.md` and `scripts/test_sol_oos.py`.
 
+## Variable-map membership in EU5 1.4.9
+
+SOL's sparse goods publisher can run before a map receives its first key. In that case the native global key trigger reports a script error. Use the same storage family and map name for both triggers. The fallback handles both an uncreated map and a missing key in an existing map.
+
+```pdx
+if = {
+    limit = {
+        has_global_variable_map = gls_goods_countries
+        is_key_in_global_variable_map = { name = gls_goods_countries target = this }
+    }
+    # Existing country entry.
+}
+else = {
+    # Absent country entry.
+}
+```
+
+For regular and local maps use `has_variable_map` and `has_local_variable_map` respectively. The live log locations and fixture coverage are recorded in [the SOL market cache card](../knowledge/risk_cards/sol_market_cache_scope.md).
+
 ## 1. Introduction
 
 European Universalis 5 (EU5), released in November 2025, is a grand strategy game developed by Paradox Development Studio. Built upon an updated version of the Clausewitz Engine and featuring the Jomini scripting layer, EU5 offers a powerful and flexible platform for modding. This document provides a comprehensive overview of the EU5 modding landscape, covering everything from fundamental concepts to advanced techniques, to serve as a foundational knowledge base for your modding projects.

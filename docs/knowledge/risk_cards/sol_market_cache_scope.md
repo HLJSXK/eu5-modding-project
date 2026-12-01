@@ -10,6 +10,8 @@ A single-market country keeps its seven population totals and twelve adjusted po
 
 ## Save cleanup and annual rebuild (Round 5.5)
 
+The EU5 1.4.9 playtest of this cleanup logged “This scope does not have the map under gls_goods_countries” at `SOL_state_gc.txt:1986` and the same error for silk at line 2062. Sparse publisher probes also failed in `A_SOL_economy_effects.txt:5849..6125`. A country can reach these paths before anyone consumes the good. Test the matching map's existence before key membership, including during teardown and when reading temporary compaction copies. Keep the two checks together inside an AND when they form one alternative of an OR. The validator and fixture apply this rule to global, regular and local maps.
+
 The world publisher clears each unconditional table and then inserts once per live market. Incremental writers replace existing keys with remove and add. The seven lazy spending payloads preserve live entries, including zero, while a size mismatch triggers orphan compaction.
 
 The first refresh or master-off situation pulse migrates unowned locations and countries including inactive records. It retires obsolete market maps across all targets and foreign published tables before certifying the active schema. A change of compatibility stack triggers migration again. Country goods compaction preserves positive entries for live scopes across the base, PP and JTG goods union. Normal panel publication covers the active basket, changes only differing keys and removes historical explicit zeroes. The annual directory comparison admits countries with either land or population.

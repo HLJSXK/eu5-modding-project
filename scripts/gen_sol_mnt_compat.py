@@ -827,7 +827,10 @@ def _render_epbm_body() -> str:
         raise ValueError("building_category is a simple-assign trigger; negate it with NOT")
     if re.search(r"\bis_gaelic_clans\b", rendered):
         raise ValueError("is_gaelic_clans is pop-scoped; EPBM runs in country scope")
-    return rendered
+    blacklist = "is_key_in_global_variable_map = { name = epbm_blacklist target = this }"
+    if rendered.count(blacklist) != 2:
+        raise ValueError("Expected the domestic and foreign EPBM blacklist checks")
+    return rendered.replace(blacklist, "has_global_variable_map = epbm_blacklist " + blacklist)
 
 
 def _with_local_cleanup(body: str, names: Sequence[str]) -> str:
@@ -888,6 +891,9 @@ def _render_effects(refresh: str) -> str:
         "epbm_price_building",
         ("epbm_per_level", "epbm_price", "epbm_qty", "epbm_loc_access", "epbm_bldg_eff"),
     )
+    display_probe = "is_key_in_variable_map = { name = epbm_bt_display target = scope:epbm_bt }"
+    price_body = _replace_once(price_body, display_probe, "has_variable_map = epbm_bt_display " + display_probe,
+                               "EPBM display key")
     set_pay_body = _render_epbm_helper_with_cleanup(
         MNT_EPBM_EFFECTS,
         "epbm_set_pay_from_power",

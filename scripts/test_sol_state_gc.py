@@ -83,8 +83,9 @@ class StateGCTests(unittest.TestCase):
                             for match in GUI_ZERO.finditer(s):
                                 seen.add(match[0])
                         else:
-                            guarded = re.sub(r'is_key_in_global_variable_map = \{ name = (gls_country_consumes_\w+) target = ([\w:]+) \}\s*'
-                                             r'"global_variable_map\(\1\|\2\)" (?:> 0|!= 1)', '', s)
+                            guarded = re.sub(r'has_global_variable_map = (gls_country_consumes_\w+)\s+'
+                                             r'is_key_in_global_variable_map = \{ name = \1 target = ([\w:]+) \}\s*'
+                                             r'(?:\}\s*if = \{ limit = \{ )?"global_variable_map\(\1\|\2\)" (?:> 0|!= 1)', '', s)
                             self.assertNotIn('global_variable_map(gls_country_consumes_', guarded, str(p))
                             self.assertNotRegex(s, r'add_to_global_variable_map = \{ name = gls_country_consumes_\w+ key = \S+ value = (?!1 \})')
                 self.assertTrue(seen)
@@ -99,6 +100,27 @@ class StateGCTests(unittest.TestCase):
                 gc = rt.effects["sol_compact_country_goods"]
                 self.assertEqual(sum(n.key == "if" and n.value[0].value[0].key == "has_global_variable_map"
                                      for n in gc), 87)
+
+    def test_key_triggers_distinguish_missing_map_from_missing_key(self):
+        country = Scope("country")
+        for kind in ("global_", "", "local_"):
+            with self.subTest(kind=kind):
+                rt = Runtime(_load_good_rows())
+                probe = f"is_key_in_{kind}variable_map = {{ name = sparse target = this }}"
+                guard = f"has_{kind}variable_map = sparse"
+                for condition in (probe, "NOT = { " + probe + " }"):
+                    with self.assertRaisesRegex(AssertionError, "does not have the map under sparse"):
+                        rt.condition(parse(condition), country)
+                self.assertFalse(rt.condition(parse(guard + " " + probe), country))
+                missing = f"OR = {{ NOT = {{ {guard} }} NOT = {{ {probe} }} }}"
+                self.assertTrue(rt.condition(parse(missing), country))
+                rt.execute(parse(f"add_to_{kind}variable_map = {{ name = sparse key = this value = 0 }}"), country)
+                self.assertTrue(rt.condition(parse(probe), country))
+                if kind:
+                    self.assertFalse(rt.condition(parse(probe), Scope("country")))
+                else:
+                    with self.assertRaisesRegex(AssertionError, "does not have the map under sparse"):
+                        rt.condition(parse(probe), Scope("country"))
 
     def test_compactor_land_population_truth_table(self):
         for target in TARGET_NAMES:

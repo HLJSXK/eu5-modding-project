@@ -1209,7 +1209,7 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "\tif = {",
         "\t\tlimit = { var:sol_country_demand_selected_strategy > 0 num_locations > 0 }",
         "\t\tevery_owned_location = {",
-        "\t\t\tlimit = { is_land = yes is_key_in_local_variable_map = { name = sol_assigned_demand_classes target = this } }",
+        "\t\t\tlimit = { is_land = yes has_local_variable_map = sol_assigned_demand_classes is_key_in_local_variable_map = { name = sol_assigned_demand_classes target = this } }",
         '\t\t\tset_variable = { name = sol_location_demand_class value = "local_variable_map(sol_assigned_demand_classes|this)" }',
         "\t\t\tsol_country_demand_apply_class = { class = 1 }",
         "\t\t\tsol_country_demand_apply_class = { class = 2 }",

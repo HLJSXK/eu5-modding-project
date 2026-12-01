@@ -122,7 +122,7 @@ def market_details(good: str, pops: list[str], *, write=map_write) -> list[str]:
     return lines
 
 
-def market_key_guard(name, key):
+def global_map_key_guard(name, key):
     return f"has_global_variable_map = {name} is_key_in_global_variable_map = {{ name = {name} target = {key} }}"
 
 
@@ -137,7 +137,7 @@ MARKET_SCHEMA = {
 
 def market_complete(target, key):
     name = "sol_market_substitute_cache"
-    return f'{market_key_guard(name, key)} "global_variable_map({name}|{key})" = {MARKET_SCHEMA[target]}'
+    return f'{global_map_key_guard(name, key)} "global_variable_map({name}|{key})" = {MARKET_SCHEMA[target]}'
 
 
 def spending_miss_goods(rows, effective_goods, external_goods, *, delta):
@@ -167,7 +167,7 @@ def spending_miss_goods(rows, effective_goods, external_goods, *, delta):
             limit = f"{factor} != 0 {supply_value} > 0"
         else:
             factor = "local_var:sol_sub_effective"
-            limit = f"NOT = {{ AND = {{ {market_key_guard(supply, key)} {supply_value} <= 0 }} }}"
+            limit = f"NOT = {{ AND = {{ {global_map_key_guard(supply, key)} {supply_value} <= 0 }} }}"
         lines.append(f"if = {{ limit = {{ {limit} }}")
         for pop in pops:
             name = f"sol_market_good_spending_{pop}_{good}"
@@ -175,7 +175,7 @@ def spending_miss_goods(rows, effective_goods, external_goods, *, delta):
             if delta:
                 lines.append(f"\t{change}")
             else:
-                lines.append(f"\tif = {{ limit = {{ {market_key_guard(name, key)} }} {change} }}")
+                lines.append(f"\tif = {{ limit = {{ {global_map_key_guard(name, key)} }} {change} }}")
         lines.append("}")
     return ["\t\t\t\t" + line for line in lines]
 

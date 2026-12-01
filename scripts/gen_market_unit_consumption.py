@@ -22,7 +22,7 @@ from typing import Dict, List, Tuple
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from sol_substitution import CONFIG, GROUPS, MARKET_SCHEMA, market_details, market_group_tables, map_add, map_write
+from sol_substitution import CONFIG, GROUPS, MARKET_SCHEMA, global_map_key_guard, market_details, market_group_tables, map_add, map_write
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 INPUT_CSV = REPO_ROOT / "data" / "demand_price_table.csv"
@@ -173,21 +173,21 @@ def render_country_goods(goods):
     lines += ["\t}", "\tset_local_variable = { name = gls_country_consumed_goods_count value = 0 }"]
     for g in goods:
         name = f"gls_country_consumes_{g}"
-        present = f"is_key_in_global_variable_map = {{ name = {name} target = this }}"
+        present = global_map_key_guard(name, "this")
         lines += [f"\tif = {{ limit = {{ has_local_variable = gls_consumed_{g} }}",
-                  f"\t\tif = {{ limit = {{ NOT = {{ {present} }} }}",
-                  *map_add(name, "1", "\t\t\t", "this"), "\t\t}",
-                  f'\t\telse_if = {{ limit = {{ {present} "global_variable_map({name}|this)" != 1 }}',
-                  *map_write(name, "1", "\t\t\t", "this"), "\t\t}",
+                  f"\t\tif = {{ limit = {{ {present} }}",
+                  f'\t\t\tif = {{ limit = {{ "global_variable_map({name}|this)" != 1 }}',
+                  *map_write(name, "1", "\t\t\t\t", "this"), "\t\t\t}", "\t\t}",
+                  "\t\telse = {", *map_add(name, "1", "\t\t\t", "this"), "\t\t}",
                   "\t\tchange_local_variable = { name = gls_country_consumed_goods_count add = 1 }",
                   f"\t\tremove_local_variable = gls_consumed_{g}", "\t}",
                   f"\telse_if = {{ limit = {{ {present} }} remove_from_global_variable_map = {{ name = {name} key = this }} }}"]
-    lines += ["\tif = { limit = { local_var:gls_country_consumed_goods_count > 0",
-              "\t\tNOT = { is_key_in_global_variable_map = { name = gls_goods_countries target = this } } }",
-              *map_add("gls_goods_countries", "1", "\t\t", "this"), "\t}",
-              "\telse_if = { limit = { local_var:gls_country_consumed_goods_count = 0",
-              "\t\tis_key_in_global_variable_map = { name = gls_goods_countries target = this } }",
-              "\t\tremove_from_global_variable_map = { name = gls_goods_countries key = this }", "\t}"]
+    directory = global_map_key_guard("gls_goods_countries", "this")
+    lines += [f"\tif = {{ limit = {{ {directory} }}",
+              "\t\tif = { limit = { local_var:gls_country_consumed_goods_count = 0 }",
+              "\t\t\tremove_from_global_variable_map = { name = gls_goods_countries key = this }", "\t\t}", "\t}",
+              "\telse_if = { limit = { local_var:gls_country_consumed_goods_count > 0 }",
+              *map_add("gls_goods_countries", "1", "\t\t", "this"), "\t}"]
     return lines
 
 
@@ -280,7 +280,7 @@ def _generate_refresh_block(
     start = lines.index("\t\tsave_scope_as = sol_market_cache") + 1
     lines[start:start] = [
         "\t\tremove_from_global_variable_map = { name = sol_country_market_spending_owner key = scope:sol_market_cache }",
-        *(f"\t\tif = {{ limit = {{ is_key_in_global_variable_map = {{ name = sol_country_market_spending_{p} target = this }} }} "
+        *(f"\t\tif = {{ limit = {{ {global_map_key_guard(f'sol_country_market_spending_{p}', 'this')} }} "
           f"change_local_variable = {{ name = sol_gc_live_{p} add = 1 }} }}" for p in POP_TYPES),
     ]
     loop = lines.index("\tevery_market_in_world = {")
