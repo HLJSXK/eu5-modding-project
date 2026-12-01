@@ -125,7 +125,7 @@ class PerformanceTests(unittest.TestCase):
         self.assertAlmostEqual(country.variables['sol_good_effective_cloth'],
                                .25001 + rt.auto_strength('cloth', country))
 
-    def test_toggle_and_missing_cache_are_immediately_neutral(self):
+    def test_cached_auto_strength_tracks_refresh_and_missing_size_is_neutral(self):
         _, rt, country, _ = self.fixture()
         self.assertEqual(rt.auto_strength('cloth', country), 0)
         rt.run('sol_refresh_country_substitution', country)
@@ -142,6 +142,31 @@ class PerformanceTests(unittest.TestCase):
         self.assertNotEqual(rt.auto_strength('cloth', country), 0)
         country.variables.pop('sol_sub_size_cloth')
         self.assertEqual(rt.auto_strength('cloth', country), 0)
+
+    def test_cmm_substitution_disable_clears_cached_auto_strength(self):
+        from test_sol_economy_cadence import CadenceRuntime, block, read_nodes, ROOT
+        rt = CadenceRuntime("stable")
+        m = rt.market(dict.fromkeys(CORE, 1.) | {"cloth": .5})
+        c = Scope("country", human=False, external={"cloth": -.75})
+        c.locations = [Scope("location", owner=c, market=m, pops=dict.fromkeys(POPS, 2))]
+        rt.countries = [c]
+        rt.run("sol_refresh_country_substitution", c)
+        self.assertNotEqual(rt.auto_strength("cloth", c), 0)
+        # Drive the actual callback and global dispatcher. Publish/solve boundaries
+        # have their own replay; here the solve executes the real substitution stage.
+        path = ROOT / "src/stable/in_game/common/scripted_effects/A_SOL_economy_effects.txt"
+        shipped = read_nodes(path)
+        for name in ("gls_recalculate_global_living_standard", "gls_full_refresh_country"):
+            rt.effects[name] = block(shipped, name)
+        for name in ("gls_accumulate_panel_stats", "sol_ls_recalculate_world_ranking", "sol_refresh_market_pop_demand_maps"):
+            rt.effects[name] = []
+        rt.effects["sol_solve_country_pop_demand"] = parse("sol_refresh_country_substitution = yes")
+        rt.callback("substitution", enabled=False)
+        self.assertNotIn("sol_substitution_enabled", rt.globals)
+        self.assertEqual(rt.calls["gls_full_refresh_country"], 1)
+        self.assertGreaterEqual(rt.calls["sol_clear_country_substitution"], 1)
+        self.assertEqual(rt.auto_strength("cloth", c), 0)
+        self.assertNotIn("sol_sub_size_cloth", c.variables)
 
     def test_zero_cache_removal_preserves_spending_and_next_solve(self):
         for weight in (.5, 2.):

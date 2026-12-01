@@ -20,6 +20,25 @@ from .demand_analysis import (
 
 
 class DemandAnalysisTests(unittest.TestCase):
+    def test_r5_class_analysis_rejects_missing_assignments(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from .solver_outcome_survey import load_countries
+        from tools.raw_weighting_experiment import load
+        with TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "countries.csv").write_text("owner_id,sol_country_demand_solve_status\n7,1\n")
+            for column, value in (("", ""), (",sol_location_demand_class", ",")):
+                (directory / "locations.csv").write_text(
+                    "owner_id,owner_tag,sol_location_base_total_spending,sol_location_raw_demand_scale" + column
+                    + "\n7,HUN,10,1.5" + value + "\n")
+                for analyze in (load_countries, load):
+                    with self.assertRaisesRegex(ValueError, "sol_location_demand_class.*R5"):
+                        analyze(directory)
+            (directory / "locations.csv").write_text(
+                "owner_tag,sol_location_demand_class,sol_location_raw_demand_scale,sol_location_nobles_base_spending\nHUN,2,1.5,10\n")
+            self.assertEqual(load_countries(directory)["HUN"]["M"][0, 1], 15)
+
     def test_exact_diagonal_system(self) -> None:
         matrix = [
             [1.0, 0.0, 0.0, 0.0],

@@ -31,7 +31,7 @@ SOL_TOKEN = re.compile("|".join(re.escape(token) + (r"\b" if token == "sol_locat
 # Effects and values allowed to mention SOL-only names.
 SOL_EFFECTS = {
     "sol_clear_location_all_sol_state", "sol_clear_landless_country_state",
-    "sol_sweep_landless_country_state", "sol_migrate_orphaned_economy_state",
+    "sol_gc_if_landless", "sol_gc_unowned_location", "sol_sweep_landless_country_state", "sol_migrate_orphaned_economy_state",
     # Read-only observer; test_sol_oos restricts its AST to logging and guards.
     "sol_oos_trace_country",
     "sol_compute_location_living_standard",

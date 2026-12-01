@@ -36,6 +36,31 @@ class LocalModifierTests(unittest.TestCase):
                 validate.issues.clear()
 
 
+class GlobalMapInsertTests(unittest.TestCase):
+    def test_insert_requires_proven_absence(self):
+        insert = "add_to_global_variable_map = { name = x key = scope:sol_market_cache value = 1 }"
+        loop = "every_market_in_world = { save_scope_as = sol_market_cache " + insert + " }"
+        cases = [
+            ("clear_global_variable_map = x " + loop, 0),
+            ("if = { limit = { always = yes } clear_global_variable_map = x } " + loop, 1),
+            ("clear_global_variable_map = y " + loop, 1),
+            ("clear_global_variable_map = x " + loop.replace(insert, "opaque_writer = yes " + insert), 1),
+            ("clear_global_variable_map = x " + loop.replace(insert, insert + " " + insert), 2),
+            ("clear_global_variable_map = x " + loop.replace("key = scope:sol_market_cache", "key = root"), 1),
+        ]
+        for body, errors in cases:
+            with patch.object(validate, "issues", []):
+                validate.check_global_variable_map_updates(validate.REPO_ROOT / "example.txt",
+                    "sol_refresh_market_pop_demand_maps = { " + body + " }")
+                self.assertEqual(len(validate.issues), errors, body)
+        for guard, errors in [("NOT = { is_key_in_global_variable_map = { name = x target = this } }", 0),
+                              ("NOT = { is_key_in_global_variable_map = { name = x target = owner } }", 1)]:
+            with patch.object(validate, "issues", []):
+                validate.check_global_variable_map_updates(validate.REPO_ROOT / "example.txt",
+                    "effect = { if = { limit = { " + guard + " } " + insert.replace("scope:sol_market_cache", "this") + " } }")
+                self.assertEqual(len(validate.issues), errors)
+
+
 class ReleaseDateTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

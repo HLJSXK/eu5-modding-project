@@ -106,6 +106,30 @@ def shares(c):
 
 
 class TradeTests(unittest.TestCase):
+    def test_standalone_panel_repairs_trade_without_leaving_weights(self):
+        path = ROOT / "src/sol_standalone/in_game/common/scripted_effects/A_SOL_economy_effects.txt"
+        shipped = {n.key: n.value for n in parse(path.read_text(encoding="utf-8-sig"))}
+        for mixed in (False, True):
+            with self.subTest(mixed=mixed):
+                rt, c = TradeRuntime("sol_standalone"), fixture()
+                c.human = False
+                for name in ("gls_accumulate_panel_stats", "sol_ls_clear_location_totals",
+                             "sol_prepare_country_trade_income", "sol_compute_location_trade_income"):
+                    rt.effects[name] = shipped[name]
+                for loc in c.locations:
+                    loc.variables["sol_location_final_demand_scale"] = 17
+                if mixed:
+                    del c.locations[1].variables["sol_location_final_demand_scale"]
+                rt.run("gls_accumulate_panel_stats", c)
+                self.assertEqual(rt.operations["sol_prepare_country_trade_income"], int(mixed))
+                self.assertEqual(c.locations[0].variables["sol_location_final_demand_scale"], 17)
+                for loc in c.locations:
+                    self.assertNotIn("sol_location_trade_weight", loc.variables)
+                self.assertFalse({"sol_country_trade_weight", "sol_country_trade_pool"} & c.variables.keys())
+                if mixed:
+                    self.assertEqual(c.locations[1].variables["sol_location_trade_income_commoners"], 37.5)
+                    self.assertIn("sol_location_final_demand_scale", c.locations[1].variables)
+
     def test_weight_then_local_power_and_income_pipeline(self):
         for target in ("stable", "sol_standalone"):
             rt, c = TradeRuntime(target), fixture()

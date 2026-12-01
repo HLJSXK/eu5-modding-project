@@ -14,7 +14,7 @@ if hasattr(sys.stdout, "reconfigure"):
 from gen_market_unit_consumption import _load_good_rows
 from gen_whole_group_baskets import GROUPS, SUBSCRIBED, POPS
 from sol_country_scratch import PANEL_FIELDS, RETIRED, RETIRED_EXTERNAL_GOODS, SOLVER_SCRATCH
-from sol_engel_runtime import ACTIVE_POOLS, R51_LOCATION_VARS, RETIRED_LOCATION_VARS, SCRATCH_SENTINELS, BREAKPOINTS, POOLS, PP_UI_FIELDS, CLASSES, GROUP_CLASS, coefficients, pool, fmt
+from sol_engel_runtime import ACTIVE_POOLS, R51_LOCATION_VARS, RETIRED_LOCATION_VARS, BREAKPOINTS, POOLS, PP_UI_FIELDS, CLASSES, GROUP_CLASS, coefficients, pool, fmt
 from test_sol_substitution import Runtime, Scope, parse
 from test_sol_substitution_budget import oracle
 
@@ -167,6 +167,26 @@ class EngelTests(unittest.TestCase):
                     self.assertLessEqual(local_reads, local_writes, (path, name))
                     self.assertEqual(local_writes, clean & names, (path, name))
 
+    def test_retired_getters_and_returned_score_lifetimes(self):
+        names = {f"local_sol_{pool}_estate_buildings" for pool in POOLS}
+        names.add("sol_engel_total_segment_display")
+        pattern = re.compile(r"\b(?:" + "|".join(sorted(names)) + r")\b")
+        for path in (ROOT / "src").rglob("*"):
+            if path.suffix in (".txt", ".gui", ".yml"):
+                self.assertIsNone(pattern.search(path.read_text(encoding="utf-8-sig")), path)
+        for target in ("stable", "sol_standalone"):
+            path = ROOT / "src" / target / "in_game/common/scripted_effects/A_SOL_economy_effects.txt"
+            source = path.read_text(encoding="utf-8-sig")
+            bodies = dict(re.findall(r"(?ms)^(\w+) = \{(.*?)^\}", source))
+            helper = "sol_location_prepare_demand_class_scores"
+            self.assertNotIn("@validate_local_variable_cleanup", bodies[helper])
+            callers = {name for name, body in bodies.items() if helper + " = yes" in body}
+            self.assertEqual(callers, {"sol_location_prepare_demand_confidence", "sol_location_assign_demand_class"})
+            for name in callers:
+                self.assertIn("@validate_local_variable_cleanup", bodies[name])
+                for basis in ("nobles", "clergy", "burghers", "lower"):
+                    self.assertIn("remove_local_variable = sol_location_demand_score_" + basis, bodies[name])
+
     def test_round_52_migration_inventory(self):
         bases = ('nobles', 'clergy', 'burghers', 'lower')
         expected = {
@@ -181,8 +201,6 @@ class EngelTests(unittest.TestCase):
             'sol_location_sol_total', 'sol_location_trade_weight', 'sol_location_baseline_total_spending',
         }
         self.assertEqual(set(RETIRED_LOCATION_VARS) - set(R51_LOCATION_VARS), expected)
-        self.assertLessEqual(len(SCRATCH_SENTINELS), 12)
-        self.assertLessEqual(set(SCRATCH_SENTINELS), set(RETIRED_LOCATION_VARS))
 
     def test_scratch_migration_self_extinguishes_and_preserves_legacy_pp_guard(self):
         rt, country, loc, _ = self.fixture()
@@ -216,6 +234,27 @@ class EngelTests(unittest.TestCase):
             loc.variables = dict.fromkeys(RETIRED_LOCATION_VARS, 17)
             rt.run('sol_clear_country_substitution', country)
             self.assertFalse(set(RETIRED_LOCATION_VARS).intersection(loc.variables))
+
+    def test_v1_partial_goods_upgrade_and_warm_probe_order(self):
+        rt, _, loc, _ = self.fixture()
+        loc.market = None
+        loc.variables = {"sol_engel_local_goods_retired_v2": 1, "sol_engel_total_good_wheat": 8,
+                         "sol_engel_clergy_good_jade": 2, "sol_location_total_income": 7,
+                         "sol_engel_nobles_y": 1, "sol_engel_factor_nobles_need": 2}
+        rt.run("sol_compute_location_pop_demand", loc)
+        self.assertEqual(loc.variables["sol_engel_local_goods_retired_v2"], 2)
+        for key in ("sol_engel_total_good_wheat", "sol_engel_clergy_good_jade", "sol_location_total_income",
+                    "sol_engel_nobles_y", "sol_engel_factor_nobles_need"):
+            self.assertNotIn(key, loc.variables)
+        probes = []
+        test = rt.test
+        def count_probe(node, scope):
+            if node.key == "has_variable":
+                probes.append(node.value)
+            return test(node, scope)
+        rt.test = count_probe
+        rt.run("sol_retire_location_scratch", loc)
+        self.assertEqual(probes, ["sol_engel_local_goods_retired_v2"])
 
     def test_curve_oracle_and_tail(self):
         rows=_load_good_rows()

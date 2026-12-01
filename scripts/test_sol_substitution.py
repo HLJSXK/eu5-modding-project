@@ -79,6 +79,7 @@ class Runtime:
                            for good, _, q in rows for pop in POPS}
         self.prices = {good: price for good, price, _ in rows}
         self.target = "stable"
+        self.countries = []
         self.world_markets = []
         self.maps = {}
         self.saved = {}
@@ -151,6 +152,7 @@ class Runtime:
                 elif op.key == 'max': value = min(value, rhs)
                 else: raise AssertionError(op.key)
             return value
+        if node in ('yes', 'no'): return int(node == 'yes')
         if node == 'prev': return self.previous_scope
         if node.startswith('prev.'):
             return self.value(node[5:],self.previous_scope)
@@ -176,7 +178,7 @@ class Runtime:
         if node.startswith('var:'):
             self.require_storage(scope,'variable read')
             return scope.variables[node[4:]]
-        if node.startswith('flag:'): return node[5:]
+        if node.startswith('flag:'): return sys.intern(node[5:])
         if node.startswith('num_pop_type:'): return scope.pops.get(node[13:], 0.)
         if node.startswith('modifier:global_'):
             good = node[len('modifier:global_'):-len('_pop_demand')]
@@ -204,6 +206,7 @@ class Runtime:
 
     def test(self, node, scope):
         key, val = node.key, node.value
+        if key == 'always': return val == 'yes'
         if key == 'sol_sol_is_on': return (getattr(self,'master',True)) == (val == 'yes')
         if key == 'owner' and isinstance(val,list): return scope.owner is not None and self.condition(val,scope.owner)
         if key == 'is_target_in_variable_list':
@@ -231,7 +234,8 @@ class Runtime:
             return self.value(fields['target'],scope) in self.scoped_maps.get((id(scope),fields['name']),{})
         if key == 'OR': return any(self.test(n, scope) for n in val)
         if key == 'AND': return self.condition(val, scope)
-        if key == 'NOT': return not self.condition(val, scope)
+        if key == 'NOT': return not any(self.test(child, scope) for child in val)
+        if key == 'any_owned_location': return any(self.condition(val, loc) for loc in scope.locations)
         if key == 'has_variable': return val in scope.variables
         if key == 'has_local_variable': return val in self.local_context
         if key == 'has_country_modifier': return val in scope.modifiers
@@ -345,6 +349,15 @@ class Runtime:
                 for item in list(scope.lists.get(name,[])):
                     callback=item if isinstance(item,Scope) else Scope('flag',identity=item)
                     self.execute([n for n in val if n.key!='variable'],callback)
+            elif key == 'switch':
+                trigger = next(field.value for field in val if field.key == 'trigger')
+                selected = self.value(trigger, scope)
+                for case in val:
+                    if case.key.startswith('flag:') and self.value(case.key, scope) == selected:
+                        self.execute(case.value, scope)
+                        break
+            elif key == 'remove_global_variable':
+                self.globals.pop(val, None)
             elif key=='set_global_variable':
                 if not hasattr(self,'globals'):self.globals={}
                 fields={n.key:n.value for n in val};self.globals[fields['name']]=self.value(fields['value'],scope)
@@ -375,7 +388,7 @@ class Runtime:
                     raise AssertionError('Variable-map value must be scalar, not inline math')
                 index = (fields['name'], id(self.value(fields['key'], scope)))
                 if key.startswith('remove'): self.maps.pop(index, None)
-                else: self.maps[index] = self.value(fields['value'], scope)
+                else: self.maps.setdefault(index, self.value(fields['value'], scope))
             elif key == 'clear_variable_map':
                 self.require_storage(scope,key)
                 # Model the documented 'empties the map' behavior: container may persist.
@@ -411,6 +424,10 @@ class Runtime:
                 name=next(n.value for n in val if n.key=='variable')
                 for item in list(self.scoped_maps.get((id(scope),name),{})):
                     self.execute([n for n in val if n.key!='variable'],Scope('flag',identity=item))
+            elif key == 'every_buildings_in_location':
+                for estate in getattr(scope, 'buildings', ()):
+                    self.execute(val, Scope('building', identity=estate, owner=scope))
+            elif key == 'location' and scope.kind == 'building': self.execute(val, scope.owner)
             elif key == 'every_pop':
                 raise AssertionError('substitution must never visit individual pops')
             elif key in ('every_owned_location', 'every_country'):
@@ -436,6 +453,7 @@ class Runtime:
                 markets = dict.fromkeys(loc.market for loc in scope.locations if loc.market is not None)
                 for market in markets:
                     if self.condition(limits, market): self.execute(val, market)
+            elif key == 'hidden_effect': self.execute(val, scope)
             elif key == 'market': self.execute(val, scope.market)
             elif key == 'owner':
                 if scope.owner is not None: self.execute(val, scope.owner)
@@ -489,7 +507,12 @@ class Runtime:
         end = next(i for i, n in enumerate(body) if n.key == 'add_to_global_variable_map'
                    and n.value[0].value == 'sol_market_substitute_cache')
         self.saved['sol_market_cache'] = market
-        self.execute(body[start:end+1], market)
+        factors = body[start:end+1]
+        # This fixture invokes just the single-market tail of the annual rebuild.
+        for statement in factors:
+            if statement.key == 'add_to_global_variable_map':
+                self.maps.pop((statement.value[0].value, id(market)), None)
+        self.execute(factors, market)
 
     def sum_base_spending(self, market):
         for pop in POPS:

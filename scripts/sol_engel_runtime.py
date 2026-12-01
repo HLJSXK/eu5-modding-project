@@ -13,6 +13,8 @@ from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+from sol_country_scratch import RETIRED_EXTERNAL_GOODS
+
 POPS = ('nobles','clergy','burghers','laborers','peasants','soldiers','tribesmen')
 POOLS = ('nobles','clergy','burghers','commoners','tribesmen')
 ACTIVE_POOLS = ('nobles', 'clergy', 'burghers', 'commoners')
@@ -48,16 +50,6 @@ RETIRED_LOCATION_VARS = (
     'sol_location_demand_class', 'sol_location_demand_class_confidence',
     'sol_location_baseline_total_spending', 'sol_location_trade_weight',
 )
-# Version 2 of the existing goods-retirement stamp also certifies a full scratch
-# sweep. This covers even a single non-representative field in a partial save.
-SCRATCH_SENTINELS = (
-    'sol_location_total_income', 'sol_unit_spending_nobles', 'sol_engel_nobles_y',
-    'sol_engel_tribesmen_basket', 'sol_engel_tribesmen_segment',
-    'sol_location_estate_buildings_nobles', 'sol_pp_nobles_funds',
-    'sol_location_demand_structural_best_score', 'sol_location_sol_total',
-    'sol_location_baseline_total_spending', 'sol_location_trade_weight',
-)
-
 # User restored full cached Engel/PP tooltips; identity-profile system remains off.
 ENGEL_DISPLAY_STATS = True
 CONFIG = json.loads((Path(__file__).resolve().parent.parent/'data/engel_curves.json').read_text(encoding='utf-8'))
@@ -234,13 +226,12 @@ def budget_target_effects(rows, *, profile=None, target='stable'):
     for estate in (*POOLS,'total'):
         out += [f'remove_variable = sol_engel_{estate}_{field}' for field in (*fields, *(c+'_share' for c in CLASSES))]
     out += ['}', 'sol_engel_retire_location_goods = {',
-            'if = { limit = { NOT = { has_variable = sol_engel_local_goods_retired_v2 } }',
-            'if = { limit = { OR = { has_variable = sol_engel_total_max_good has_variable = sol_engel_nobles_max_good has_variable = sol_engel_commoners_max_good has_variable = sol_engel_total_good_wheat has_variable = sol_engel_nobles_good_wheat } }',
+            'if = { limit = { NOT = { AND = { has_variable = sol_engel_local_goods_retired_v2 var:sol_engel_local_goods_retired_v2 = 2 } } }',
             'remove_variable = sol_engel_target_goods_v2_ready']
     for estate in (*POOLS,'total'):
         out += [f'remove_variable = sol_engel_{estate}_max_good',f'remove_variable = sol_engel_{estate}_allocated_sum']
-        out += [f'remove_variable = sol_engel_{estate}_good_{g}' for g in goods]
-    out += ['}',setv('sol_engel_local_goods_retired_v2','1'),'}','}',
+        out += [f'remove_variable = sol_engel_{estate}_good_{g}' for g in RETIRED_EXTERNAL_GOODS]
+    out += ['}','}',
             'sol_engel_clear_location = {','sol_retire_location_scratch = yes','sol_engel_clear_budget = yes','sol_engel_retire_location_goods = yes']
     for pop in POPS:
         if pool(pop) in ACTIVE_POOLS:
@@ -441,10 +432,7 @@ def render_runtime(rows, groups, subscriptions, *, diet=None, profile=None, targ
     out=purchasing_power_effects(rows,display_schema([g for g,_,q in rows],profile=profile,target=target))+['# Generated Engel lookup: fixed reference basket, target-local coefficients.',
          'sol_engel_refresh_reference = { set_variable = { name = sol_engel_active value = 1 } }',
          'sol_retire_location_scratch = {',
-         'if = { limit = { OR = {', 'NOT = { has_variable = sol_engel_local_goods_retired_v2 }',
-         'AND = { has_variable = sol_engel_local_goods_retired_v2 var:sol_engel_local_goods_retired_v2 != 2 }',
-         *(f'has_variable = {name}' for name in SCRATCH_SENTINELS if name != 'sol_location_trade_weight'),
-         'AND = { has_variable = sol_location_trade_weight NOT = { has_local_variable = sol_trade_weights_pending } }', '} }',
+         'if = { limit = { NOT = { AND = { has_variable = sol_engel_local_goods_retired_v2 var:sol_engel_local_goods_retired_v2 = 2 } } }',
          'sol_engel_retire_location_goods = yes', setv('sol_engel_local_goods_retired_v2', '2'),
          *(f'remove_variable = {name}' for name in RETIRED_LOCATION_VARS if name != 'sol_location_trade_weight'),
          'if = { limit = { NOT = { has_local_variable = sol_trade_weights_pending } } remove_variable = sol_location_trade_weight }', '}', '}',
@@ -595,13 +583,13 @@ def render_display_values(extra_goods=(), *, profile=None, target="stable"):
     for estate in (*POOLS, 'total'):
         out.extend(pp_display_values(estate))
         prefix = f'sol_engel_{estate}'
-        fields = ('funds', 'basket', 'segment') if estate == 'total' else ('funds', 'basket')
+        fields = ('funds', 'basket')
         for field in fields:
             name = f'{prefix}_{field}'
             if field == 'funds' and estate != 'total':
                 out.append(f'{name}_display = {{ value = 0 if = {{ limit = {{ sol_engel_ready_display > 0 }} value = sol_pp_{estate}_snapshot_funds }} }}')
                 continue
-            source = name if field == 'segment' else f'sol_pp_{estate}_{field}'
+            source = f'sol_pp_{estate}_{field}'
             out.append(f'{name}_display = {{ value = 0 if = {{ limit = {{ sol_engel_ready_display > 0 has_variable = {source} }} value = var:{source} }} }}')
         for field in ('sum', *CLASSES):
             name = f'{prefix}_{field}'

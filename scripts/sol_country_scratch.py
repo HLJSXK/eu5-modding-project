@@ -44,6 +44,31 @@ RETIRED = (
     )),
 )
 
+# 346c3f0f wrote the approximation workspace; 54b58c45 assessed
+# strategies 1..6, including the sixth raw candidate.
+HISTORICAL_SOLVER_RETIRED = (
+    *(f"sol_approx_{field}" for field in (
+        "candidate_valid", "candidate_total_residual", "average_absolute", "average_ratio",
+        "gate", "objective", "prediction_error", "total_actual", "total_tolerance",
+        "worst_gate_margin", "worst_improvement", "worst_tolerance", "candidate_total_residual_abs",
+        "gate_tolerance", "raw_total_actual", "reject_reason", "total_scale",
+    )),
+    *(f"sol_approx_{field}_{row}" for row in CLASSES for field in (
+        "error_ratio", "improvement", "prediction", "ratio", "raw_error", "scale",
+        "c", "p", "y", "candidate_abs_error", "target_abs",
+    )),
+    *(f"sol_approx_{matrix}_{row}_{col}" for matrix in ("a", "g") for row in CLASSES for col in CLASSES),
+    *(f"sol_country_demand_strategy_{field}_{strategy}" for strategy in range(1, 7)
+      for field in (
+          "average_absolute", "average_ratio", "objective", "gate", "total_residual",
+          "attempt_count", "candidate_count", "gate_count", "best_average_absolute",
+          "best_average_ratio", "best_gate", "best_objective", "best_total_residual", "best_valid_count",
+          "reject_kkt", "reject_minimax", "reject_negative", "reject_singular", "reject_total",
+          *(f"{measure}_{row}" for row in CLASSES for measure in (
+              "factor", "best_factor", "best_improvement", "best_prediction", "gate_fail")),
+      )),
+)
+
 PANEL_INPUTS = (
     "gls_location_count", "gls_location_scale_sum", "gls_total_income",
     "gls_country_base_spending", "gls_country_liquid_funds",
@@ -58,23 +83,37 @@ RETIRED_EXTERNAL_GOODS = (*load_jtg_profile().goods, "silk")
 
 
 def render_country_cleanup():
-    # Each sentinel is written unconditionally by the old producer, except for
-    # the two directional rank links, which can occur independently at the ends.
+    legacy = tuple(dict.fromkeys((*RETIRED, *HISTORICAL_SOLVER_RETIRED,
+                                 *(f"sol_sub_external_{g}" for g in RETIRED_EXTERNAL_GOODS))))
+    # Until the first world sweep, a partial save can contain any single field.
+    # Afterwards current producers and controller handover have cheap sentinels.
+    def admission(warm, complete):
+        return [
+            "\t\tOR = {",
+            *(f"\t\t\thas_variable = {n}" for n in warm),
+            "\t\t\tAND = { OR = { has_local_variable = sol_gc_migrating",
+            "\t\t\t\tNOT = { has_global_variable = sol_sparse_maps_active_schema } }",
+            "\t\t\t\tOR = {",
+            *(f"\t\t\t\t\thas_variable = {n}" for n in complete if n not in warm),
+            "\t\t\t\t}", "\t\t\t}", "\t\t}",
+        ]
+
     return "\n".join([
         "sol_clear_country_solver_scratch = {",
         *(f"\tremove_variable = {name}" for name in SOLVER_SCRATCH),
         "}", "",
         "sol_clear_ai_panel_stats = {",
-        "\tif = { limit = { is_human = no has_variable = gls_location_count }",
+        "\tif = { limit = { is_human = no",
+        *admission(("gls_location_count",), PANEL_FIELDS), "\t}",
         *(f"\t\tremove_variable = {name}" for name in PANEL_FIELDS),
         "\t}", "}", "",
         "sol_retire_country_scratch = {",
-        "\tif = { limit = { OR = { has_variable = sol_sub_external_amber has_variable = sol_sub_external_aromatics "
-        "has_variable = sol_sub_external_silk has_variable = sol_m_1_1 "
-        "has_variable = sol_country_demand_selected_objective has_variable = gls_country_wealth "
-        "has_variable = sol_ls_above_2 has_variable = sol_ls_below_2 } }",
-        *(f"\t\tremove_variable = sol_sub_external_{good}" for good in RETIRED_EXTERNAL_GOODS),
-        *(f"\t\tremove_variable = {name}" for name in RETIRED),
+        "\tif = { limit = {",
+        *admission(("sol_m_1_1", "sol_approx_candidate_valid", "sol_country_demand_selected_objective",
+                    "gls_country_wealth", "sol_ls_above_2", "sol_ls_below_2",
+                    "sol_sub_external_amber", "sol_sub_external_silk"), (*legacy, *SOLVER_SCRATCH)),
+        "\t}",
+        *(f"\t\tremove_variable = {name}" for name in legacy),
         "\t\tsol_clear_country_solver_scratch = yes",
         "\t}",
         "\tsol_clear_ai_panel_stats = yes", "}",

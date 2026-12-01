@@ -98,21 +98,25 @@ def aggregate(baselines: list[dict[str, float]],
     return result
 
 
+def map_add(name: str, value: str, indent: str = "\t\t", key: str = "scope:sol_market_cache") -> list[str]:
+    return [f"{indent}add_to_global_variable_map = {{ name = {name} key = {key} value = {value} }}"]
+
+
 def map_write(name: str, value: str, indent: str = "\t\t", key: str = "scope:sol_market_cache") -> list[str]:
     return [f"{indent}remove_from_global_variable_map = {{ name = {name} key = {key} }}",
-            f"{indent}add_to_global_variable_map = {{ name = {name} key = {key} value = {value} }}"]
+            *map_add(name, value, indent, key)]
 
 
-def market_details(good: str, pops: list[str]) -> list[str]:
+def market_details(good: str, pops: list[str], *, write=map_write) -> list[str]:
     lines = [f"\t\tset_local_variable = {{ name = sol_sub_price_weight value = 1 }}"]
     for index, (op, threshold, weight) in enumerate(((">", 2.30, .25), (">", 1.70, .5), (">", 1.30, .75), ("<", .4, 2), ("<", .65, 1.5), ("<", .85, 1.25))):
         kind = "if" if index == 0 else "else_if"
         lines.append(f'\t\t{kind} = {{ limit = {{ local_var:sol_market_actual_price_{good} {op} {{ value = "default_price(goods:{good})" multiply = {threshold} }} }} set_local_variable = {{ name = sol_sub_price_weight value = {weight} }} }}')
-    lines += map_write(f"sol_market_substitute_weight_{good}", "local_var:sol_sub_price_weight")
+    lines += write(f"sol_market_substitute_weight_{good}", "local_var:sol_sub_price_weight")
     for pop in pops:
         lines += ["\t\tset_local_variable = { name = sol_sub_unit_cost value = 0 }",
                   f"\t\tif = {{ limit = {{ local_var:sol_market_consumes_{good}_count > 0 }} set_local_variable = {{ name = sol_sub_unit_cost value = {{ value = sol_unit_consumption_{pop}_{good} multiply = local_var:sol_market_effective_price_{good} }} }} }}"]
-        lines += map_write(f"sol_market_good_spending_{pop}_{good}", "local_var:sol_sub_unit_cost")
+        lines += write(f"sol_market_good_spending_{pop}_{good}", "local_var:sol_sub_unit_cost")
         lines.append(f"\t\tchange_local_variable = {{ name = sol_market_{pop}_unit_spending add = local_var:sol_sub_unit_cost }}")
     lines += ["\t\tremove_local_variable = sol_sub_unit_cost", "\t\tremove_local_variable = sol_sub_price_weight"]
     return lines
@@ -276,7 +280,7 @@ def market_group_tables(groups, sizes):
         if any(len(memberships[g]) > 1 for g in goods):
             lines += ["set_local_variable = { name = sol_sub_factor value = 0 }",
                       f"if = {{ limit = {{ local_var:sol_sub_group_count > 0 }} set_local_variable = {{ name = sol_sub_factor value = {{ value = {sizes[group]} divide = local_var:sol_sub_group_count }} }} }}",
-                      *map_write(f"sol_market_sub_gv_{group}", "local_var:sol_sub_factor", "")]
+                      *map_add(f"sol_market_sub_gv_{group}", "local_var:sol_sub_factor", "")]
         for good in goods:
             if len(memberships[good]) == 1:
                 name, numerator = f"sol_market_sub_gr_{good}", "local_var:sol_sub_group_count"
@@ -285,7 +289,7 @@ def market_group_tables(groups, sizes):
             lines += ["set_local_variable = { name = sol_sub_factor value = 0 }",
                       f'if = {{ limit = {{ "global_variable_map(sol_market_consumes_{good}|scope:sol_market_cache)" > 0 local_var:sol_sub_group_weight > 0 }}',
                       f'\tset_local_variable = {{ name = sol_sub_factor value = {{ value = {numerator} multiply = "global_variable_map(sol_market_substitute_weight_{good}|scope:sol_market_cache)" divide = local_var:sol_sub_group_weight }} }}',
-                      "}", *map_write(name, "local_var:sol_sub_factor", "")]
+                      "}", *map_add(name, "local_var:sol_sub_factor", "")]
     lines.extend(f"remove_local_variable = sol_sub_{name}" for name in ("group_count", "group_weight", "factor"))
     return ["\t\t" + line for line in lines]
 
@@ -440,6 +444,7 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
              "\t}",
              "\tsol_engel_clear_country = yes",
              "\tif = { limit = { sol_sol_is_on = no }",
+             "\t\tremove_variable = sol_needs_monthly_recalc",
              "\t\tif = { limit = { OR = { has_variable = sol_pp_locations_prepared has_variable = sol_pp_ready has_variable = sol_pp_ui_schema } }",
              "\t\t\tevery_owned_location = { sol_pp_clear = yes sol_retire_location_scratch = yes }",
              "\t\t\tsol_pp_clear = yes", "\t\t\tremove_variable = sol_pp_locations_prepared",

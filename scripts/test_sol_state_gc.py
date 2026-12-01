@@ -56,7 +56,6 @@ def fixture(target, source, live_markets):
 
 class StateGCTests(unittest.TestCase):
     def test_all_deployed_readers(self):
-        goods_counts = {"sol_jtg_compatibility_submod": 86, "sol_pp_compatibility_submod": 57}
         for target, count in zip(TARGET_NAMES, OLD_COUNTS):
             with self.subTest(target=target):
                 _, old_names, _ = baseline(target)
@@ -85,7 +84,7 @@ class StateGCTests(unittest.TestCase):
                                 seen.add(match[0])
                         else:
                             guarded = re.sub(r'is_key_in_global_variable_map = \{ name = (gls_country_consumes_\w+) target = ([\w:]+) \}\s*'
-                                             r'"global_variable_map\(\1\|\2\)" > 0', '', s)
+                                             r'"global_variable_map\(\1\|\2\)" (?:> 0|!= 1)', '', s)
                             self.assertNotIn('global_variable_map(gls_country_consumes_', guarded, str(p))
                             self.assertNotRegex(s, r'add_to_global_variable_map = \{ name = gls_country_consumes_\w+ key = \S+ value = (?!1 \})')
                 self.assertTrue(seen)
@@ -99,7 +98,132 @@ class StateGCTests(unittest.TestCase):
                 rt.load_gc(target)
                 gc = rt.effects["sol_compact_country_goods"]
                 self.assertEqual(sum(n.key == "if" and n.value[0].value[0].key == "has_global_variable_map"
-                                     for n in gc), goods_counts.get(target, 56))
+                                     for n in gc), 87)
+
+    def test_compactor_land_population_truth_table(self):
+        for target in TARGET_NAMES:
+            with self.subTest(target=target):
+                rt = fixture(target, baseline(target)[2], [])
+                countries = [Scope("country", locations=[Scope("location")] if land else [],
+                                   pops={"nobles": pop}) for land, pop in ((1, 1), (0, 1), (1, 0), (0, 0))]
+                rt.countries = countries
+                for c in countries:
+                    rt.maps["gls_country_consumes_wheat", id(c)] = 1
+                world = Scope("global")
+                rt.run("sol_compact_country_goods", world)
+                rt.run("sol_sweep_landless_country_state", world)
+                for name in ("gls_goods_countries", "gls_country_consumes_wheat"):
+                    self.assertEqual({key for (table, key) in rt.maps if table == name},
+                                     {id(c) for c in countries[:3]})
+                self.assertEqual(rt.operations["sol_compact_country_goods"], 0)
+                for land, pop in ((1, 1), (1, 0), (0, 1), (0, 0)):
+                    c = Scope("country", locations=[Scope("location")] * land, pops={"nobles": pop})
+                    predicate = parse("NOT = { num_locations < 1 total_population <= 0 }")
+                    self.assertEqual(rt.condition(predicate, c), bool(land and pop))
+
+    def test_historical_solver_retirement_and_teardown(self):
+        from sol_country_scratch import HISTORICAL_SOLVER_RETIRED, RETIRED
+        path = "src/stable/in_game/common/scripted_effects/B_SOL_country_demand_solver.txt"
+        def history(rev):
+            return subprocess.check_output(["git", "show", f"{rev}:{path}"], cwd=ROOT).decode("utf-8-sig")
+        audited = set(re.findall(r"set_variable = \{ name = (sol_approx_\w+) ", history("346c3f0f"))) - set(RETIRED)
+        audited.add("sol_country_demand_strategy_factor_1_6")
+        self.assertEqual(len(audited), 37)
+        old = history("54b58c45")
+        fields = re.findall(r"(?:name|target) = (sol_(?:approx_|country_demand_strategy_)[\w$]+)", old)
+        expected = {field.replace("$strategy$", str(i)) for field in fields for i in range(1, 7)} - set(RETIRED)
+        self.assertLessEqual(expected | audited, set(HISTORICAL_SOLVER_RETIRED))
+        for target in TARGET_NAMES:
+            rt = fixture(target, baseline(target)[2], [])
+            for effect in ("sol_retire_country_scratch", "sol_clear_landless_country_state"):
+                for fields in (audited, expected):
+                    c = Scope("country", variables=dict.fromkeys(fields, 19) | {"keep": 3})
+                    rt.run(effect, c)
+                    self.assertEqual(c.variables, {"keep": 3}, (target, effect))
+
+    def test_empty_callbacks_do_no_scalar_removals(self):
+        for target in TARGET_NAMES:
+            rt = fixture(target, baseline(target)[2], [])
+            for effect, scope, field in (
+                ("sol_gc_if_landless", Scope("country"), "sol_country_demand_solve_status"),
+                ("sol_gc_unowned_location", Scope("location"), "sol_location_final_demand_scale"),
+            ):
+                scope.variables[field] = 1
+                rt.run(effect, scope)
+                self.assertFalse(scope.variables)
+                before = rt.operations["remove_variable"]
+                rt.run(effect, scope)
+                self.assertEqual(rt.operations["remove_variable"], before, (target, effect))
+
+    def test_partial_migration_master_off_and_target_switch(self):
+        monthly_file = ROOT / "src/stable" / COMMON / "situations/SOL_economy_situation.txt"
+        monthly = next(n.value for n in parse(monthly_file.read_text(encoding="utf-8-sig"))[0].value if n.key == "on_monthly")
+        for target in TARGET_NAMES:
+            with self.subTest(target=target):
+                rt = fixture(target, baseline(target)[2], [])
+                rt.master = False
+                rt.globals["sol_sparse_maps_4201"] = 1  # Already visited by 5.4.
+                active = Scope("country", human=False, pops={"clergy": 2}, variables={
+                    "sol_sub_external_wheat": 1, "sol_original_m_4_4": 2, "gls_total_income": 3})
+                historical = Scope("country", pops={"clergy": 1}, variables={"sol_country_demand_strategy_factor_1_6": 7})
+                dead = Scope("country", variables={"sol_ls_sol_sample_12_day": 9})
+                sites = [Scope("location", variables={field: 4}) for field in
+                         ("sol_location_total_income", "sol_location_estate_buildings_clergy")]
+                rt.world_locations, rt.countries, rt.all_countries = sites, [active, historical], [active, historical, dead]
+                for g in ("jade", "silk"):
+                    rt.maps["sol_market_price_suppressed_" + g, id(dead)] = 99
+                    rt.maps["gls_country_consumes_" + g, id(dead)] = 1
+                    rt.maps["gls_country_consumes_" + g, id(active)] = 1
+                if target != "sol_jtg_compatibility_submod":
+                    rt.maps["sol_market_consumes_jade", id(dead)] = 9
+                if target == "sol_standalone":
+                    # Standalone has no master switch.
+                    dispatch = shipped_market_refresh(target)
+                else:
+                    dispatch = monthly
+                rt.execute(dispatch, Scope("global"))
+                self.assertFalse(any(scope.variables for scope in (active, historical, dead, *sites)))
+                self.assertEqual(rt.maps, {("gls_country_consumes_"+g, id(active)): 1 for g in ("silk", "jade")}
+                                 | {("gls_goods_countries", id(active)): 1})
+                if target != "sol_standalone":
+                    self.assertEqual(rt.operations["every_market_in_world"], 0)
+                rt.execute(dispatch, Scope("global"))
+                self.assertEqual(rt.operations["every_location_in_the_world"], 1)
+                # Re-enter a previously certified target after another stack.
+                rt.globals["sol_sparse_maps_active_schema"] = -1
+                rt.maps["sol_market_price_suppressed_silk", id(dead)] = 1
+                rt.execute(dispatch, Scope("global"))
+                self.assertNotIn(("sol_market_price_suppressed_silk", id(dead)), rt.maps)
+                self.assertEqual(rt.operations["every_location_in_the_world"], 2)
+
+    def test_sparse_country_publication_churn_and_market_rebuild(self):
+        from gen_market_unit_consumption import render_country_goods
+        rt = Runtime(_load_good_rows())
+        publish = parse("\n".join(render_country_goods(["wheat", "silk"])))
+        c, m1, m2 = Scope("country"), Scope("market"), Scope("market")
+        c.locations = [Scope("location", market=m) for m in (m1, m2)]
+        rt.maps["sol_market_consumes_wheat", id(m2)] = 1
+        rt.maps["gls_country_consumes_wheat", id(c)] = 0
+        rt.maps["gls_country_consumes_silk", id(c)] = 1
+        for expected in ((2, 2), (0, 0)):
+            rt.operations.clear()
+            rt.execute(publish, c)
+            self.assertEqual((rt.operations["remove_from_global_variable_map"],
+                              rt.operations["add_to_global_variable_map"]), expected)
+            self.assertEqual(rt.maps["gls_country_consumes_wheat", id(c)], 1)
+            self.assertNotIn(("gls_country_consumes_silk", id(c)), rt.maps)
+        rt.maps.pop(("gls_country_consumes_wheat", id(c)))
+        rt.operations.clear()
+        rt.execute(publish, c)
+        self.assertEqual(rt.operations["remove_from_global_variable_map"], 0)
+        self.assertEqual(rt.operations["add_to_global_variable_map"], 1)
+        for target, count in zip(TARGET_NAMES, (445, 445, 442, 445, 665)):
+            body = shipped_market_refresh(target)
+            cleared = {n.value for n in body if n.key == "clear_global_variable_map"}
+            self.assertEqual(len(cleared), count)
+            loop = next(n.value for n in body if n.key == "every_market_in_world")
+            removes = {n.value[0].value for n in loop if n.key == "remove_from_global_variable_map"}
+            self.assertFalse(cleared & removes, target)
 
     def test_population_admission_matches_native_resolution(self):
         for base in ("stable", "sol_standalone"):

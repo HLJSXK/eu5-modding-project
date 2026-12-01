@@ -438,8 +438,7 @@ def emit_section_20_location_pop_demand(writer: ScriptWriter) -> None:
         "",
         "sol_location_prepare_demand_class_scores = {",
         "\t# The ordering and assignment passes have separate local lifetimes.",
-        "\t# Both call this inside the original baseline-spending eligibility gate.",
-        "\t# @validate_local_variable_cleanup",
+        "\t# Both callers consume and remove the four returned demand scores.",
         "\tset_local_variable = { name = sol_location_lower_base_spending value = { value = var:sol_location_commoners_base_spending add = var:sol_location_tribesmen_base_spending } }",
         *(f"\tset_local_variable = {{ name = sol_location_share_{basis} value = {{ value = "
           f"{'local_var' if basis == 'lower' else 'var'}:sol_location_{basis}_base_spending divide = var:sol_location_base_total_spending min = 0 }} }}"
@@ -1265,6 +1264,7 @@ def emit_section_40_country_update_and_map(writer: ScriptWriter) -> None:
         "\t# root = country. Monthly pulse solves final country-stratum demand scales, then applies them by location.",
         "\tsol_solve_country_pop_demand = yes",
         "\tsol_apply_local_pop_demand_modifiers = yes",
+        "\tif = { limit = { has_variable = sol_needs_monthly_recalc } remove_variable = sol_needs_monthly_recalc }",
         "}",
         "",
         "gls_update_location_map = {",
@@ -1332,7 +1332,8 @@ def emit_section_50_panel_stats_stable(writer: ScriptWriter) -> None:
 def emit_section_50_panel_stats_standalone(writer: ScriptWriter) -> None:
     writer.extend([
         "gls_accumulate_panel_stats = {",
-        "\tsol_prepare_country_trade_income = yes",
+        "\tif = { limit = { any_owned_location = { is_land = yes NOT = { has_variable = sol_location_final_demand_scale } } }",
+        "\t\tsol_prepare_country_trade_income = yes", "\t}",
         "\t# root = country. Reads the final location demand cache for country GUI diagnostics.",
         "\tif = { limit = { is_human = yes }",
         *[f"\t\tset_variable = {{ name = {name} value = 0 }}" for name in PANEL_INPUTS],
@@ -1348,6 +1349,7 @@ def emit_section_50_panel_stats_standalone(writer: ScriptWriter) -> None:
         "\t\t\tlimit = { is_land = yes }",
         "\t\t\t# Reuse the solve above; do not overwrite its final scale or prepare funds twice.",
         "\t\t\tif = { limit = { NOT = { has_variable = sol_location_final_demand_scale } } sol_compute_location_pop_demand = yes sol_ls_clear_location_totals = yes }",
+        "\t\t\tif = { limit = { has_variable = sol_location_trade_weight } remove_variable = sol_location_trade_weight }",
         "\t\t\tsave_scope_as = gls_cached_location",
         "\t\t\towner = {",
         "\t\t\t\tif = { limit = { is_human = yes }",

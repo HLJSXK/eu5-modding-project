@@ -14,6 +14,7 @@ import re
 import sys
 import subprocess
 import os
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
@@ -368,57 +369,82 @@ def check_inject_demand_multiply(path: Path, content: str) -> None:
             i += 1
 
 
-_GLOBAL_MAP_EFFECT_RE = re.compile(
-    r"\b(?P<op>add_to_global_variable_map|remove_from_global_variable_map)"
-    r"\s*=\s*\{(?P<body>[^{}]*)\}"
-)
-_GLOBAL_MAP_FIELD_RE = re.compile(r"\b(name|key)\s*=\s*([^\s{}]+)")
+def _map_fields(node):
+    return {f.key: f.value for f in node.value} if node.is_block() else {}
 
 
-def _parse_global_map_effect(line: str):
-    code = line.split("#", 1)[0]
-    m = _GLOBAL_MAP_EFFECT_RE.search(code)
-    if not m:
-        return None
-    fields = dict(_GLOBAL_MAP_FIELD_RE.findall(m.group("body")))
-    name = fields.get("name")
-    key = fields.get("key")
-    if not name or not key:
-        return None
-    return (m.group("op"), name, key)
+def _annual_empty_inserts(effect):
+    """Recognize the annual publisher's clear, then single write per unique market."""
+    if effect.key.removeprefix("REPLACE:") != "sol_refresh_market_pop_demand_maps":
+        return set()
+    cleared = set()
+    for node in effect.value:
+        if node.key == "clear_global_variable_map":
+            cleared.add(node.value)
+        elif node.key == "every_market_in_world":
+            break
+        elif node.key != "set_local_variable":
+            cleared.clear()
+    else:
+        return set()
+
+    # Nested branches can also publish keys. An opaque scripted effect or
+    # a second scope binding could invalidate the proof for this loop.
+    if not node.value or node.value[0].key != "save_scope_as" or node.value[0].value != "sol_market_cache":
+        return set()
+    writes = Counter()
+    safe = {"limit", "set_local_variable", "change_local_variable", "remove_local_variable",
+            "remove_from_global_variable_map"}
+    def inspect(actions):
+        for action in actions:
+            if action.key == "add_to_global_variable_map":
+                writes[_map_fields(action).get("name")] += 1
+            elif action.key in ("if", "else_if", "else"):
+                if not inspect(action.value):
+                    return False
+            elif action.key not in safe:
+                return False
+        return True
+
+    if not inspect(node.value[1:]):
+        return set()
+    return {id(child) for child in node.value if child.key == "add_to_global_variable_map"
+            and (name := _map_fields(child).get("name")) in cleared and writes[name] == 1
+            and _map_fields(child).get("key") == "scope:sol_market_cache"}
 
 
 def check_global_variable_map_updates(path: Path, content: str) -> None:
-    """Require remove+add when writing global_variable_map values.
+    """An insert must replace its key, prove absence, or publish a cleared table."""
+    if "add_to_global_variable_map" not in content:
+        return
 
-    add_to_global_variable_map is insert-only. If the key exists, the old value
-    is silently kept, so every add must be preceded by a same-name same-key remove.
-    """
-    lines = content.splitlines()
-    previous_meaningful_effect = None
+    def visit(nodes, annual, parent):
+        previous = None
+        for node in nodes:
+            if node.key == "add_to_global_variable_map":
+                fields = _map_fields(node)
+                pair = fields.get("name"), fields.get("key")
+                removed = previous is not None and previous.key == "remove_from_global_variable_map" and (
+                    _map_fields(previous).get("name"), _map_fields(previous).get("key")) == pair
+                absent = False
+                if parent in ("if", "else_if") and previous is nodes[0] and previous.key == "limit":
+                    for condition in previous.value:
+                        if condition.key != "NOT" or not condition.is_block() or len(condition.value) != 1:
+                            continue
+                        probe = condition.value[0]
+                        query = _map_fields(probe)
+                        if probe.key == "is_key_in_global_variable_map" and (query.get("name"), query.get("target")) == pair:
+                            absent = True
+                if not (removed or absent or id(node) in annual):
+                    issues.append(f"[GLOBAL_MAP] {path.relative_to(REPO_ROOT)}:{node.line} -- "
+                                  "insert-only global map write needs a matching removal or proof the key is absent")
+            elif node.is_block():
+                visit(node.value, annual, node.key)
+            previous = node
 
-    for i, line in enumerate(lines, 1):
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-
-        effect = _parse_global_map_effect(line)
-        if not effect:
-            previous_meaningful_effect = None
-            continue
-
-        op, name, key = effect
-        if op == "add_to_global_variable_map":
-            expected = ("remove_from_global_variable_map", name, key)
-            if previous_meaningful_effect != expected:
-                issues.append(
-                    f"[GLOBAL_MAP] {path.relative_to(REPO_ROOT)}:{i} -- "
-                    "add_to_global_variable_map does not update existing keys; "
-                    "put remove_from_global_variable_map with the same name/key "
-                    "immediately before it"
-                )
-
-        previous_meaningful_effect = effect
+    for effect in parse_script(content):
+        if effect.is_block():
+            visit(effect.value, _annual_empty_inserts(effect), effect.key)
 
 
 _LOCAL_VARIABLE_EFFECT_RE = re.compile(

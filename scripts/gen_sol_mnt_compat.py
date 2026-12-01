@@ -907,6 +907,7 @@ def _render_effects(refresh: str) -> str:
             f"REPLACE:change_estate_gold_effect = {{{change_estate_gold.body}}}",
             "",
             "# M&T now owns the location maintenance cache; disable SOL's one-gold scan.",
+            "REPLACE:sol_count_location_estate_buildings = { }",
             "REPLACE:sol_update_estate_building_maintenance = {",
             "}",
             "",
