@@ -176,6 +176,7 @@ class MarketScopeTests(unittest.TestCase):
 
     def test_missing_or_wrong_marker_in_second_market_rebuilds_world_once(self):
         rt = self.runtime()
+        rt.load_gc('stable')
         rt.effects['sol_oos_trace_global'] = []
         rt.effects['sol_refresh_market_pop_demand_maps'] = shipped_market_refresh('stable')
         first, second = (rt.market(dict.fromkeys(CORE, 1)) for _ in range(2))

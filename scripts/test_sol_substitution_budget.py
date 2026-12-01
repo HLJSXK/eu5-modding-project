@@ -67,6 +67,7 @@ class BudgetTests(unittest.TestCase):
                     extra_effect = jtg.SUBSTITUTION_OUTPUT if hasattr(jtg, 'SUBSTITUTION_OUTPUT') else jtg.TARGET_ROOT/'in_game/common/scripted_effects/zz_SOL_JTG_substitution.txt'
                 for neutral in (True, False, 'market', 'shortage', 'empty'):
                     rt = Runtime(_load_good_rows())
+                    rt.load_gc(target)
                     rt.prices = {g: float(p) for g,p,_ in rows}
                     rt.quantities = {'sol_unit_consumption_'+pop+'_'+g: round(float(q[pop]),5) for g,_,q in rows for pop in POPS}
                     effect_path = (root/'src'/target/'in_game/common/scripted_effects/C_SOL_substitution.txt') if extra_effect is None else base/'scripted_effects/C_SOL_substitution.txt'

@@ -33,15 +33,21 @@ class PerformanceTests(unittest.TestCase):
         return rows, rt, country, market
 
     def test_multimarket_mixed_strata_matches_location_oracle(self):
-        from gen_sol_pp_compat import _compat_good_rows
+        from gen_whole_group_baskets import groups_for_pop
+        from test_sol_beta_engel_diagnostic import BetaEngelDiagnosticTests
         rng = random.Random(20261015)
-        for rows, removed in ((_load_good_rows(), ()), (_compat_good_rows(), {'lumber'})):
-            rt = Runtime(rows, removed_goods=removed)
-            country = Scope('country', external={g: rng.choice((-1.5, -.75, 0., .125)) for g in CORE})
-            weights = [{g: rng.choice((.25, .5, .75, 1., 1.25, 1.5, 2.)) for g in CORE} for _ in range(3)]
-            supplied = [{g for g in CORE if rng.random() > .2} for _ in weights]
-            markets = [rt.market(w, s) for w, s in zip(weights, supplied)]
+        fixture = BetaEngelDiagnosticTests()
+        for target in ('stable', 'sol_pp_compatibility_submod'):
+            rows, kwargs, spending, profile = fixture.rows_target(target)
+            rt = fixture.runtime(rows, kwargs, spending, profile, target=target)
+            removed = kwargs.get('removed_goods', ())
+            goods = [g for g, _, _ in rows if g not in removed]
+            country = Scope('country', external={g: rng.choice((-1.5, -.75, 0., .125)) for g in goods})
+            weights = [{g: rng.choice((.25, .5, .75, 1., 1.25, 1.5, 2.)) for g in goods} for _ in range(3)]
+            supplied = [{g for g in goods if rng.random() > .2} for _ in weights]
             q = {g: {p: round(v[p], 5) for p in POPS} for g, _, v in rows}
+            rt.quantities = {f'sol_unit_consumption_{p}_{g}': q[g][p] for g in q for p in POPS}
+            markets = [rt.market(w, s) for w, s in zip(weights, supplied)]
             prices = {g: price for g, price, _ in rows}
             bases, responses = [], []
             for index in range(24):
@@ -49,21 +55,25 @@ class PerformanceTests(unittest.TestCase):
                 pops = {p: rng.choice((0., .00001, .125, 13.12345, 120.)) for p in POPS}
                 country.locations.append(Scope('location', owner=country, market=markets[m], pops=pops))
                 for pop in POPS:
-                    eligible = {g for g in CORE if q[g][pop] > 0 and g in supplied[m]
-                                and 1 + country.external[g] > 0}
+                    groups = groups_for_pop(pop, removed)
+                    if 'silk' in goods and 'luxury_goods' in groups:
+                        groups = {**groups, 'luxury_goods': [*groups['luxury_goods'], 'silk']}
+                    eligible = {g for g in goods if q[g][pop] > 0 and g in supplied[m]}
                     bases.append({g: pops[pop] * q[g][pop] * prices[g] for g in eligible})
-                    responses.append(response(weights[m], eligible, pop=pop, removed_goods=removed, quantities={g: q[g][pop] for g in CORE}, prices=prices, external={g: max(1 + country.external[g], 0.) for g in CORE}))
+                    responses.append(response(weights[m], supplied[m], groups=groups))
             # An owned location without a market contributes no basket weight.
             country.locations.append(Scope('location', owner=country, pops=dict.fromkeys(POPS, 999.)))
             expected = aggregate(bases, responses)
             rt.run('sol_refresh_country_substitution', country)
-            for good in CORE:
-                if good in removed:
-                    self.assertNotIn('sol_sub_multiplier_' + good, country.variables)
-                    continue
-                self.assertAlmostEqual(country.variables['sol_sub_multiplier_' + good], expected.get(good, 1.))
+            for good in removed:
+                self.assertNotIn('sol_sub_multiplier_' + good, country.variables)
+            for good in goods:
+                self.assertAlmostEqual(country.variables['sol_sub_multiplier_' + good], expected.get(good, 1.),
+                                       msg=f"{target} {good}")
+                external = max(1 + country.external[good], 0.)
+                size = external * (expected.get(good, 1.) - 1.)
                 self.assertAlmostEqual(country.variables['sol_good_effective_' + good],
-                                       max(1 + country.external[good], 0.) * expected.get(good, 1.))
+                                       external + (size if abs(size) >= .02 else 0.))
             for market in markets:
                 self.assertFalse(market.local)
                 self.assertFalse(market.variables)
@@ -111,17 +121,18 @@ class PerformanceTests(unittest.TestCase):
         country.external['cloth'] += .00001
         self.assertEqual(rt.auto_strength('cloth', country), before)
         rt.run('sol_refresh_country_substitution', country)
-        self.assertAlmostEqual(country.variables['sol_sub_external_cloth'], .25001)
+        self.assertNotIn('sol_sub_external_cloth', country.variables)
         self.assertAlmostEqual(country.variables['sol_good_effective_cloth'],
                                .25001 + rt.auto_strength('cloth', country))
 
-    def test_toggle_and_missing_cache_are_immediately_neutral(self):
+    def test_cached_auto_strength_tracks_refresh_and_missing_size_is_neutral(self):
         _, rt, country, _ = self.fixture()
         self.assertEqual(rt.auto_strength('cloth', country), 0)
         rt.run('sol_refresh_country_substitution', country)
-        self.assertNotEqual(rt.auto_strength('cloth', country), 0)
+        previous = rt.auto_strength('cloth', country)
+        self.assertNotEqual(previous, 0)
         rt.enabled = False
-        self.assertEqual(rt.auto_strength('cloth', country), 0)
+        self.assertEqual(rt.auto_strength('cloth', country), previous)
         rt.run('sol_refresh_country_substitution', country)
         self.assertAlmostEqual(country.variables['sol_good_effective_cloth'], .25)
         self.assertNotIn('sol_sub_size_cloth', country.variables)
@@ -132,11 +143,36 @@ class PerformanceTests(unittest.TestCase):
         country.variables.pop('sol_sub_size_cloth')
         self.assertEqual(rt.auto_strength('cloth', country), 0)
 
+    def test_cmm_substitution_disable_clears_cached_auto_strength(self):
+        from test_sol_economy_cadence import CadenceRuntime, block, read_nodes, ROOT
+        rt = CadenceRuntime("stable")
+        m = rt.market(dict.fromkeys(CORE, 1.) | {"cloth": .5})
+        c = Scope("country", human=False, external={"cloth": -.75})
+        c.locations = [Scope("location", owner=c, market=m, pops=dict.fromkeys(POPS, 2))]
+        rt.countries = [c]
+        rt.run("sol_refresh_country_substitution", c)
+        self.assertNotEqual(rt.auto_strength("cloth", c), 0)
+        # Drive the actual callback and global dispatcher. Publish/solve boundaries
+        # have their own replay; here the solve executes the real substitution stage.
+        path = ROOT / "src/stable/in_game/common/scripted_effects/A_SOL_economy_effects.txt"
+        shipped = read_nodes(path)
+        for name in ("gls_recalculate_global_living_standard", "gls_full_refresh_country"):
+            rt.effects[name] = block(shipped, name)
+        for name in ("gls_accumulate_panel_stats", "sol_ls_recalculate_world_ranking", "sol_refresh_market_pop_demand_maps"):
+            rt.effects[name] = []
+        rt.effects["sol_solve_country_pop_demand"] = parse("sol_refresh_country_substitution = yes")
+        rt.callback("substitution", enabled=False)
+        self.assertNotIn("sol_substitution_enabled", rt.globals)
+        self.assertEqual(rt.calls["gls_full_refresh_country"], 1)
+        self.assertGreaterEqual(rt.calls["sol_clear_country_substitution"], 1)
+        self.assertEqual(rt.auto_strength("cloth", c), 0)
+        self.assertNotIn("sol_sub_size_cloth", c.variables)
+
     def test_zero_cache_removal_preserves_spending_and_next_solve(self):
         for weight in (.5, 2.):
             with self.subTest(cloth_weight=weight):
                 _, rt, country, _ = self.fixture()
-                changed_market = rt.market({'cloth': weight, 'leather': 1.})
+                changed_market = rt.market(dict.fromkeys(CORE, 1.) | {'cloth': weight})
                 for loc in country.locations:
                     loc.market = changed_market
                 rt.run('sol_refresh_country_substitution', country)
@@ -150,13 +186,13 @@ class PerformanceTests(unittest.TestCase):
                     self.assertFalse(any('sol_sub_size_' + good in country.variables for good in CORE))
                     self.assertEqual(country.variables['sol_substitute_max_size'], 0)
                     self.assertAlmostEqual(country.variables['sol_good_effective_cloth'], .25)
-                    self.assertAlmostEqual(country.variables['sol_sub_external_cloth'], .25)
+                    self.assertNotIn('sol_sub_external_cloth', country.variables)
                     self.assertEqual(rt.auto_strength('cloth', country), 0)
                 for loc in country.locations:
                     loc.market = changed_market
                 rt.run('sol_refresh_country_substitution', country)
                 self.assertAlmostEqual(rt.auto_strength('cloth', country), previous)
-                self.assertAlmostEqual(country.variables['sol_sub_external_cloth'], .25)
+                self.assertNotIn('sol_sub_external_cloth', country.variables)
 
     def test_inactive_country_cleanup_is_a_noop_after_first_clear(self):
         _, rt, country, market = self.fixture()

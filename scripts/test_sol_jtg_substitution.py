@@ -139,12 +139,14 @@ class JtgExecution(unittest.TestCase):
             if quantities["nobles"] > 0:
                 rt.maps[("sol_market_good_spending_nobles_" + good, id(loc.market))] = 1
         rt.sum_base_spending(loc.market)
+        by_location = {}
         for owner, location in ((country, loc), (other, otherloc), (country, loc)):
             rt.run("sol_refresh_country_substitution", owner)
-            rt.run("sol_compute_substitute_unit_spending", location)
+            spending = rt.measure_unit_spending(location)
+            by_location[location] = spending['nobles']
             expected = sum(owner.variables["sol_good_effective_" + g] for g, _, qs in rt.rows if qs["nobles"] > 0)
-            self.assertAlmostEqual(location.variables["sol_unit_spending_nobles"], expected)
-        self.assertAlmostEqual(loc.variables["sol_unit_spending_nobles"] - otherloc.variables["sol_unit_spending_nobles"], 1)
+            self.assertAlmostEqual(spending['nobles'], expected)
+        self.assertAlmostEqual(by_location[loc] - by_location[otherloc], 1)
 
     def test_two_markets_weight_by_population(self):
         rt, country, loc = self.fixture()
@@ -163,8 +165,8 @@ class JtgExecution(unittest.TestCase):
             rt, country, loc = self.fixture(external={"candles": external})
             rt.maps[("sol_market_good_spending_nobles_candles", id(loc.market))] = 10
             rt.sum_base_spending(loc.market)
-            rt.run("sol_compute_substitute_unit_spending", loc)
-            self.assertAlmostEqual(loc.variables["sol_unit_spending_nobles"], 10 * expected)
+            spending = rt.measure_unit_spending(loc)
+            self.assertAlmostEqual(spending['nobles'], 10 * expected)
 
 
 

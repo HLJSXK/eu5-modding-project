@@ -56,18 +56,18 @@ class ExternalDemandTests(unittest.TestCase):
             rt.maps[f"sol_market_good_spending_{pop}_soap", id(market)] = cost
             rt.maps[f"sol_market_base_spending_{pop}", id(market)] = cost
         country.variables["sol_good_effective_soap"] = 99
-        rt.run("sol_compute_substitute_unit_spending", loc)
-        self.assertEqual(loc.variables["sol_unit_spending_nobles"], 12.5)
+        spending = rt.measure_unit_spending(loc)
+        self.assertEqual(spending['nobles'], 12.5)
         country.external["soap"] = -.25
-        rt.run("sol_compute_substitute_unit_spending", loc)
-        self.assertEqual(loc.variables["sol_unit_spending_nobles"], 12.5)
+        spending = rt.measure_unit_spending(loc)
+        self.assertEqual(spending['nobles'], 12.5)
         for enabled, offset, expected in ((True, -.25, 7.5), (False, .5, 15), (False, -2, 0)):
             rt.enabled = enabled
             country.external["soap"] = offset
             rt.run("sol_refresh_country_substitution", country)
             self.assertNotIn(("sol_country_market_spending_owner", id(market)), rt.maps)
-            rt.run("sol_compute_substitute_unit_spending", loc)
-            self.assertEqual(loc.variables["sol_unit_spending_nobles"], expected)
+            spending = rt.measure_unit_spending(loc)
+            self.assertEqual(spending['nobles'], expected)
         self.assertNotIn("sol_sub_size_soap", country.variables)
         self.assertFalse(any(v == "SOL_LSHUD_GOOD_ICON_soap" for v in country.variables.values()))
 

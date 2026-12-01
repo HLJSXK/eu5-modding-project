@@ -1,7 +1,7 @@
 # EU5 Mod - Project Overview
 
 > This document is maintained by AI. Update it whenever mod features or directory structure change.
-> Last updated: 2026-11-30
+> Last updated: 2026-12-01
 
 Current SOL session handoff: [SOL_Religion_Culture_Replan_Handoff_20261119.md](SOL_Religion_Culture_Replan_Handoff_20261119.md).
 
@@ -213,6 +213,9 @@ SOL OOS diagnostics are disabled in normal builds. `scripts/sol_oos_trace_source
 | `gen_pop_goods.py` | After editing `target_demand.csv` | `src/<target>/in_game/common/goods/z_SOL_pop_goods.txt` (calibrated demand_add baseline, zero slave demand and complete vanilla development-threshold negations; supports `--target stable\|sol_standalone\|all`) |
 | `gen_whole_group_baskets.py` | `--check` runs before generation; `--fill` performs one-time migration | Owns subscription loading and whole-group/net-target validation; fills missing members within existing allocated group budgets and rounds connected groups together, preserving positive minima and emittable INJECT deltas |
 | `gen_demand_csv.py` | After demand calibration | `data/demand_price_table.csv` |
+| `sol_lifecycle_source.py` | Imported by the base economy generator | Owns monthly solve admission, transfer repair and master-switch gates in native economy callbacks. M&T delegates maintenance to EPBM. |
+| `gen_sol_state_gc.py` | After the five economy producers in `gen_sol_chain.py` | Generates scope cleanup, owner and annexation hooks, country membership migration and orphan spending compaction. Compatibility packages override helpers whose field inventory, market tables or schema differ. |
+| `test_sol_state_gc.py` | After changing economy cache ownership or lifecycle | Replays old, missing and live keys across five targets, checks transfer and annexation scopes, historical solver cleanup, master-off migration, cross-target map retirement and empty-scope write counts. Compares active annual tables with R5.3 and evaluates sparse GUI expressions in the renderer. |
 | `gen_market_unit_consumption.py` | After `gen_demand_csv.py`, or after changing SOL market base-spending logic | `src/<target>/in_game/common/script_values/SOL_market_unit_consumption_values.txt` (supports `--target stable\|sol_standalone\|all`); `gen_sol_economy_effects.py` embeds the matching `sol_refresh_market_pop_demand_maps` block |
 | `gen_sol_substitution.py` | After changing memberships, historical sizes, or country substitution runtime; called by `gen_sol_chain.py` | Stable/standalone country effects, guarded cache/display values, enable triggers, and 56 country auto modifiers; supports `--check` |
 | `sol_substitution.py` | Imported by base and compatibility generators | Beta Algorithm A, market/pop aggregation, Engel current contributions and country/market unit spending |
@@ -284,7 +287,8 @@ The 1.3 SOL demand runtime no longer uses `gen_scarcity.py`, `gen_sol_ui.py`, `e
 | `data/alpha_bracket_table.csv` | Legacy Engel curve data; not active in EU5 1.3 SOL demand |
 | `data/alpha_generator_settings.json` | Legacy Engel generator settings |
 | `scripts/sol_economy_effects_source.py` | Python emitters for location raw demand, classification, country matrix aggregation, solver logging, panels, and monthly application; target selection controls stable-only gold transfer and the standalone panel-stat variant |
-| `scripts/sol_country_demand_solver_source.py` | Renderer for the separate country-level exact 4x4 solve and the 209-case strict no-worsen vertex sweep; it keeps the fixed-dimensional Gaussian/reduced blocks out of the location aggregation file |
+| `scripts/sol_country_demand_solver_source.py` | Renders the country-level exact 4×4 solve and the 209-case vertex selector. Both use country-owned matrix inputs until the driver finishes applying coefficients and logging the selected strategy. |
+| `scripts/sol_country_scratch.py` | Defines country solver scratch, retired fields, and human panel aggregates. Emits cleanup for the economic refresh and existing saves. |
 
 ## SOL System Architecture
 

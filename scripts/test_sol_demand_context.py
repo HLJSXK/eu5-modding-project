@@ -18,6 +18,14 @@ def context(*args):
 
 
 class DemandContextTests(unittest.TestCase):
+    def test_uncreated_map_routes_to_sparse_cache_evidence(self):
+        for args, expected in [(('--task', 'uncreated variable map'), True),
+                               (('--files', 'scripts/sol_economy_effects_source.py'), True),
+                               (('--task', '修改事件标题文字'), False)]:
+            with self.subTest(args=args):
+                cards = context(*args)['cards']
+                self.assertEqual(any(row['path'].endswith('sol_market_cache_scope.md') for row in cards), expected)
+
     def assertDemand(self, result):
         self.assertTrue(any(row.get('id') == 'sol_demand_budget_authority' for row in result['alerts']))
         self.assertTrue(any(row['path'].endswith('sol_demand_budgets.md') for row in result['cards']))

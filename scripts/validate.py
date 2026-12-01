@@ -7,6 +7,7 @@ Usage:
   $env:PYTHONUTF8='1'; & $env:EU5_PYTHON scripts/validate.py                   # validate entire src/
   $env:PYTHONUTF8='1'; & $env:EU5_PYTHON scripts/validate.py src/stable/       # validate one directory
   $env:PYTHONUTF8='1'; & $env:EU5_PYTHON scripts/validate.py --changed         # validate git-changed files under src/
+  $env:PYTHONUTF8='1'; & $env:EU5_PYTHON scripts/validate.py --files PATH ... # validate script, GUI and localization inputs
 """
 
 import json
@@ -14,6 +15,7 @@ import re
 import sys
 import subprocess
 import os
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
@@ -368,57 +370,183 @@ def check_inject_demand_multiply(path: Path, content: str) -> None:
             i += 1
 
 
-_GLOBAL_MAP_EFFECT_RE = re.compile(
-    r"\b(?P<op>add_to_global_variable_map|remove_from_global_variable_map)"
-    r"\s*=\s*\{(?P<body>[^{}]*)\}"
-)
-_GLOBAL_MAP_FIELD_RE = re.compile(r"\b(name|key)\s*=\s*([^\s{}]+)")
+def _map_fields(node):
+    return {f.key: f.value for f in node.value} if node.is_block() else {}
 
 
-def _parse_global_map_effect(line: str):
-    code = line.split("#", 1)[0]
-    m = _GLOBAL_MAP_EFFECT_RE.search(code)
-    if not m:
+MAP_KEY_GUARDS = {f"is_key_in_{kind}variable_map": f"has_{kind}variable_map"
+                  for kind in ("", "local_", "global_")}
+
+
+def check_variable_map_key_guards(path: Path, content: str) -> None:
+    """Track map existence along short-circuit paths inside one trigger chain."""
+    if not any(probe in content for probe in MAP_KEY_GUARDS):
+        return
+
+    def chain(nodes, known, conjunction):
+        # AND reaches the next child on success, OR on failure. Only the
+        # continuing path establishes facts for later children.
+        continuing = known.copy()
+        for node in nodes:
+            on_true, on_false = inspect(node, continuing)
+            continuing.update(on_true if conjunction else on_false)
+        return (continuing, set()) if conjunction else (set(), continuing)
+
+    def inspect(node, known, in_trigger=True):
+        if node.key in MAP_KEY_GUARDS:
+            name = _map_fields(node).get("name")
+            guard = MAP_KEY_GUARDS[node.key]
+            if (guard, name) not in known:
+                issues.append(f"[MAP_KEY_GUARD] {path.relative_to(REPO_ROOT)}:{node.line} -- "
+                              f"{node.key} needs a preceding {guard} = {name}")
+        elif node.key in MAP_KEY_GUARDS.values() and node.op == "=" and not node.is_block():
+            return {(node.key, node.value)}, set()
+        elif node.is_block():
+            if node.key in ("AND", "OR", "NAND", "NOR"):
+                yes, no = chain(node.value, known, node.key in ("AND", "NAND"))
+                return (no, yes) if node.key in ("NAND", "NOR") else (yes, no)
+            if node.key == "NOT" and len(node.value) == 1:
+                yes, no = inspect(node.value[0], known)
+                return no, yes
+            if in_trigger and (node.key.startswith("scope:") or node.key in ("building_type", "owner", "market", "root", "prev")):
+                shared = {fact for fact in known if fact[0] != "has_variable_map"}
+                chain(node.value, shared, True)
+            elif node.key == "NOT":
+                for child in node.value:
+                    inspect(child, known)
+            else:
+                # A scope switch changes the owner of regular maps. A separate
+                # limit/effect may also run after a write. Require fresh proof.
+                scan(node.value)
+        return set(), set()
+
+    def scan(nodes):
+        for node in nodes:
+            if node.is_block() and node.key in ("limit", "trigger", "potential", "allow",
+                                                 "potential_trigger", "visible", "enabled"):
+                chain(node.value, set(), True)
+            else:
+                inspect(node, set(), in_trigger=False)
+
+    roots = parse_script(content)
+    if "scripted_triggers" in path.parts:
+        for trigger in roots:
+            if trigger.is_block():
+                chain(trigger.value, set(), True)
+    else:
+        scan(roots)
+
+
+def _global_key_pair(probe):
+    if probe.key == "is_key_in_global_variable_map" and probe.op == "=":
+        fields = _map_fields(probe)
+        return fields.get("name"), fields.get("target")
+    return None
+
+
+def _guarded_key_pair(guard, probe):
+    pair = _global_key_pair(probe)
+    if pair and guard.key == "has_global_variable_map" and guard.op == "=" and guard.value == pair[0]:
+        return pair
+    return None
+
+
+def _negated_trigger(node):
+    if node.key == "NOT" and node.is_block() and len(node.value) == 1:
+        return node.value[0]
+    return None
+
+
+def _absent_key_in_condition(node):
+    probe = _negated_trigger(node)
+    if probe:
+        return _global_key_pair(probe)
+    if node.key == "OR" and node.is_block() and len(node.value) == 2:
+        guard, probe = map(_negated_trigger, node.value)
+        if guard and probe:
+            return _guarded_key_pair(guard, probe)
+    return None
+
+
+def _missing_key_on_else(previous):
+    """A failed if proves absence only if its entire limit tests this one key."""
+    if previous is None or previous.key != "if" or not previous.is_block():
         return None
-    fields = dict(_GLOBAL_MAP_FIELD_RE.findall(m.group("body")))
-    name = fields.get("name")
-    key = fields.get("key")
-    if not name or not key:
+    limits = [n for n in previous.value if n.key == "limit"]
+    if len(limits) != 1 or not limits[0].is_block() or len(limits[0].value) != 2:
         return None
-    return (m.group("op"), name, key)
+    return _guarded_key_pair(*limits[0].value)
+
+
+def _annual_empty_inserts(effect):
+    """Recognize the annual publisher's clear, then single write per unique market."""
+    if effect.key.removeprefix("REPLACE:") != "sol_refresh_market_pop_demand_maps":
+        return set()
+    cleared = set()
+    for node in effect.value:
+        if node.key == "clear_global_variable_map":
+            cleared.add(node.value)
+        elif node.key == "every_market_in_world":
+            break
+        elif node.key != "set_local_variable":
+            cleared.clear()
+    else:
+        return set()
+
+    # Nested branches can also publish keys. An opaque scripted effect or
+    # a second scope binding could invalidate the proof for this loop.
+    if not node.value or node.value[0].key != "save_scope_as" or node.value[0].value != "sol_market_cache":
+        return set()
+    writes = Counter()
+    safe = {"limit", "set_local_variable", "change_local_variable", "remove_local_variable",
+            "remove_from_global_variable_map"}
+    def inspect(actions):
+        for action in actions:
+            if action.key == "add_to_global_variable_map":
+                writes[_map_fields(action).get("name")] += 1
+            elif action.key in ("if", "else_if", "else"):
+                if not inspect(action.value):
+                    return False
+            elif action.key not in safe:
+                return False
+        return True
+
+    if not inspect(node.value[1:]):
+        return set()
+    return {id(child) for child in node.value if child.key == "add_to_global_variable_map"
+            and (name := _map_fields(child).get("name")) in cleared and writes[name] == 1
+            and _map_fields(child).get("key") == "scope:sol_market_cache"}
 
 
 def check_global_variable_map_updates(path: Path, content: str) -> None:
-    """Require remove+add when writing global_variable_map values.
+    """An insert must replace its key, prove absence, or publish a cleared table."""
+    if "add_to_global_variable_map" not in content:
+        return
 
-    add_to_global_variable_map is insert-only. If the key exists, the old value
-    is silently kept, so every add must be preceded by a same-name same-key remove.
-    """
-    lines = content.splitlines()
-    previous_meaningful_effect = None
+    def visit(nodes, annual, parent, missing_key=None):
+        previous = None
+        for node in nodes:
+            if node.key == "add_to_global_variable_map":
+                fields = _map_fields(node)
+                pair = fields.get("name"), fields.get("key")
+                removed = previous is not None and previous.key == "remove_from_global_variable_map" and (
+                    _map_fields(previous).get("name"), _map_fields(previous).get("key")) == pair
+                # No effect may alter the map between the branch and insert.
+                absent = pair == missing_key and (previous is None or
+                                                   (previous is nodes[0] and previous.key == "limit"))
+                if parent in ("if", "else_if") and previous is nodes[0] and previous.key == "limit":
+                    absent |= any(_absent_key_in_condition(condition) == pair for condition in previous.value)
+                if not (removed or absent or id(node) in annual):
+                    issues.append(f"[GLOBAL_MAP] {path.relative_to(REPO_ROOT)}:{node.line} -- "
+                                  "insert-only global map write needs a matching removal or proof the key is absent")
+            elif node.is_block():
+                missing = _missing_key_on_else(previous) if node.key in ("else", "else_if") else None
+                visit(node.value, annual, node.key, missing)
+            previous = node
 
-    for i, line in enumerate(lines, 1):
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-
-        effect = _parse_global_map_effect(line)
-        if not effect:
-            previous_meaningful_effect = None
-            continue
-
-        op, name, key = effect
-        if op == "add_to_global_variable_map":
-            expected = ("remove_from_global_variable_map", name, key)
-            if previous_meaningful_effect != expected:
-                issues.append(
-                    f"[GLOBAL_MAP] {path.relative_to(REPO_ROOT)}:{i} -- "
-                    "add_to_global_variable_map does not update existing keys; "
-                    "put remove_from_global_variable_map with the same name/key "
-                    "immediately before it"
-                )
-
-        previous_meaningful_effect = effect
+    for effect in parse_script(content):
+        if effect.is_block():
+            visit(effect.value, _annual_empty_inserts(effect), effect.key)
 
 
 _LOCAL_VARIABLE_EFFECT_RE = re.compile(
@@ -538,6 +666,8 @@ def main():
         files = []
         for t in targets:
             files.extend(collect_files(REPO_ROOT / t))
+        if "--files" in sys.argv:
+            files = [p for p in files if p.suffix in {".txt", ".gui", ".yml"}]
     else:
         files = collect_files(MOD_SOURCE_DIR)
 
@@ -567,6 +697,7 @@ def main():
         check_enums(path, content, enum_data)
         check_modifier_names(path, content, modifier_whitelist_for_path(path, modifier_whitelist))
         check_inject_demand_multiply(path, content)
+        check_variable_map_key_guards(path, content)
         check_global_variable_map_updates(path, content)
         check_local_variable_cleanup(path, content)
 
