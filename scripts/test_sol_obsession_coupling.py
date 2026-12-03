@@ -9,6 +9,8 @@ import pytest
 from gen_market_unit_consumption import _load_good_rows
 from sol_substitution import CONFIG, CORE, POPS, ROOT, response
 import test_sol_engel_runtime
+from test_sol_obsession_situations import situation_mirror
+from test_sol_obsession_trial import mirror_country
 from test_sol_substitution import Runtime, Scope, parse
 
 
@@ -115,6 +117,31 @@ def test_country_outcome_overrides_residual_heat_and_budget(good, peer, outcome,
     assert sum(actual.values()) / 2 == pytest.approx(1.)
     assert actual == pytest.approx(response(dict.fromkeys(actual, 1.), set(actual), pop="nobles",
                                            obsession_heat={good: heat}, obsession_outcomes={good: outcome}))
+
+
+@pytest.mark.parametrize("started,policy,hot,wave_months,outcome,weight", [
+    (-99.9, -1, 1, 0, -1, 0.5),
+    (99.9, 1, 1, 0, 1, 2.0),
+    (25, 1, 0, 23, 0, 1.0),
+])
+def test_monthly_settlement_sets_the_coupled_demand_weight(started, policy, hot, wave_months, outcome, weight):
+    mirror = situation_mirror()
+    actor, _ = mirror_country([0] * 10, [0] * 10)
+    actor.variables.update(sol_obs_stance_coffee=started, sol_obs_policy_coffee=policy,
+                           sol_obs_hot20_coffee=hot, sol_obs_wave_months_coffee=wave_months)
+    if wave_months:
+        actor.variables["sol_obs_wave_seen_coffee"] = 1
+    mirror.effect("sol_obs_update_country", actor)
+    assert actor.variables["sol_obs_outcome_coffee"] == outcome
+    assert actor.variables["sol_obs_policy_coffee"] == policy
+
+    runtime = Runtime(_load_good_rows())
+    country = Scope("country", variables=actor.variables.copy())
+    location = stock_market(runtime, country, {"coffee", "cocoa"})
+    location.variables["sol_obs_x_coffee"] = 70
+    runtime.run("sol_refresh_country_substitution", country)
+    assert multiplier(country, "coffee") / multiplier(country, "cocoa") == pytest.approx(weight)
+    assert multiplier(country, "coffee") + multiplier(country, "cocoa") == pytest.approx(2.)
 
 
 def test_resolved_coffee_and_active_tea_apply_independent_coupling():

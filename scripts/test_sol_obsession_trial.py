@@ -88,6 +88,7 @@ class Mirror:
         self.fixed_point = fixed_point
         self.random_choice = random_choice
         self.random_rolls = 0
+        self.queued_events = []
 
     def arithmetic(self, operation, left, right):
         apply = ARITHMETIC[operation]
@@ -133,7 +134,7 @@ class Mirror:
                 raise AssertionError(f"Missing numeric value {expr}")
             return result
         matched = False
-        for key, _, rhs in expr:
+        for key, op, rhs in expr:
             if key == "value":
                 current = self.value(rhs, scope, prev)
             elif key in ARITHMETIC:
@@ -144,6 +145,8 @@ class Mirror:
                     current = self.value(body, scope, prev, current)
             else:
                 target = self.resolve(key, scope, prev)
+                if op == "?=" and target is None:
+                    continue
                 assert isinstance(target, Scope), key
                 current = self.value(rhs, target, scope, current)
         return current
@@ -175,6 +178,10 @@ class Mirror:
             return rhs in scope.variables
         if key == "has_country_modifier":
             return rhs in scope.modifiers
+        if key == "tag":
+            return scope.links.get("tag") == rhs
+        if key == "has_culture_group":
+            return rhs in scope.links.get("groups", ())
         if key == "has_owner":
             return ("owner" in scope.links) == (rhs == "yes")
         if key == "has_global_variable":
@@ -211,6 +218,8 @@ class Mirror:
                 self.run(rhs[self.random_choice][2], scope, prev)
             elif key == "hidden_effect":
                 self.run(rhs, scope, prev)
+            elif key == "trigger_event_non_silently":
+                self.queued_events.append((scope, {key: value for key, _, value in rhs}))
             elif key == "add_country_modifier":
                 scope.modifiers.add(next(value for field, _, value in rhs if field == "modifier"))
             elif key == "remove_country_modifier":
@@ -815,9 +824,8 @@ def test_emitted_country_acquisition_and_guard(coffee, tea, incumbent, capped):
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
-@pytest.mark.parametrize("choice,outcome", [(0, -1), (1, 0), (2, 1)])
-def test_wave_latches_at_twenty_percent_and_resolves_once_after_minimum_wave_age(good, choice, outcome):
-    mirror = Mirror(random_choice=choice)
+def test_wave_latches_at_twenty_percent_and_settles_as_tradition_after_minimum_wave_age(good):
+    mirror = Mirror()
     country, _ = mirror_country([0] * 20, [0] * 20)
     hot, seen, result = [f"sol_obs_{field}_{good}" for field in ("hot20", "wave_seen", "outcome")]
     assert mirror.resolve(result, country, None) == 0
@@ -836,31 +844,75 @@ def test_wave_latches_at_twenty_percent_and_resolves_once_after_minimum_wave_age
         mirror.effect("sol_obs_update_country", country)
         assert result not in country.variables
         assert mirror.random_rolls == 0
+    mirror.globals["sol_obs_month"] = 100
     mirror.effect("sol_obs_update_country", country)
-    assert country.variables[result] == outcome
-    assert mirror.resolve(result, country, None) == outcome
-    assert mirror.random_rolls == 1
+    stamped = f"sol_obs_outcome_month_{good}"
+    assert country.variables[result] == 0
+    assert country.variables[stamped] == 100
+    assert mirror.random_rolls == 0
     assert not mirror.local
 
     # A second wave cannot reopen a resolved outcome, including explicit zero.
     for count in (20, 0):
+        mirror.globals["sol_obs_month"] += 1
         country.variables[hot] = count
         mirror.effect("sol_obs_update_country", country)
-        assert country.variables[result] == outcome
-        assert mirror.random_rolls == 1
+        assert country.variables[result] == 0
+        assert country.variables[stamped] == 100
+        assert mirror.random_rolls == 0
 
     stance = f"sol_obs_stance_{good}"
     policy = f"sol_obs_policy_{good}"
-    country.variables.update({stance: 5, policy: 2, "sol_obs_tea_pivot_done": 1, "sol_obs_tea_mult_until": 670})
+    country.variables.update({stance: 5, policy: 1, "sol_obs_tea_pivot_done": 1, "sol_obs_tea_mult_until": 670})
     country.links["num_locations"] = 0
     mirror.effect("sol_obs_update_country", country)
     assert seen not in country.variables
-    assert country.variables[result] == outcome
+    assert country.variables[result] == 0
     assert not {months, stance, policy} & country.variables.keys()
     assert "sol_obs_tea_pivot_done" not in country.variables
     assert "sol_obs_tea_mult_until" not in country.variables
-    assert mirror.resolve(result, country, None) == outcome
+    assert mirror.resolve(result, country, None) == 0
     assert not mirror.local
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+@pytest.mark.parametrize("policy", [None, 0, 2, -1, 1])
+def test_observer_trial_ignores_policy_drift_and_keeps_legacy_cleanup(good, policy):
+    mirror = Mirror()
+    country, _ = mirror_country([0], [0])
+    key = f"sol_obs_policy_{good}"
+    stance = f"sol_obs_stance_{good}"
+    country.variables[stance] = 5
+    if policy is not None:
+        country.variables[key] = policy
+    mirror.effect("sol_obs_update_country", country)
+    assert country.variables[stance] == 5
+    clear = f"sol_obs_clear_policy_{good}"
+    assert mirror.effects[clear] == (("if", "=", (
+        ("limit", "=", (("has_variable", "=", key),)),
+        ("remove_variable", "=", key),
+    )),)
+    mirror.effect(clear, country)
+    assert key not in country.variables
+    assert country.variables[stance] == 5
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+@pytest.mark.parametrize("stance,expected", [
+    (-101, -1), (-100, -1), (-99, 0), (-25, 0), (0, 0),
+    (25, 0), (99, 0), (100, 1), (101, 1),
+])
+def test_resolver_guarantees_outcome_only_at_full_stance(good, stance, expected):
+    mirror = Mirror()
+    country = Scope()
+    mirror.globals["sol_obs_month"] = 123
+    country.variables[f"sol_obs_stance_{good}"] = stance
+    resolver = f"sol_obs_resolve_outcome_{good}"
+    assert "random_list" not in repr(mirror.effects[resolver])
+    mirror.effect(resolver, country)
+    assert country.variables[f"sol_obs_outcome_{good}"] == expected
+    assert country.variables[f"sol_obs_outcome_month_{good}"] == 123
+    assert mirror.random_rolls == 0
 
 
 @pytest.mark.parametrize("month,capital_region,capital_continent,contact,pivots", [

@@ -775,3 +775,13 @@
   correction: Enter the saved market with an explicit scope block and evaluate "merchant_power_in_market(prev)" there. Inside that block, prev is the merchant country. Divide by the market's total_merchant_power after checking it is positive.
   source: EU5 1.4 M1 game.log (merchant_power_in_market trigger [ country ]), debug.log:23961 (merchant_power probe); .eu5-base/reference_official_defines/docs/triggers.log:9193-9197; .eu5-base/reference_game_files/game/in_game/common/scripted_relations/deny_market_access.txt:86-103
   notes: The dotted form evaluated the trigger in country scope during the trial. Vanilla uses the explicit market block for the trigger and script-value read.
+
+- id: renderer_mock_masks_missing_api
+  pattern: null
+  detectability: advisory
+  category: gui
+  scope: global
+  bad: 'Treating the offline renderer''s zero-unknown-expression line as evidence that every binding in a prototype resolves against a real engine API.'
+  correction: Resolve each non-ScriptValue expression against .eu5-base/reference_official_defines/docs/data_types_*.txt, and prefer a vanilla .gui call site as corroboration, before accepting a prototype. Mocks are [expression regex, value] pairs applied ahead of evaluation, so a mocked expression never reaches the unknown-expression diagnostic regardless of whether its API exists.
+  source: ai_gui_assessment/README.md:41-43; .eu5-base/ai_gui_assessment/renderer/run.py --mocks
+  notes: Observed 2026-12-02 on the obsession situation redesign. All three prototypes reported zero unknown expressions, yet they disagreed about whether world member counts, a leading-country strength and capital-market supply were readable at all. Market.GetSupply( Arg0 ) and Market.GetDemand( Arg0 ) exist (data_types_uncategorized.txt:98532, 98052) and vanilla binds market entries through Market.GetMarketEntry(Goods.Self), so the pessimistic prototype was wrong, not the optimistic one. Zero unknown expressions proves only that the mocked surface is complete, never that it is legal.
