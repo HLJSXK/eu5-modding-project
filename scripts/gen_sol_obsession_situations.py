@@ -248,7 +248,6 @@ def situation(good):
                     when(unresolved(good),
                          when(wave, invoke(f"resolve_outcome_{good}")),
                          block("else", invoke(f"clear_policy_{good}"))))),
-        "is_data_map = yes",
         *heat_map(good), map_tooltip(good))
 
 

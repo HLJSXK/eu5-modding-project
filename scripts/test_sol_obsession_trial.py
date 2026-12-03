@@ -22,7 +22,7 @@ from tools.obsession_sim.test_structural import SPEC, chain_world
 from tools.obsession_sim.worlds import Timeline
 
 
-TOKEN = re.compile(r'"[^"\n]*"|#[^\n]*|[?<>!]?=|[<>{}]|[^\s{}?<>!=]+')
+TOKEN = re.compile(r'"[^"\n]*"|#[^\n]*|rgb[ \t]*\{[^{}\n]*\}|[?<>!]?=|[<>{}]|[^\s{}?<>!=]+')
 ARITHMETIC = {
     "add": operator.add, "subtract": operator.sub, "multiply": operator.mul,
     "divide": operator.truediv, "min": max, "max": min,
@@ -476,6 +476,84 @@ def test_economy_map_mode_columns():
         index, = map(int, re.findall(r"^\s*index\s*=\s*(\d+)\s*$", mode, re.M))
         assert index in (0, 1, 2, 3)
         assert index == 3
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_heat_map_uses_vanilla_peak_and_stone_grey_baseline(good):
+    maps = definitions("in_game/gfx/map/map_modes/SOL_obs_map_modes.txt")
+    mode = maps[f"sol_obs_{good}"]
+    primary = next(body for key, _, body in mode if key == "map_color")
+    assert primary == parse(f"""
+        if = {{
+            limit = {{ is_land = yes has_owner = yes has_variable = sol_obs_x_{good} }}
+            lerp = {{
+                min_color = rgb {{ 156 154 148 }}
+                max_color = goods_{good}
+                factor = {{ value = sol_obs_x_{good} multiply = 0.01 }}
+            }}
+        }}
+        else_if = {{
+            limit = {{ is_land = yes has_owner = yes }}
+            value = rgb {{ 156 154 148 }}
+        }}
+        else = {{ value = define:NMapColors|DEFAULT_COLOR }}
+    """)
+    legends = tuple(node for node in mode if node[0] == "legend_key")
+    assert legends == parse(f"""
+        legend_key = {{ desc = "SOL_OBS_MAP_{good.upper()}_HIGH" color = goods_{good} }}
+        legend_key = {{ desc = "SOL_OBS_MAP_ZERO" color = rgb {{ 156 154 148 }} }}
+        legend_key = {{
+            desc = "SOL_OBS_MAP_LEGEND_OBSESSION"
+            color = rgb {{ 235 190 65 }}
+            require_color_on_map = yes
+        }}
+        legend_key = {{
+            desc = "SOL_OBS_MAP_LEGEND_REJECTION"
+            color = rgb {{ 196 58 58 }}
+            require_color_on_map = yes
+        }}
+    """)
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_heat_map_stripes_only_owned_land_with_obsession_or_rejection(good):
+    maps = definitions("in_game/gfx/map/map_modes/SOL_obs_map_modes.txt")
+    stripes = next(body for key, _, body in maps[f"sol_obs_{good}"] if key == "secondary_map_color")
+    outcome = f"sol_obs_outcome_{good}"
+    # These are the only color-producing branches. Tradition, an unset outcome,
+    # water and unowned locations match neither.
+    assert stripes == parse(f"""
+        if = {{
+            limit = {{
+                is_land = yes
+                has_owner = yes
+                owner ?= {{ has_variable = {outcome} var:{outcome} = 1 }}
+            }}
+            value = rgb {{ 235 190 65 }}
+        }}
+        else_if = {{
+            limit = {{
+                is_land = yes
+                has_owner = yes
+                owner ?= {{ has_variable = {outcome} var:{outcome} = -1 }}
+            }}
+            value = rgb {{ 196 58 58 }}
+        }}
+    """)
+
+
+@pytest.mark.parametrize("target", trial.TARGETS)
+@pytest.mark.parametrize("lang,obsession,rejection", [
+    ("english", "Obsession (Striped)", "Rejection (Striped)"),
+    ("simp_chinese", "痴迷（条纹）", "排斥（条纹）"),
+])
+def test_outcome_stripe_legends_are_localized(target, lang, obsession, rejection):
+    path = trial.ROOT / "src" / target / f"main_menu/localization/{lang}/SOL_obs_l_{lang}.yml"
+    content = path.read_bytes()
+    assert content.startswith(codecs.BOM_UTF8)
+    lines = content.decode("utf-8-sig").splitlines()
+    assert f' SOL_OBS_MAP_LEGEND_OBSESSION: "{obsession}"' in lines
+    assert f' SOL_OBS_MAP_LEGEND_REJECTION: "{rejection}"' in lines
 
 
 def test_location_owner_comparisons_are_guarded():

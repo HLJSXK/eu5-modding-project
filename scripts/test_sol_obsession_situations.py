@@ -300,18 +300,19 @@ def test_policy_dds_padding_holes_and_edges(target, policy, holes, highlight):
 
 
 @pytest.mark.parametrize("target", situations.TARGETS)
-def test_situations_have_native_hooks_and_share_map_heat_scale(target):
-    generated = fields(map(shape, parse_script(read(target, SITUATIONS))))
-    map_modes = fields(map(shape, parse_script(read(target, MAPS))))
+def test_situations_have_native_hooks_and_share_heat_and_outcome_stripes(target):
+    generated = fields(parse(read(target, SITUATIONS)))
+    map_modes = fields(parse(read(target, MAPS)))
     assert set(generated) == {f"sol_obs_{good}" for good in trial.GOODS}
     for good in trial.GOODS:
         key = f"sol_obs_{good}"
         situation = fields(generated[key])
         assert {"can_start", "outcome", "visible", "on_start", "on_monthly", "on_ended", "tooltip"} <= situation.keys()
-        assert situation["is_data_map"] == "yes"
+        assert "is_data_map" not in situation
         assert situation["monthly_spawn_chance"] == "monthly_spawn_chance_unique"
-        assert fields(situation["outcome"])["name"] == f"{key}_wave_subsides"
-        shared_keys = {"map_color", "legend_key"}
+        assert fields(situation["outcome"])["name"] == f'"{key}_wave_subsides"'
+        shared_keys = {"map_color", "secondary_map_color", "legend_key"}
+        assert shared_keys <= situation.keys()
         assert [node for node in generated[key] if node[0] in shared_keys] == [
             node for node in map_modes[key] if node[0] in shared_keys
         ]
@@ -961,9 +962,7 @@ def test_policy_cleanup_is_self_contained(target, good):
 
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_global_wave_ends_after_consecutive_quiet_months_and_resolves_stragglers(good):
-    # The map properties use color syntax beyond the numeric mirror's grammar.
-    source = situations.situation(good).split("\n\tis_data_map = yes")[0] + "\n}"
-    situation = fields(fields(parse(source))[f"sol_obs_{good}"])
+    situation = fields(fields(parse(situations.situation(good)))[f"sol_obs_{good}"])
     mirror = situation_mirror()
     country = Scope()
     policy = f"sol_obs_policy_{good}"
