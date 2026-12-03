@@ -101,6 +101,7 @@ The following violations occurred and informed the Mandatory Reference Categorie
 
 | Date | Violation | Root cause | Correct behavior |
 |---|---|---|---|
+| 2026-12-03 | Fashion panel display values logged an invalid country scope in Observer Mode | `Player.MakeScope.ScriptValue(...)` passed an invalid root to Jomini before the value could evaluate `exists = this` | Gate the country subtree with `GetPlayer.IsValid` and bind the world header and its duration tooltip to the active situation. See `sol_obsession_observer_invalid_player_root`. |
 | 2026-11-26 | `global_variable_list_size_target_key` caused three EU5 1.4.9 probe parse errors | `triggers.log:4580` lists `target` as the comparison key | Use `value`, as in vanilla `common/situations/rise_of_the_ottomans.txt:94-97`. |
 | 2026-11-26 | Economy map modes with indices 10, 11, and 12 were missing in EU5 1.4 | The Economy picker in vanilla `in_game/gui/hud_bot.gui:1829-1832` requests groups 0 through 3 | Set `index` to 0, 1, 2, or 3. The trial uses column 3 for all three modes. |
 | 2026-11-26 | Removing the current item during `every_in_global_list` skipped its successor in the EU5 1.4 trial | `remove_list_global_variable` shifts the live list during traversal | Queue retirements locally, recheck that each item is still inactive after the walk, then remove it and apply deferred appends. |

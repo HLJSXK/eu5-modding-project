@@ -38,7 +38,7 @@ class BudgetTests(unittest.TestCase):
         fixtures = diagnostic.BetaEngelDiagnosticTests()
         for target in TARGET_NAMES:
             rows, kwargs, spending, profile = fixtures.rows_target(target)
-            for condition in ("neutral", "hot", "shortage", "empty"):
+            for condition in ("neutral", "price_response", "shortage", "empty"):
                 with self.subTest(target=target, condition=condition):
                     runtime = fixtures.runtime(rows, kwargs, spending, profile, target=target)
                     goods = set(runtime.prices)
@@ -55,17 +55,12 @@ class BudgetTests(unittest.TestCase):
                     market = runtime.market(weights, supplied=supplied)
                     location = Scope("location", owner=country, market=market, pops={"nobles": 100})
                     country.locations = [location]
-                    heat = {"coffee": 100, "tea": 70, "tobacco": 25} if condition != "neutral" else {}
-                    outcomes = {"coffee": 1, "tobacco": -1} if heat else {}
-                    location.variables.update({f"sol_obs_x_{good}": h for good, h in heat.items()})
-                    country.variables.update({f"sol_obs_outcome_{good}": value for good, value in outcomes.items()})
                     groups = groups_for_pop("nobles", kwargs.get("removed_goods", ()), profile=profile)
                     for group, members in kwargs.get("group_overrides", {}).items():
                         if group in groups:
                             groups[group] = members
                     expected = response(weights, supplied, groups, profile=profile,
-                                        removed_goods=kwargs.get("removed_goods", ()),
-                                        obsession_heat=heat, obsession_outcomes=outcomes)
+                                        removed_goods=kwargs.get("removed_goods", ()))
 
                     # Actual costs use current prices. Algorithm A uses reference prices for T/B.
                     costs = {}
@@ -81,13 +76,13 @@ class BudgetTests(unittest.TestCase):
                         key = f"sol_sub_multiplier_{good}"
                         multiplier = expected[good]
                         self.assertAlmostEqual(country.variables[key], multiplier, msg=good)
+                        self.assertAlmostEqual(country.variables[f"sol_sub_external_{good}"], external[good])
                         delta = (multiplier - 1) * external[good]
                         effective = external[good] + (delta if abs(delta) >= .02 else 0)
                         if good in supplied:
                             expected_spending += costs[good] * effective
                     self.assertAlmostEqual(location.variables["sol_unit_spending_nobles"], expected_spending)
                     self.assertFalse(runtime.local_context)
-                    self.assertFalse(any(name.startswith("sol_obs_sub_heat_") for name, _ in runtime.maps))
 
     def test_market_price_counterexample_and_shortage_boundary(self):
         q={'a':1.,'b':1.}; base={'a':1.,'b':1.}; market={'a':4.,'b':1.}

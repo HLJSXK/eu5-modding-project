@@ -70,7 +70,8 @@ class Scope:
     def __init__(self, **links):
         self.links = links
         self.variables = {}
-        self.modifiers = set()
+        self.modifiers = {}
+        self.other_modifiers = {}
 
 
 class Mirror:
@@ -80,6 +81,7 @@ class Mirror:
         self.values = definitions(f"{COMMON}/script_values/SOL_obs_values.txt")
         self.triggers = definitions(f"{COMMON}/scripted_triggers/SOL_obs_triggers.txt")
         self.effects = definitions(f"{COMMON}/scripted_effects/SOL_obs_effects.txt")
+        self.static_modifiers = {}
         self.local = {}
         self.globals = {"sol_obs_month": 0, "sol_obs_tea_pivot_total": 0}
         self.scopes = {}
@@ -114,11 +116,19 @@ class Mirror:
             return prev
         if token in self.values:
             return self.value(self.values[token], scope, prev)
+        if token.startswith("var:"):
+            return scope.variables.get(token.removeprefix("var:"))
+        if token.startswith("modifier:"):
+            field = token.removeprefix("modifier:")
+            return scope.other_modifiers.get(field, 0) + sum(
+                self.static_modifiers[modifier].get(field, 0) * size
+                for modifier, size in scope.modifiers.items()
+            )
         for prefix, table in (("local_var:", self.local), ("global_var:", self.globals),
-                              ("var:", scope.variables), ("scope:", self.scopes)):
+                              ("scope:", self.scopes)):
             if token.startswith(prefix):
                 return table.get(token.removeprefix(prefix))
-        if token in scope.links:
+        if scope is not None and token in scope.links:
             return scope.links[token]
         try:
             return float(token)
@@ -221,9 +231,12 @@ class Mirror:
             elif key == "trigger_event_non_silently":
                 self.queued_events.append((scope, {key: value for key, _, value in rhs}))
             elif key == "add_country_modifier":
-                scope.modifiers.add(next(value for field, _, value in rhs if field == "modifier"))
+                args = {field: value for field, _, value in rhs}
+                modifier = args["modifier"]
+                assert modifier not in scope.modifiers or args["mode"] == "replace"
+                scope.modifiers[modifier] = self.value(args.get("size", "1"), scope, prev)
             elif key == "remove_country_modifier":
-                scope.modifiers.discard(rhs)
+                scope.modifiers.pop(rhs, None)
             elif (key.startswith(("set_", "change_", "remove_")) and key.endswith("variable")
                   and key != "remove_list_global_variable"):
                 target = self.local if "_local_" in key else self.globals if "_global_" in key else scope.variables
@@ -350,6 +363,8 @@ def test_encoding_and_generated_contract():
         assert len(actions[hook]) == 1 and actions[hook][0][0] == "on_actions"
     text = "\n".join(all_text)
     assert not re.search(r"\.merchant_power_in_market\s*\(", text)
+    assert not re.search(r"\bsol_obs_\w*(?:wave_demand|outcome_demand|rejection_mod|obsession_mod)\w*", text)
+    assert not re.search(r"\bglobal_(coffee|tea|tobacco)_pop_demand\b", text)
     registered = set(re.findall(r"set_local_variable\s*=\s*\{\s*name\s*=\s*(\w+)", text))
     cleaned = set(re.findall(r"remove_local_variable\s*=\s*(\w+)", text))
     used = set(re.findall(r"local_var:(\w+)", text))

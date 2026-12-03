@@ -24,6 +24,8 @@ SITUATIONS = f"{COMMON}/situations/SOL_obs_situations.txt"
 ACTIONS = f"{COMMON}/generic_actions/SOL_obs_situation_actions.txt"
 AI_LISTS = f"{COMMON}/generic_action_ai_lists/SOL_obs_action_ai_lists.txt"
 PRICES = f"{COMMON}/prices/SOL_obs_prices.txt"
+PRICE_MODIFIER_TYPES = "main_menu/common/modifier_type_definitions/SOL_obs_price_modifiers.txt"
+PRICE_MODIFIER_ICONS = "main_menu/common/modifier_icons/SOL_obs_price_modifiers.txt"
 EFFECTS = f"{COMMON}/scripted_effects/SOL_obs_effects.txt"
 VALUES = f"{COMMON}/script_values/SOL_obs_situation_values.txt"
 RUNTIME_VALUES = f"{COMMON}/script_values/SOL_obs_values.txt"
@@ -71,6 +73,10 @@ def situation_mirror(target="stable", **kwargs):
     for path in (RUNTIME_VALUES, VALUES):
         mirror.values.update(fields(parse(read(target, path))))
     mirror.triggers.update(fields(parse(read(target, TRIGGERS))))
+    mirror.static_modifiers = {
+        modifier: {field: float(value) for field, _, value in effects if field != "game_data"}
+        for modifier, _, effects in parse(read(target, MODIFIERS))
+    }
     return mirror
 
 
@@ -90,10 +96,14 @@ def walk(node):
             yield from walk(child)
 
 
+def country_cards(main_content):
+    return [body for key, _, body in fields(main_content)["vbox"] if key == "situation_card_common"]
+
+
 @pytest.mark.parametrize("target", situations.TARGETS)
 def test_generated_bytes_and_cli_check(target):
     expected = situations.generated_files()
-    assert len(expected) == 28
+    assert len(expected) == 30
     assert expected == situations.generated_files()
     root = trial.ROOT / "src" / target
     before = {name: (root / name).read_bytes() for name in expected}
@@ -103,7 +113,7 @@ def test_generated_bytes_and_cli_check(target):
         cwd=trial.ROOT, capture_output=True, text=True, check=True,
     )
     assert result.stderr == ""
-    assert result.stdout.strip() == f"Checked 28 SOL Obsession situation files in {target}."
+    assert result.stdout.strip() == f"Checked 30 SOL Obsession situation files in {target}."
     assert {name: (root / name).read_bytes() for name in expected} == before
 
 
@@ -319,18 +329,32 @@ def test_actions_have_complete_registrations_and_localization(target):
     }
     assert len(actions) == 9 and actions.keys() == expected
     assert len(messages) == 9 and messages.keys() == {f"PERFORM_{action}_ACTION" for action in expected}
-    assert len(modifiers) == 6 and modifiers.keys() == {
-        f"{action}_mod" for action in expected if not action.endswith("_ignore")
+    policy_modifiers = {f"{action}_mod" for action in expected if not action.endswith("_ignore")}
+    demand_modifiers = {
+        f"sol_obs_{good}_{suffix}_mod": {f"global_{good}_pop_demand": amount}
+        for good in trial.GOODS for suffix, amount in (("wave_demand", "1"), ("rejection", "-0.5"), ("obsession", "1.0"))
     }
+    assert modifiers.keys() == policy_modifiers | demand_modifiers.keys()
     for key, definition in modifiers.items():
         props = fields(definition)
         assert fields(props.pop("game_data")) == {"category": "country"}
-        assert props == (
-            {"import_efficiency": "-0.05", "stability_cost_efficiency": "-0.10"} if key.endswith("_restrict_mod")
-            else {"import_efficiency": "0.05"}
-        )
+        if key in demand_modifiers:
+            assert props == demand_modifiers[key]
+        else:
+            assert props == (
+                {"import_efficiency": "-0.05", "stability_cost_efficiency": "-0.10"} if key.endswith("_restrict_mod")
+                else {"import_efficiency": "0.05"}
+            )
     assert {key: fields(value) for key, value in prices.items()} == {
         "sol_obs_action_policy": {"political_influence": "20"},
+    }
+    cost_modifier = "sol_obs_action_policy_cost_modifier"
+    assert fields(parse(read(target, PRICE_MODIFIER_TYPES))) == {
+        cost_modifier: (("color", "=", "bad"), ("percent", "=", "yes"),
+                        ("game_data", "=", (("category", "=", "country"),))),
+    }
+    assert fields(map(shape, parse_script(read(target, PRICE_MODIFIER_ICONS)))) == {
+        cost_modifier: (("positive", "=", "gfx/interface/icons/modifier_types/pardon_price_cost_modifier.dds"),),
     }
     assert len(lists) == 3
     for good in trial.GOODS:
@@ -351,6 +375,7 @@ def test_actions_have_complete_registrations_and_localization(target):
     required = expected | {f"{action}_desc" for action in expected}
     required |= {f"{key}_{suffix}" for key in messages for suffix in ("HEADER", "TITLE", "SETUP", "LOG", "MAP")}
     required |= {f"STATIC_MODIFIER_{suffix}_{key}" for key in modifiers for suffix in ("NAME", "DESC")}
+    required |= prices.keys() | {f"MODIFIER_TYPE_{suffix}_{cost_modifier}" for suffix in ("NAME", "DESC")}
     required |= {
         f"sol_obs_{good}{suffix}" for good in trial.GOODS
         for suffix in ("", "_desc", "_wave_subsides", "_wave_subsides_desc")
@@ -388,24 +413,22 @@ def test_panels_use_native_read_only_widgets(target, good):
     }
     overrides = fields(map(shape, panel.value))
     assert not overrides["blockoverride:situation_panel_main_actions"]
-    assert tuple(card[0] for card in overrides["blockoverride:situation_panel_main_content"]) == ("situation_card_common",) * 3
     for side, field in (("left", "world_hot_countries"), ("right", "world_resolved_countries")):
         header = fields(overrides[f"blockoverride:situation_header_{side}"])
         readouts = [fields(value)["raw_text"] for key, _, value in header["vbox"]
                     if key == "text_single" and "raw_text" in fields(value)]
         assert readouts == [situations.display_text(field, good)]
-    bindings = set(re.findall(r"Player\.MakeScope\.ScriptValue\('(\w+)'\)", source))
+    player_bindings = set(re.findall(r"Player\.MakeScope\.ScriptValue\('(\w+)'\)", source))
     expected = {
         f"sol_obs_display_{field}_{good}" for field in (
-            "world_hot_countries", "world_resolved_countries", "world_hot20", "hot45", "hot20_only", "cold_locations",
-            "hot20_share", "hot45_share",
+            "hot45", "hot20_only", "cold_locations", "hot20_share", "hot45_share",
             "hot20", "market_supply", "market_demand", "market_balance", "market_fulfillment",
             "market_price", "market_idle", "sub_multiplier",
-            "stance", "policy", "outcome", "active_node", "track_left", "track_right",
+                "stance", "policy", "active_node", "track_left", "track_right",
             "stance_policy", "stance_spread", "stance_market", "stance_culture", "stance_decay",
         )
     } | {"sol_obs_display_total_locations"}
-    assert bindings == expected
+    assert player_bindings == expected
 
     nodes = list(walk(panel))
     for node in nodes:
@@ -427,8 +450,8 @@ def test_panels_use_native_read_only_widgets(target, good):
                     assert "%" not in str(child_props.get("size", ""))
 
     for language, labels in (
-        ("english", ("Hot Spread", "Established", "Supply", "Demand", "Demand Mult.")),
-        ("simp_chinese", ("热潮普及", "深入流行", "市场供应", "市场需求", "需求倍率")),
+        ("english", ("Hot Spread", "Established", "Supply", "Demand", "Fashion Mult.")),
+        ("simp_chinese", ("热潮普及", "深入流行", "市场供应", "市场需求", "风尚倍率")),
     ):
         strings = localized(target, language)
         assert set(re.findall(r'\btext = "(SOL_OBS_\w+)"', source)) <= strings.keys()
@@ -443,10 +466,61 @@ def test_panels_use_native_read_only_widgets(target, good):
         policy_keys = ("CARD_TITLE", "RESTRICT", "IGNORE", "PROMOTE")
         assert tuple(strings[f"SOL_OBS_POLICY_{key}"] for key in policy_keys) == policy_labels
         assert "1%" in strings["SOL_OBS_TT_STANCE_DECAY"]
-        loc_bindings = set(re.findall(r"Player\.MakeScope\.ScriptValue\('(\w+)'\)", "\n".join(strings.values())))
-        assert bindings | loc_bindings <= fields(parse(read(target, VALUES))).keys()
+        value_bindings = set(re.findall(r"\.ScriptValue\('(sol_obs_display_\w+)'\)", "\n".join((source, *strings.values()))))
+        assert value_bindings <= fields(parse(read(target, VALUES))).keys()
     icon = trial.ROOT / "src" / target / f"main_menu/gfx/interface/icons/situations/sol_obs_{good}.dds"
     assert icon.read_bytes()[:4] == b"DDS "
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_observer_panel_uses_situation_scope_and_gates_country_bindings(target, good):
+    source = read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui")
+    panel, = parse_script(source)
+    main = next(node for node in panel.value if node.key == "blockoverride:situation_panel_main_content")
+    country, observer = main.value
+    assert country.key == "vbox"
+    assert {node.key: node.value for node in country.value if not node.is_block()} == {
+        "layoutpolicy_horizontal": "expanding", "spacing": "10", "visible": "[GetPlayer.IsValid]",
+    }
+    cards = [node for node in country.value if node.is_block()]
+    assert [card.key for card in cards] == ["situation_card_common"] * 3
+    assert [fields(shape(card)[2])["name"] for card in cards] == [
+        f"sol_obs_{kind}_card_{good}" for kind in ("spread_market", "stance", "policy")
+    ]
+
+    assert observer.key == "situation_card_common"
+    props = fields(shape(observer)[2])
+    assert props["visible"] == "[Not(GetPlayer.IsValid)]"
+    assert fields(props["blockoverride:common_header_icon_texture"])["texture"] == (
+        f"gfx/interface/icons/trade_goods/icon_goods_{good}.dds"
+    )
+    assert fields(props["blockoverride:common_header_text"])["text"] == "SOL_OBS_OBSERVER_CARD_TITLE"
+    description = fields(fields(props["blockoverride:common_bottom_content"])["text_multi"])
+    assert description["align"] == "center|nobaseline"
+    assert description["text"] == "SOL_OBS_OBSERVER_CARD_DESC"
+
+    guarded = {id(node) for card in cards for node in walk(card)}
+    unguarded = [node for node in walk(panel) if not node.is_block() and id(node) not in guarded]
+    player_scope = re.compile(r"\b(?:Get)?Player\s*\.\s*MakeScope\b")
+    assert all(not player_scope.search(node.value) for node in unguarded)
+    unguarded_loc_keys = {key for node in unguarded for key in re.findall(r"\b\w+\b", node.value)}
+    situation_values = re.compile(r"SituationView\.GetActiveSituation\.GetSituation\.MakeScope\.ScriptValue\('(\w+)'\)")
+    assert set(situation_values.findall(source)) == {
+        f"sol_obs_display_{field}_{good}" for field in ("world_hot_countries", "world_hot20", "world_resolved_countries")
+    }
+    for language, title, prompt in (
+        ("english", "Observer Mode", "Select a country to view its domestic spread, stance, and fashion policy."),
+        ("simp_chinese", "观战模式", "观战模式：选择任意国家以查看本国普及、立场走向与风尚政策。"),
+    ):
+        strings = localized(target, language)
+        assert strings["SOL_OBS_OBSERVER_CARD_TITLE"] == title
+        assert strings["SOL_OBS_OBSERVER_CARD_DESC"] == prompt
+        assert all(not player_scope.search(strings[key]) for key in unguarded_loc_keys & strings.keys())
+        for commodity in trial.GOODS:
+            years = strings[f"SOL_OBS_TT_WORLD_YEARS_{commodity.upper()}"]
+            assert not player_scope.search(years)
+            assert situation_values.findall(years) == [f"sol_obs_display_sit_years_{commodity}"]
 
 
 @pytest.mark.parametrize("target", situations.TARGETS)
@@ -468,35 +542,40 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
 
     expected = {
         "SOL_OBS_HDR_WORLD_HOT": ("sol_obs_wave", "SOL_OBS_TT_WORLD_HEADER", (
-            ("WORLD_DURATION", f"[Localize('{world_years}')]"),
-            ("WORLD_COUNTRIES", display("world_hot_countries")),
-            ("WORLD_LOCATIONS", display("world_hot20")),
+            ("SOL_OBS_TT_WORLD_DURATION", f"[Localize('{world_years}')]"),
+            ("SOL_OBS_TT_WORLD_COUNTRIES", display("world_hot_countries")),
+            ("SOL_OBS_TT_WORLD_LOCATIONS", display("world_hot20")),
         ), ()),
         "SOL_OBS_HDR_RESOLVED": ("sol_obs_wave", None, (), ("SOL_OBS_RESOLVED_TT", subsides)),
         "SOL_OBS_PIE_SPREAD_LABEL": ("sol_obs_heat", "SOL_OBS_TT_SPREAD_HEADER", (
-            ("SPREAD_ESTABLISHED", display("hot45")), ("SPREAD_ACTIVE", display("hot20_only")),
-            ("SPREAD_UNSPREAD", f"[Subtract_CFixedPoint({total}, {hot})|0]"),
-            ("SPREAD_TOTAL", situations.display_text("total_locations")),
-            ("SPREAD_PARTICIPATION", f"[Localize('{spread_years}')]"),
+            ("SOL_OBS_TT_SPREAD_ESTABLISHED", display("hot45")),
+            ("SOL_OBS_TT_SPREAD_ACTIVE", display("hot20_only")),
+            ("SOL_OBS_TT_SPREAD_UNSPREAD", f"[Subtract_CFixedPoint({total}, {hot})|0]"),
+            ("SOL_OBS_TT_SPREAD_TOTAL", situations.display_text("total_locations")),
+            ("SOL_OBS_TT_SPREAD_PARTICIPATION", f"[Localize('{spread_years}')]"),
         ), ()),
         "SOL_OBS_MARKET_SD_TITLE": ("market", "SOL_OBS_TT_MARKET_HEADER", (
-            ("MARKET_SUPPLY", display("market_supply", "1")), ("MARKET_DEMAND", display("market_demand", "1")),
-            ("MARKET_BALANCE", display("market_balance", "+=1")),
-            ("MARKET_FULFILLMENT", display("market_fulfillment", "0%")),
-            ("MARKET_PRICE", display("market_price", "2")),
-            ("MARKET_MULTIPLIER", display("sub_multiplier", "2") + "x"),
+            ("SOL_OBS_TT_MARKET_SUPPLY", display("market_supply", "1")),
+            ("SOL_OBS_TT_MARKET_DEMAND", display("market_demand", "1")),
+            ("SOL_OBS_TT_MARKET_BALANCE", display("market_balance", "+=1")),
+            ("SOL_OBS_TT_MARKET_FULFILLMENT", display("market_fulfillment", "0%")),
+            ("SOL_OBS_TT_MARKET_PRICE", display("market_price", "2")),
+            ("SOL_OBS_TT_MARKET_MULTIPLIER", display("sub_multiplier", "2") + "x"),
         ), ("SOL_OBS_DEMAND_TT",)),
         "SOL_OBS_COUNTRY_STANCE": ("sol_obs_stance", stance_header, (
-            ("STANCE_POLICY", display("stance_policy", "+=2")),
-            ("STANCE_SPREAD", display("stance_spread", "+=2")),
-            ("STANCE_MARKET", display("stance_market", "+=2")),
-            (f"STANCE_{'INCUMBENCY' if good in trial.DRINKS else 'AFFINITY'}", display("stance_culture", "+=2")),
-            ("STANCE_DECAY", display("stance_decay", "+=2")),
+            ("SOL_OBS_COUNTRY_STANCE", f'{display("stance", "+=0")} / {situations.STANCE_THRESHOLD}'),
+            ("SOL_OBS_TT_STANCE_POLICY", display("stance_policy", "+=2")),
+            ("SOL_OBS_TT_STANCE_SPREAD", display("stance_spread", "+=2")),
+            ("SOL_OBS_TT_STANCE_MARKET", display("stance_market", "+=2")),
+            ("SOL_OBS_TT_STANCE_INCUMBENCY" if good in trial.DRINKS else "SOL_OBS_TT_STANCE_AFFINITY",
+             display("stance_culture", "+=2")),
+            ("SOL_OBS_TT_STANCE_DECAY", display("stance_decay", "+=2")),
         ), ("SOL_OBS_STANCE_SETTLEMENT_TT",)),
         **{f"SOL_OBS_OUTCOME_{state.upper()}": ("sol_obs_outcome", None, (), (f"SOL_OBS_NODE_TT_{state.upper()}",))
            for state in MEDALLION_STATES},
     }
     prose_keys = {key for _, _, _, prose in expected.values() for key in prose}
+    policy_prose = {f"sol_obs_{good}_{policy}_desc" for policy in POLICIES}
     for node in tooltips:
         assert all(child.key != "divider_solid_gold" for child in walk(node))
         tooltip = fields(map(shape, node.value))
@@ -505,10 +584,14 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
         concept_link = fields(tooltip["blockoverride:concept_link"])["text"]
         if title == "[GenericAction.GetNameWithNoTooltip]":
             assert concept_link == "[sol_obs_policy|e]"
-            assert fields(content) == {"using": "action_tooltip_inner_content"}
-            assert prose_key(fields(tooltip["blockoverride:description"])["TooltipTextBlock"]) == (
-                "[UIAction.GetDescription]"
+            assert tuple(key for key, _, _ in content) == (
+                "TooltipTextBlock", "using", "blockoverride:description",
             )
+            policy_prose.remove(prose_key(content[0][2]))
+            assert "visible" not in fields(content[0][2])
+            assert fields(content)["using"] == "action_tooltip_inner_content"
+            assert not fields(content)["blockoverride:description"]
+            assert "blockoverride:description" not in tooltip
             continue
         concept, header, rows, prose = expected.pop(title)
         assert concept_link == f"[{concept}|e]"
@@ -533,9 +616,9 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
         for (_, _, row), (label, value) in zip(table[1:], rows):
             assert tuple(key for key, _, _ in row) == ("text_single", "text_single")
             left, right = (fields(cell) for _, _, cell in row)
-            assert left == {"layoutpolicy_horizontal": "expanding", "autoresize": "no", "text": f"SOL_OBS_TT_{label}"}
+            assert left == {"layoutpolicy_horizontal": "expanding", "autoresize": "no", "text": label}
             assert right == {"autoresize": "yes", "raw_text": value}
-    assert not expected
+    assert not expected and not policy_prose
 
     for language, unit, period, net in (
         ("english", "years", ".", "Monthly Net Change: "),
@@ -561,23 +644,41 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
 
 @pytest.mark.parametrize("target", situations.TARGETS)
 @pytest.mark.parametrize("good", trial.GOODS)
+def test_situation_cards_center_the_same_content_width(target, good):
+    panel, = parse_script(read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui"))
+    main_content = fields(map(shape, panel.value))["blockoverride:situation_panel_main_content"]
+    for card in country_cards(main_content):
+        props = fields(card)
+        margin = vector(fields(props["blockoverride:card_common_bottom_margin"]), "margin")
+        assert margin[0] == 8
+        left, content, right = props["blockoverride:common_bottom_content"]
+        assert left == right == ("expand", "=", ())
+        assert content[0] == "widget"
+        content_props = fields(content[2])
+        assert vector(content_props, "size")[0] == 468
+        if props["name"] == f"sol_obs_stance_card_{good}":
+            assert margin == (8, 12)
+            assert content_props["name"] == f"sol_obs_outcome_track_{good}"
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("good", trial.GOODS)
 def test_horizontal_policy_card_uses_native_action_buttons(target, good):
     panel, = parse_script(read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui"))
-    cards = fields(map(shape, panel.value))["blockoverride:situation_panel_main_content"]
-    card = fields(cards[2][2])
+    main_content = fields(map(shape, panel.value))["blockoverride:situation_panel_main_content"]
+    card = fields(country_cards(main_content)[2])
     assert card["name"] == f"sol_obs_policy_card_{good}"
     assert fields(card["blockoverride:common_header_text"])["text"] == "SOL_OBS_POLICY_CARD_TITLE"
     goods_icon = f"gfx/interface/icons/trade_goods/icon_goods_{good}.dds"
     assert fields(card["blockoverride:common_header_icon_texture"])["texture"] == goods_icon
-    (kind, _, contents), = card["blockoverride:common_bottom_content"]
-    assert kind == "hbox"
+    contents = fields(card["blockoverride:common_bottom_content"])["widget"]
     row = fields(contents)
-    assert row["layoutpolicy_horizontal"] == "expanding" and row["spacing"] == "12"
-    assert vector(row, "margin") == (4, 4)
+    assert vector(row, "size") == (468, 60)
     slots = [fields(body) for kind, _, body in contents if kind == "widget"]
     assert len(slots) == 3
-    for code, policy, slot in zip((-1, 0, 1), POLICIES, slots):
+    for code, policy, x, slot in zip((-1, 0, 1), POLICIES, (0, 160, 320), slots):
         assert vector(slot, "size") == (148, 60)
+        assert vector(slot, "position") == (x, 0)
         assert "parentanchor" not in slot
         assert slot["datacontext"] == f"[GetGenericAction('sol_obs_{good}_{policy}')]"
         body = slot["targetted_button_regular"]
@@ -585,12 +686,12 @@ def test_horizontal_policy_card_uses_native_action_buttons(target, good):
         assert vector(button, "size") == (148, 60)
         assert button["enabled"] == "[PdxGuiWidget.IsUberButtonEnabled]"
         assert [fields(value) for key, _, value in body if key == "scripted_action_tooltip"] == [{
-            "click_type": "left", "click_mode": "single",
-            "action_name": "[GenericAction.GetLeftClickKey]", "actor": "[SituationView.GetPlayer]",
+            "click_type": "left", "click_mode": mode,
+            "action_name": f"[GenericAction.{action_key}]", "actor": "[SituationView.GetPlayer]",
             "parameter": (("parameter_name", "=", "recipient"), (
                 "parameter_value", "=", "[SituationView.GetActiveSituation.GetSituation]",
             )),
-        }]
+        } for mode, action_key in (("single", "GetLeftClickKey"), ("confirm", "GetLeftClickAndHoldKey"))]
         tooltip_widget = fields(fields(button["blockoverride:tooltip"])["tooltipwidget"])
         tooltip = fields(tooltip_widget["ContextualTooltipType"])
         assert fields(tooltip["blockoverride:tooltip_content"])["using"] == "action_tooltip_inner_content"
@@ -619,6 +720,8 @@ def test_horizontal_policy_card_uses_native_action_buttons(target, good):
         assert all(
             edge["alwaystransparent"] == "yes" and edge["using"] == "color_white_texture" for edge in edges
         )
+        assert all(edge["alpha"] == "0.85" and fields(edge["modify_texture"])["blend_mode"] == "multiply"
+                   for edge in edges)
         assert vector(emblem, "size") == (34, 34) and emblem["texture"] == POLICY_TEXTURES[policy]
         icon_x, icon_y = vector(emblem, "position")
         assert icon_x >= 12 and icon_y * 2 + 34 == 60
@@ -627,6 +730,7 @@ def test_horizontal_policy_card_uses_native_action_buttons(target, good):
         assert [label["text"] for label in labels] == [
             f"SOL_OBS_POLICY_{policy.upper()}", f"SOL_OBS_POLICY_EFFECT_{policy.upper()}",
         ]
+        assert labels[0]["default_format"] == "#tooltip_label"
 
 
 @pytest.mark.parametrize("target", situations.TARGETS)
@@ -651,10 +755,10 @@ def test_spread_market_card_twin_rings_and_legends(target, good):
     spread, divider, market = children(interior, "widget")
     assert spread is named[f"sol_obs_spread_wrap_{good}"]
     assert market is named[f"sol_obs_market_wrap_{good}"]
-    assert vector(props(divider), "size") == (1, 68)
-    assert vector(props(divider), "position") == (233, 1)
-    assert vector(props(market), "position") == (241, 0)
-    assert "position" not in props(spread)
+    assert vector(props(divider), "size") == (1, 62)
+    assert vector(props(divider), "position") == (233, 4)
+    assert vector(props(market), "position") == (242, 0)
+    assert vector(props(spread), "position") == (0, 0)
     assert not any(node.key == "progressbar" for node in walk(card))
 
     gold = ("0.85", "0.76", "0.30", "1")
@@ -665,20 +769,20 @@ def test_spread_market_card_twin_rings_and_legends(target, good):
     specifications = (
         (spread, "spread", f"gfx/interface/icons/trade_goods/icon_goods_{good}.dds",
          (("hot45", amber), ("hot20_only", gold), ("cold_locations", slate)),
-         4, 48, (("SPREAD_HOT", "hot20_share", "0%", "", "hot20_only"),
-                  ("SPREAD_DEEP", "hot45_share", "0%", "", "hot45"))),
+         ((11, "SPREAD_HOT", "hot20_share", "0%", "", "hot20_only"),
+          (37, "SPREAD_DEEP", "hot45_share", "0%", "", "hot45"))),
         (market, "market", "gfx/interface/icons/flat_icons/trade_market/demand.dds",
          (("market_supply", green), ("market_demand", coral), ("market_idle", slate)),
-         2, 70, (("MARKET_SUPPLY", "market_supply", "1", "", "market_supply"),
-                  ("MARKET_DEMAND", "market_demand", "1", "", "market_demand"),
-                  ("MARKET_MULT", "sub_multiplier", "2", "x", None))),
+         ((2, "MARKET_SUPPLY", "market_supply", "1", "", "market_supply"),
+          (24, "MARKET_DEMAND", "market_demand", "1", "", "market_demand"),
+          (46, "MARKET_MULT", "sub_multiplier", "2", "x", None))),
     )
-    for column, kind, icon, slices, gap, legend_height, readouts in specifications:
+    for column, kind, icon, slices, readouts in specifications:
         assert vector(props(column), "size") == (226, 70)
         wrap, = children(column, "widget")
         assert wrap is named[f"sol_obs_{kind}_pie_wrap_{good}"]
         assert vector(props(wrap), "size") == (70, 70)
-        assert vector(props(wrap), "position") == (1, 0)
+        assert vector(props(wrap), "position") == (0, 0)
         backdrop, center = map(props, children(wrap, "icon"))
         assert vector(backdrop, "size") == (70, 70)
         assert backdrop["texture"] == "gfx/interface/component_tiles/hud_corners/circle_background.dds"
@@ -700,37 +804,37 @@ def test_spread_market_card_twin_rings_and_legends(target, good):
             assert spec["texture"] == "gfx/interface/pie_charts/pie_chart_alpha_80.dds"
             assert spec["value"] == f"[FixedPointToFloat({situations.display_binding(field, good)})]"
 
-        legend, = children(column, "vbox")
-        assert vector(props(legend), "size") == (146, legend_height)
-        assert vector(props(legend), "position") == (79, (70 - legend_height) // 2)
-        assert props(legend)["spacing"] == str(gap)
-        rows = children(legend, "hbox")
-        assert len(rows) == len(readouts)
-        for row, (key, field, fmt, suffix, slice_field) in zip(rows, readouts):
-            assert vector(props(row), "size") == (146, 22)
-            swatch, = children(row, "widget")
-            assert vector(props(swatch), "size") == (8, 8)
-            label, value = map(props, children(row, "text_single"))
+        assert not children(column, "vbox") and not children(column, "hbox")
+        swatches = {vector(props(node), "position"): props(node) for node in children(column, "icon")}
+        cells = children(column, "text_single")
+        assert len(cells) == 2 * len(readouts)
+        for index, (y, key, field, fmt, suffix, slice_field) in enumerate(readouts):
+            label, value = map(props, cells[2 * index:2 * index + 2])
             if slice_field:
-                background = fields(props(swatch)["background"])
-                assert background["using"] == "color_white_texture"
-                assert tuple(part[0] for part in fields(background["modify_texture"])["color"]) == colors[slice_field]
+                swatch = swatches.pop((78, y + 7))
+                assert vector(swatch, "size") == (8, 8)
+                assert swatch["using"] == "color_white_texture" and swatch["alwaystransparent"] == "yes"
+                tint = fields(swatch["modify_texture"])
+                assert tuple(part[0] for part in tint["color"]) == colors[slice_field]
+                assert tint["blend_mode"] == "multiply"
             else:
-                assert "background" not in props(swatch)
                 assert label["default_format"] == "#subtle_name"
-            assert vector(label, "size") == (85, 22)
+            assert vector(label, "position") == (91, y)
+            assert vector(label, "size") == vector(label, "maximumsize") == (82, 22)
             assert label["text"] == f"SOL_OBS_{key}_LABEL"
-            assert vector(value, "size") == (47, 22)
+            assert label["align"] == "left|nobaseline"
+            assert vector(value, "position") == (174, y)
+            assert vector(value, "size") == vector(value, "maximumsize") == (50, 22)
             assert value["align"] == "right|nobaseline"
             assert label["autoresize"] == value["autoresize"] == "no"
+            assert label["fontsize"] == value["fontsize"] == "13"
+            assert label["alwaystransparent"] == value["alwaystransparent"] == "yes"
             assert value["raw_text"] == situations.display_text(field, good, fmt) + suffix
-
-    for column, name in ((spread, "spread"), (market, "market")):
+        assert not swatches
         assert props(column)["alwaystransparent"] == "no"
         assert "tooltipwidget" in props(column)
-        for hoverless in (named[f"sol_obs_{name}_pie_wrap_{good}"], *children(column, "vbox")):
-            assert props(hoverless)["alwaystransparent"] == "yes"
-            assert "tooltipwidget" not in props(hoverless)
+        assert props(wrap)["alwaystransparent"] == "yes"
+        assert "tooltipwidget" not in props(wrap)
 
 
 @pytest.mark.parametrize("target", situations.TARGETS)
@@ -742,15 +846,25 @@ def test_stance_track_layers_bipolar_bars_behind_medallions(target, good):
                       and any(prop.key == "name" and prop.value == f"sol_obs_outcome_track_{good}"
                               for prop in node.value))
     track = tuple(map(shape, track_node.value))
+    track_props = fields(track)
+    assert "position" not in track_props
+    assert vector(track_props, "size") == (468, 100)
+    assert track_props["alwaystransparent"] == "no"
+    stance_tooltip = fields(fields(track_props["tooltipwidget"])["ContextualTooltipType"])
+    assert fields(stance_tooltip["blockoverride:title_text"])["text"] == "SOL_OBS_COUNTRY_STANCE"
+    stance_icon = fields(fields(stance_tooltip["blockoverride:title_icon"])["icon"])
+    assert stance_icon["texture"] == f"gfx/interface/icons/trade_goods/icon_goods_{good}.dds"
     assert not re.search(r"sol_obs_(coverage|spread)_|SOL_OBS_SPREAD_COVERAGE|bar_gold\.dds", str(track))
-    assert vector(fields(track), "size") == (468, 100)
-    layers = [(key, fields(body)) for key, _, body in track if key not in {"name", "size"}]
+    visual_layers = [(key, body) for key, _, body in track
+                     if key not in {"name", "size", "alwaystransparent", "tooltipwidget"}]
+    layers = [(key, fields(body)) for key, body in visual_layers]
     assert [key for key, _ in layers] == (
         ["widget", "progressbar", "progressbar"] + ["icon"] * 3 + ["widget"] * 3 + ["text_single"] * 6
     )
     rail = layers[0][1]
     assert vector(rail, "position") == (74, 29)
     assert vector(rail, "size") == (320, 18)
+    assert rail["alwaystransparent"] == "yes"
     for (_, bar), (name, field, color, x, invert) in zip(layers[1:3], (
         ("stance_neg", "track_left", "red", 74, "yes"),
         ("stance_pos", "track_right", "green", 234, None),
@@ -758,6 +872,7 @@ def test_stance_track_layers_bipolar_bars_behind_medallions(target, good):
         assert bar["name"] == f"sol_obs_{name}_{good}"
         assert vector(bar, "position") == (x, 31)
         assert vector(bar, "size") == (160, 14)
+        assert bar["alwaystransparent"] == "yes"
         assert bar.get("invertprogress") == invert
         assert bar["value"] == f"[FixedPointToFloat(Player.MakeScope.ScriptValue('sol_obs_display_{field}_{good}'))]"
         assert (bar["min"], bar["max"]) == ("0", "1")
@@ -795,7 +910,7 @@ def test_stance_track_layers_bipolar_bars_behind_medallions(target, good):
             f"SOL_OBS_NODE_TT_{state.upper()}"
         )
         front, dimmed, emblem, dimmed_emblem = [
-            fields(body) for key, _, body in track[8 + index][2] if key == "icon"
+            fields(body) for key, _, body in visual_layers[6 + index][1] if key == "icon"
         ]
         for disc, condition in ((front, active), (dimmed, inactive)):
             assert disc["texture"] == f"gfx/interface/sol_obs/sol_obs_medal_{state}.dds"
@@ -820,6 +935,7 @@ def test_stance_track_layers_bipolar_bars_behind_medallions(target, good):
             assert label["text"] == f"SOL_OBS_NODE_{state.upper()}"
             assert label["default_format"] == style
             assert label["visible"] == f"[{visible}]"
+            assert label["alwaystransparent"] == "yes"
 
 
 @pytest.mark.parametrize("target", trial.TARGETS)
@@ -831,12 +947,12 @@ def test_policy_cleanup_is_self_contained(target, good):
     assert f"sol_obs_resolve_outcome_{good}" in mirror.effects
     registered = set(fields(parse(read(target, MODIFIERS)))) if target in situations.TARGETS else set()
     referenced = set(re.findall(r"sol_obs_\w+_mod", repr(clear)))
-    assert referenced == {name for name in registered if name.startswith(f"sol_obs_{good}_")}
+    assert referenced == registered & {f"sol_obs_{good}_{policy}_mod" for policy in POLICIES}
     country = Scope(num_locations=0)
     country.variables.update({
         f"sol_obs_{field}_{good}": 1 for field in ("wave_seen", "wave_months", "stance", "policy", "outcome")
     })
-    country.modifiers.update(referenced)
+    country.modifiers.update(dict.fromkeys(referenced, 1))
     mirror.effect("sol_obs_update_country", country)
     assert not country.modifiers
     assert all(f"sol_obs_{field}_{good}" not in country.variables for field in ("wave_seen", "wave_months", "stance", "policy"))
@@ -853,16 +969,17 @@ def test_global_wave_ends_after_consecutive_quiet_months_and_resolves_stragglers
     policy = f"sol_obs_policy_{good}"
     modifier = f"sol_obs_{good}_restrict_mod"
     country.variables.update({f"sol_obs_wave_seen_{good}": 1, f"sol_obs_stance_{good}": 25, policy: -1})
-    country.modifiers.add(modifier)
+    country.modifiers[modifier] = 1
     never_latched = Scope()
     never_latched.variables[policy] = -1
-    never_latched.modifiers.add(modifier)
+    never_latched.modifiers[modifier] = 1
     world = Scope(every_country=[country, never_latched])
     hot = f"sol_obs_world_hot_countries_{good}"
     assert not mirror.conditions(situation["can_start"], world, None)
     mirror.globals[hot] = 1
     assert mirror.conditions(situation["can_start"], world, None)
     mirror.run(situation["on_start"], world, None)
+    assert f"sol_obs_sit_started_{good}" not in mirror.globals
     outcome_trigger = fields(fields(situation["outcome"])["trigger"])["custom_tooltip"][1:]
     mirror.globals[hot] = 0
     for _ in range(24):
@@ -922,13 +1039,13 @@ def test_policy_switches_apply_only_state_and_modifiers(good):
     actor.variables[stance] = 10
     perform("promote")
     assert (actor.variables[stance], actor.variables[policy]) == (10, 1)
-    assert actor.modifiers == {f"sol_obs_{good}_promote_mod"}
+    assert actor.modifiers == {f"sol_obs_{good}_promote_mod": 1}
     assert available() == {"restrict", "ignore"}
     mirror.effect("sol_obs_update_country", actor)
     assert actor.variables[stance] == 11.5
     perform("restrict")
     assert (actor.variables[stance], actor.variables[policy]) == (11.5, -1)
-    assert actor.modifiers == {f"sol_obs_{good}_restrict_mod"}
+    assert actor.modifiers == {f"sol_obs_{good}_restrict_mod": 1}
     assert available() == {"ignore", "promote"}
     actor.variables[result] = 0
     actor.variables[f"sol_obs_outcome_month_{good}"] = mirror.globals["sol_obs_month"]
@@ -947,7 +1064,7 @@ def test_unlatched_policy_retires_when_early_heat_disappears(good):
     mirror = situation_mirror()
     country, _ = mirror_country([0], [0])
     country.variables[f"sol_obs_policy_{good}"] = 1
-    country.modifiers.add(f"sol_obs_{good}_promote_mod")
+    country.modifiers[f"sol_obs_{good}_promote_mod"] = 1
     mirror.effect("sol_obs_update_country", country)
     assert f"sol_obs_policy_{good}" not in country.variables and not country.modifiers
     assert f"sol_obs_stance_{good}" not in country.variables
@@ -963,9 +1080,10 @@ def test_threshold_settles_with_heat_and_policy_retires_after_grace(good, code):
         f"sol_obs_{field}_{good}" for field in ("stance", "policy", "hot20", "outcome", "outcome_month")
     )
     modifier = f"sol_obs_{good}_{'restrict' if code == -1 else 'promote'}_mod"
+    demand = f"sol_obs_{good}_{'rejection' if code == -1 else 'obsession'}_mod"
     # Leave room for both decay and local resistance before the threshold check.
     country.variables.update({stance: 99.9 * code, policy: code, hot: 1})
-    country.modifiers.add(modifier)
+    country.modifiers[modifier] = 1
     mirror.globals["sol_obs_month"] = 150
     resolver = mirror.effects[f"sol_obs_resolve_outcome_{good}"]
     assert "random_list" not in repr(resolver) and "clear_policy" not in repr(resolver)
@@ -975,7 +1093,7 @@ def test_threshold_settles_with_heat_and_policy_retires_after_grace(good, code):
     country.variables[hot] = 0
     mirror.globals["sol_obs_month"] = 173
     mirror.effect("sol_obs_update_country", country)
-    assert country.variables[policy] == code and country.modifiers == {modifier}
+    assert country.variables[policy] == code and country.modifiers == {modifier: 1, demand: 1}
     assert mirror.resolve(f"sol_obs_outcome_age_{good}", country, None) == 23
 
     mirror.globals["sol_obs_month"] = 174
@@ -984,7 +1102,7 @@ def test_threshold_settles_with_heat_and_policy_retires_after_grace(good, code):
     assert country.variables[policy] == code
     country.variables[hot] = 0
     mirror.effect("sol_obs_update_country", country)
-    assert policy not in country.variables and not country.modifiers
+    assert policy not in country.variables and country.modifiers == {demand: 1}
     assert (country.variables[outcome], country.variables[month]) == (code, 150)
     assert f"sol_obs_sit_ended_{good}" not in mirror.globals
 
@@ -995,7 +1113,7 @@ def test_policy_cleanup_after_global_end_or_missing_legacy_timestamp(good, legac
     mirror = situation_mirror()
     country, _ = mirror_country([0], [0])
     country.variables.update({f"sol_obs_outcome_{good}": 0, f"sol_obs_policy_{good}": 1})
-    country.modifiers.add(f"sol_obs_{good}_promote_mod")
+    country.modifiers[f"sol_obs_{good}_promote_mod"] = 1
     if not legacy:
         country.variables[f"sol_obs_outcome_month_{good}"] = 20
         mirror.globals.update({"sol_obs_month": 21, f"sol_obs_sit_ended_{good}": 1})
@@ -1257,8 +1375,13 @@ def test_tea_pivot_offers_one_delayed_event_and_applies_only_the_chosen_option(t
     for resolved in (None, "tea", "coffee"):
         sample, _ = mirror_country([0], [0], "coffee")
         if resolved:
-            sample.variables[f"sol_obs_outcome_{resolved}"] = 0
+            sample.variables[f"sol_obs_outcome_{resolved}"] = 1
+            sample.modifiers[f"sol_obs_{resolved}_obsession_mod"] = 1
+        before = sample.modifiers.copy()
         mirror.run(option["hidden_effect"], sample, None)
+        assert sample.modifiers == before
+        if resolved:
+            assert sample.variables[f"sol_obs_outcome_{resolved}"] == 1
         assert sample.variables["sol_obs_tea_pivot_done"] == 1
         assert sample.variables["sol_obs_incumbent"] == (2 if choice == "a" else 1)
         for good, delta in (("tea", tea_delta), ("coffee", coffee_delta)):
@@ -1312,7 +1435,7 @@ def test_display_values_distinguish_pending_from_tradition(good):
     mirror = Mirror()
     mirror.values.update(fields(parse(read("stable", VALUES))))
     country = Scope()
-    for field in (*trial.WORLD_COUNTERS, "hot20", "stance", "policy"):
+    for field in ("hot20", "stance", "policy"):
         assert mirror.resolve(f"sol_obs_display_{field}_{good}", country, None) == 0
     outcome = f"sol_obs_display_outcome_{good}"
     assert mirror.resolve(outcome, country, None) == 3
@@ -1320,17 +1443,83 @@ def test_display_values_distinguish_pending_from_tradition(good):
     assert mirror.resolve(outcome, country, None) == 0
 
 
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_display_value_limits_guard_country_scope(target):
+    def unguarded_limits(node, guarded=False):
+        for child in node.value:
+            if not child.is_block():
+                continue
+            if child.key == "limit":
+                guarded = guarded or bool(child.value and shape(child.value[0]) == ("exists", "=", "this"))
+                if not guarded:
+                    yield child.line
+            # Nested branches in the same scope inherit the enclosing guard.
+            yield from unguarded_limits(child, guarded and child.key in {"if", "else_if", "else", "limit"})
+
+    missing = []
+    for path in (trial.ROOT / "src" / target / COMMON / "script_values").glob("*.txt"):
+        source = path.read_text(encoding="utf-8-sig")
+        if "sol_obs_display_" not in source:
+            continue
+        for node in parse_script(source):
+            if node.key.startswith("sol_obs_display_") and node.is_block():
+                missing.extend(f"{path.name}:{line} ({node.key})" for line in unguarded_limits(node))
+    assert not missing, "Limits without an exists = this guard:\n" + "\n".join(missing)
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_country_display_values_keep_defensive_defaults(good, monkeypatch):
+    mirror = situation_mirror()
+    condition = mirror.condition
+
+    def check_global_trigger_scope(item, scope, prev):
+        if item[0] == "has_global_variable":
+            assert scope is not None, item
+        return condition(item, scope, prev)
+
+    monkeypatch.setattr(mirror, "condition", check_global_trigger_scope)
+    mirror.globals.update({f"sol_obs_{field}_{good}": 24 for field in (*trial.WORLD_COUNTERS, "sit_age")})
+    defaults = {
+        f"sol_obs_display_{field}_{good}": value
+        for field, value in (("outcome", 3), ("cold_locations", 1), ("market_idle", 1), ("sub_multiplier", 1))
+    }
+    definitions = fields(parse(read("stable", VALUES)))
+    world_names = {f"sol_obs_display_{field}_{good}" for field in (*trial.WORLD_COUNTERS, "sit_years")}
+    # The mirror checks the scripted fallback only. The GUI gate handles invalid engine roots.
+    for name in definitions:
+        if (name.startswith("sol_obs_display_") and name not in world_names
+                and (name.endswith(f"_{good}") or name == "sol_obs_display_total_locations")):
+            assert mirror.resolve(name, None, None) == defaults.get(name, 0), name
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_world_display_values_read_globals_from_situation_scope(target, good):
+    mirror = situation_mirror(target)
+    situation = Scope()
+    for field, variable, expected in (
+        ("world_hot_countries", "world_hot_countries", 24),
+        ("world_resolved_countries", "world_resolved_countries", 18),
+        ("world_hot20", "world_hot20", 120),
+        ("sit_years", "sit_age", 2.5),
+    ):
+        value_key = f"sol_obs_display_{field}_{good}"
+        global_key = f"sol_obs_{variable}_{good}"
+        assert mirror.resolve(value_key, situation, None) == 0
+        mirror.globals[global_key] = 30 if field == "sit_years" else expected
+        assert mirror.resolve(value_key, situation, None) == expected
+
+
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_display_values_guard_reads_and_normalize_spread(good):
-    mirror = Mirror()
-    mirror.values.update(fields(parse(read("stable", VALUES))))
+    mirror = situation_mirror()
     country = Scope(num_locations=0)
 
     def display(field, per_good=True):
         suffix = f"_{good}" if per_good else ""
         return mirror.resolve(f"sol_obs_display_{field}{suffix}", country, None)
 
-    for field in ("hot45", "hot20_share", "hot45_share", "wave_years", "sit_years"):
+    for field in ("hot45", "hot20_share", "hot45_share", "wave_years"):
         assert display(field) == 0
     assert display("hot20_only") == 0
     assert display("cold_locations") == 1
@@ -1343,25 +1532,26 @@ def test_display_values_guard_reads_and_normalize_spread(good):
         f"sol_obs_wave_months_{good}": 30,
         f"sol_sub_multiplier_{good}": 1.85,
     })
-    mirror.globals[f"sol_obs_sit_age_{good}"] = 246
     assert display("hot20_share") == 0
     assert display("hot45_share") == 0
     assert (display("hot45"), display("hot20_only"), display("cold_locations")) == (0, 0, 1)
+    assert display("sub_multiplier") == 1
     country.links["num_locations"] = 40
+    country.other_modifiers[f"global_{good}_pop_demand"] = .55
     assert display("total_locations", per_good=False) == 40
     assert display("hot20_share") == pytest.approx(0.30)
     assert display("hot45_share") == pytest.approx(0.125)
     assert display("hot45") == 5
     assert (display("hot20_only"), display("cold_locations")) == (7, 28)
     assert display("wave_years") == 2.5
-    assert display("sit_years") == 20.5
-    assert display("sub_multiplier") == 1.85
+    assert display("sub_multiplier") == pytest.approx(1 + .30 + 1.5 * .125)
 
     country.variables[f"sol_obs_hot20_{good}"] = 50
     assert display("hot20_share") == 1
     assert (display("hot45"), display("hot20_only"), display("cold_locations")) == (5, 35, 0)
     country.variables[f"sol_obs_hot45_{good}"] = 50
     assert display("hot45_share") == 1
+    assert display("sub_multiplier") == 3.5
     assert (display("hot45"), display("hot20_only"), display("cold_locations")) == (40, 0, 0)
     country.variables[f"sol_obs_hot45_{good}"] = -1
     assert display("hot45_share") == 0
@@ -1374,6 +1564,29 @@ def test_display_values_guard_reads_and_normalize_spread(good):
     assert display("total_locations", per_good=False) == 0
     assert display("hot20_share") == 0
     assert display("hot45_share") == 0
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_fashion_multiplier_guards_every_limit(target, good):
+    value, = (node for node in parse_script(read(target, VALUES))
+              if node.key == f"sol_obs_display_sub_multiplier_{good}")
+    limits = [node for node in walk(value) if node.key == "limit"]
+    assert len(limits) == 4
+    assert all(shape(limit.value[0]) == ("exists", "=", "this") for limit in limits)
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("language,title", [
+    ("english", "Fashion Demand Multiplier"),
+    ("simp_chinese", "风尚需求倍率"),
+])
+def test_fashion_multiplier_tooltip_localization(target, language, title):
+    strings = localized(target, language)
+    assert strings["SOL_OBS_TT_MARKET_MULTIPLIER"] == title
+    demand = strings["SOL_OBS_DEMAND_TT"]
+    assert re.findall(r"\d+\.\dx", demand) == ["3.5x", "0.5x", "1.0x", "2.0x"]
+    assert re.findall(r"\[sol_obs_(\w+)\|e\]", demand) == ["wave", *MEDALLION_STATES]
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
@@ -1393,7 +1606,10 @@ def test_capital_market_values_guard_scopes_and_fill_idle_slice(target, good):
     for field, accessor in accessors.items():
         assert mirror.values[f"sol_obs_display_market_{field}_{good}"] == (
             ("value", "=", "0"),
-            ("capital", "?=", (("market", "?=", (("value", "=", accessor),)),)),
+            ("if", "=", (
+                ("limit", "=", (("exists", "=", "this"),)),
+                ("capital", "?=", (("market", "?=", (("value", "=", accessor),)),)),
+            )),
             ("min", "=", "0"),
         )
     supply_key = f"sol_obs_display_market_supply_{good}"
@@ -1401,9 +1617,12 @@ def test_capital_market_values_guard_scopes_and_fill_idle_slice(target, good):
     idle_key = f"sol_obs_display_market_idle_{good}"
     idle, = [body for key, _, body in definitions if key == idle_key]
     assert idle == (
-        ("value", "=", "0"),
-        ("if", "=", (("limit", "=", ((supply_key, "<=", "0"), (demand_key, "<=", "0"))),
-                     ("value", "=", "1"))),
+        ("value", "=", "1"),
+        ("if", "=", (
+            ("limit", "=", (("exists", "=", "this"),
+                            ("OR", "=", ((supply_key, ">", "0"), (demand_key, ">", "0"))))),
+            ("value", "=", "0"),
+        )),
     )
 
     def market_values():

@@ -360,13 +360,19 @@ def participating(good):
     return block("OR", f"sol_obs_hot20_{good} > 0", f"has_variable = sol_obs_wave_seen_{good}")
 
 
+def clear_wave_demand(good):
+    modifier = obs(f"{good}_wave_demand_mod")
+    return when(f"has_country_modifier = {modifier}", f"remove_country_modifier = {modifier}")
+
+
 def policy_effects(good, *, include_policy_modifiers):
     policy = f"policy_{good}"
     stance = obs(f"stance_{good}")
     outcome = f"outcome_{good}"
     clear = f"clear_policy_{good}"
     modifiers = [obs(f"{good}_{action}_mod") for action in POLICY_CODES] if include_policy_modifiers else []
-    return [
+    outcome_demand = f"apply_outcome_demand_{good}"
+    effects = [
         block(obs(clear),
               *(when(f"has_country_modifier = {modifier}", f"remove_country_modifier = {modifier}")
                 for modifier in modifiers),
@@ -375,8 +381,20 @@ def policy_effects(good, *, include_policy_modifiers):
               when(unresolved(good),
                    when(f"{stance} >= {STANCE_THRESHOLD}", set_(outcome, 1)),
                    when(f"{stance} <= {-STANCE_THRESHOLD}", set_(outcome, -1), key="else_if"),
-                   block("else", set_(outcome, 0)), set_(f"outcome_month_{good}", MONTH))),
+                   block("else", set_(outcome, 0)), set_(f"outcome_month_{good}", MONTH),
+                   clear_wave_demand(good) if include_policy_modifiers else "",
+                   invoke(outcome_demand) if include_policy_modifiers else "")),
     ]
+    if include_policy_modifiers:
+        permanent_demand = []
+        for code, result in ((1, "obsession"), (-1, "rejection")):
+            modifier = obs(f"{good}_{result}_mod")
+            permanent_demand.append(when(
+                f"{var(outcome)} = {code}\nNOT = {{ has_country_modifier = {modifier} }}",
+                block("add_country_modifier", f"modifier = {modifier}", "years = -1", "mode = add_and_extend"),
+            ))
+        effects.append(block(obs(outcome_demand), *permanent_demand))
+    return effects
 
 
 def update_wave(good, *, include_policy_modifiers):
@@ -389,6 +407,15 @@ def update_wave(good, *, include_policy_modifiers):
     clear = invoke(f"clear_policy_{good}")
     visible = invoke(f"country_visible_{good}")
     has_policy = f"has_variable = sol_obs_policy_{good}"
+    wave_demand = ""
+    if include_policy_modifiers:
+        wave_demand = block(
+            "else",
+            when(f"{obs(f'hot20_{good}')} > 0",
+                 block("add_country_modifier", f"modifier = {obs(f'{good}_wave_demand_mod')}",
+                       "years = -1", "mode = replace", f"size = {obs(f'wave_demand_size_{good}')}")),
+            block("else", clear_wave_demand(good)),
+        )
     updates = [
         when(unresolved(good),
              when(f"NOT = {{ {wave} }}\n{loc(f'count20_{good}')} >= {loc('acquire20')}",
@@ -400,11 +427,14 @@ def update_wave(good, *, include_policy_modifiers):
                   stance_shift(good, obs(f"display_stance_drift_{good}"))) if include_policy_modifiers else "",
              when(block("OR", f"{stance} >= {STANCE_THRESHOLD}", f"{stance} <= {-STANCE_THRESHOLD}"), resolve),
              when(f"{wave}\n{cold}\n" + block("OR", f"{obs(months)} >= {LOCAL_WAVE_MONTHS}", ended),
-                  resolve, key="else_if")),
+                  resolve, key="else_if"),
+             wave_demand),
     ]
     if include_policy_modifiers:
         roll = f"ai_roll_{good}"
         updates.extend((
+            # Backfill permanent demand for saves settled before these modifiers existed.
+            block("else", invoke(f"apply_outcome_demand_{good}")),
             when(f"{visible}\nNOT = {{ has_variable = {obs(roll)} }}",
                  block("random_list", *(inline(1, set_(roll, bucket)) for bucket in range(5, 100, 10)))),
             when(f"has_variable = {obs(f'outcome_{good}')}\n{cold}\n" + block("OR",
@@ -437,6 +467,8 @@ def country_effects(config, *, include_policy_modifiers):
         wave_cleanup.extend(when(f"has_variable = {obs(name)}", remove(name))
                             for name in (f"wave_seen_{good}", f"wave_months_{good}", f"stance_{good}"))
         wave_cleanup.append(invoke(f"clear_policy_{good}"))
+        if include_policy_modifiers:
+            wave_cleanup.append(clear_wave_demand(good))
     incumbent = obs("incumbent")
     defaults = [set_(f"{field}_{good}", value)
                 for good in DRINKS for field, value in (("cap", 1), ("sub", 0), ("fscale", 1))]

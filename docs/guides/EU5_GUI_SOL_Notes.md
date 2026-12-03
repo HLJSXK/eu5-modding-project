@@ -308,6 +308,7 @@ $env:SOL_UI_PREVIEW_OUT='../../ai_gui_assessment/images/substitution_integration
 | A tooltip taller than the space below its anchor is shifted up so its bottom edge touches the screen bottom; it is not clipped or scaled. | 实机 |
 | Situation panel action cards come from `generic_actions` with `type = situation`, **not** from resolutions. A resolution appears only via the situation's `resolution =` / `voters =` or a custom `scripted_action_tooltip` button. | 源 |
 | Situation mapmode switching must use `trigger_on_create` + `PdxGuiWidget.PushMapModeOverride`; `_show` does not fire for a widget created visible. | 源 |
+| In Observer Mode with no selected country, calling `Player.MakeScope.ScriptValue(...)` can log an invalid country scope at `exists = this`. Fashion panels gate the country cards with `GetPlayer.IsValid` in the GUI and read world totals from the active situation scope. | User-reported EU5 1.4.9 runtime error and vanilla source |
 | Panel structure of SOL's three screens: [`ai_gui_assessment/03_sol_screens_anatomy.md`](../../ai_gui_assessment/03_sol_screens_anatomy.md). | 源 |
 ### 2026-10-14 F runtime screenshot corrections
 

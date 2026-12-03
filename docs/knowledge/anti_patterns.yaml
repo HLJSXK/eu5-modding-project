@@ -42,6 +42,17 @@
   correction: GUI script execution is the user-confirmed cause of SOL multiplayer OOS. Remove that entry path rather than host-gating it. Use native on_game_start for new-save version stamps and on_game_started_after_lobby for new-game economic initialization; use native synchronized pulses for one-time old-save migration and missing/versioned cache repair. No verified native every-load hook exists in the checked corpus; CMF load hooks are GUI-dispatched. Read docs/knowledge/risk_cards/sol_gui_script_oos.md.
   source: User runtime confirmation 2026-11-01; docs/knowledge/risk_cards/sol_gui_script_oos.md; .eu5-base/reference_official_defines/docs/on_actions.log:653,743,857; .eu5-base/reference_game_files/game/in_game/common/on_action/_hardcoded.txt:1,316; .eu5-base/reference_mods/3692202776/in_game/common/scripted_guis/cmf_after_lobby_caller_scripted_gui.txt:18,38
   notes: The cause is confirmed, not a hypothesis or a claim inferred from the malformed diagnostic logs. The three callbacks have separate stamping, notification and economic-refresh duties. Native pulse migration changes timing; persistent flags cannot detect each save reload. Implemented 2026-11-02. All three SOL GUI entrypoints and registrations are removed. Native on_game_start stamps new saves; on_game_started_after_lobby initializes world economics in both targets; the first human monthly pulse notifies unmarked old saves once. Migration markers use SOL_migration_<YYMMDD>_seen and are stamped from the same date as stable metadata by update_mod_version.py during builds. Only the current release-date marker suppresses the notice; old dates and v3 stamps are ignored, and each new release date can notify once. Native multiplayer acceptance and the dependent CMF implementation need separate verification.
+- id: sol_obsession_observer_invalid_player_root
+  pattern: null
+  detectability: advisory
+  category: gui
+  scope: country
+  only_in_paths:
+  - in_game/gui/panels/situation/sol_obs_
+  - scripts/gen_sol_obsession_situations.py
+  bad: Calling Player.MakeScope.ScriptValue from a Fashion panel in Observer Mode and relying on exists = this inside the value to handle a missing country.
+  correction: Gate the domestic cards and their tooltip bindings with GetPlayer.IsValid in the GUI. Read world totals and duration from the active situation scope and show the observer prompt when the country gate is false. Keep the script-side guards for valid entry points.
+  source: User-reported EU5 1.4.9 live Observer Mode error on exists; docs/knowledge/risk_cards/sol_gui_script_oos.md; vanilla reformation.gui:562, black_death.gui:25 and hussite_wars.gui:26
 - id: sol_oos_trace_v1_localization_format
   pattern: null
   detectability: advisory

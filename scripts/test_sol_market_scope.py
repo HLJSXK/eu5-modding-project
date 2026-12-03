@@ -132,7 +132,9 @@ class MarketScopeTests(unittest.TestCase):
         for target, filename in packages.items():
             with self.subTest(target=target):
                 path = root / target / 'in_game/common/scripted_effects' / filename
-                effects = {n.key.removeprefix('REPLACE:'): n.value for n in parse(path.read_text(encoding='utf-8-sig'))}
+                source = path.read_text(encoding='utf-8-sig')
+                self.assertNotIn('sol_obs_', source)
+                effects = {n.key.removeprefix('REPLACE:'): n.value for n in parse(source)}
                 refresh = effects['sol_refresh_country_substitution']
                 paths = next(n.value for n in refresh if n.key == 'if' and
                              any(x.key == 'else_if' and 'local_var:sol_sub_market_count' in tokens(x.value) for x in n.value))
@@ -141,24 +143,11 @@ class MarketScopeTests(unittest.TestCase):
                     locations = next(n.value for n in path if n.key == 'every_owned_location')
                     self.assertIn('exists', set(tokens(locations[0].value)))
                     guards = {}
-                    heat_guards = set()
                     for branch in (n for n in locations if n.key == 'if'):
                         guard, *checks = branch.value[0].value
-                        if guard.key == 'has_variable':
-                            good = guard.value.removeprefix('sol_obs_x_')
-                            positive, = checks
-                            self.assertEqual((guard.value, positive.key, positive.op, positive.value),
-                                             (f'sol_obs_x_{good}', f'var:sol_obs_x_{good}', '>', '0'))
-                            heat_guards.add(good)
-                            if kind == 'if':
-                                self.assertIn(f'sol_obs_heat_{good}', set(tokens(branch.value)))
-                            else:
-                                self.assertIn(f'sol_obs_sub_heat_{good}', set(tokens(branch.value)))
-                            continue
                         self.assertFalse(checks)
                         self.assertEqual((guard.op, guard.value), ('>', '0'))
                         guards[guard.key] = sum(n.key == op for n in branch.value)
-                    self.assertEqual(heat_guards, {'coffee', 'tea', 'tobacco'})
                     self.assertEqual(guards, {'num_pop_type:nobles': 4, 'num_pop_type:clergy': 4,
                                      'num_pop_type:burghers': 4, 'num_pop_type:laborers': 1,
                                      'num_pop_type:peasants': 1, 'num_pop_type:soldiers': 1,
@@ -169,21 +158,11 @@ class MarketScopeTests(unittest.TestCase):
                     else:
                         market = [n.value for n in path if n.key == 'every_market_present_in_country'][-1]
                         self.assertEqual(market[-1].key, 'sol_sub_allocate_market')
-                        self.assertEqual(
-                            {field.value for node in market[:-1] if node.key == 'if'
-                             for child in node.value if child.key == 'remove_from_global_variable_map'
-                             for field in child.value if field.key == 'name' and field.value.startswith('sol_obs_sub_')},
-                            {f'sol_obs_sub_heat_{good}' for good in heat_guards})
                 self.assertNotIn('sol_sub_group_count', ' '.join(tokens(refresh)))
                 world = next(n.value for n in shipped_market_refresh(target) if n.key == 'every_market_in_world')
                 self.assertEqual(sum(n.key == 'set_local_variable' and n.value[0].value == 'sol_sub_group_count'
                                      for n in world), 20)
                 allocation = effects['sol_sub_allocate_market']
-                self.assertEqual(
-                    {field.value for node in allocation if node.key == 'if'
-                     for child in node.value if child.key == 'set_local_variable'
-                     for field in child.value if field.key == 'name' and field.value.startswith('sol_obs_budget_')},
-                    {'sol_obs_budget_luxury_drinks', 'sol_obs_budget_intoxicants'})
                 index, = [i for i, n in enumerate(allocation)
                           if n.key == 'if' and 'is_human' in tokens(n.value[0].value)]
                 self.assertEqual(allocation[index+1].key, 'else')
@@ -193,11 +172,11 @@ class MarketScopeTests(unittest.TestCase):
                 self.assertNotIn('sol_sub_external_', ' '.join(tokens(allocation)))
                 self.assertNotIn('sol_sub_perf_human', ' '.join(tokens(allocation)))
                 good_branches = [n for n in ai if n.key == 'if' and
-                                 n.value[0].value[0].key.startswith(('global_variable_map(', 'local_var:sol_obs_gr_'))]
+                                 n.value[0].value[0].key.startswith('global_variable_map(')]
                 expected_goods = 86 if 'jtg' in target else 56  # PP replaces lumber with silk.
                 self.assertEqual(len(good_branches), expected_goods)
                 for n in good_branches:
-                    if n.value[0].value[0].key.startswith(('global_variable_map(sol_market_sub_gr_', 'local_var:sol_obs_gr_')):
+                    if n.value[0].value[0].key.startswith('global_variable_map(sol_market_sub_gr_'):
                         self.assertEqual([op.key for op in n.value], ['limit', 'change_local_variable', 'change_local_variable'])
                 tooltip = (root / 'stable/in_game/gui/SOL_map_tooltips.gui').read_text(encoding='utf-8-sig')
                 self.assertIn("sol_substitute_wheat_display", tooltip)
