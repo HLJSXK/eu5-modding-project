@@ -80,91 +80,110 @@ def templates(good):
     burghers_down = satisfaction("burghers", "penalty")
     clergy_down = satisfaction("clergy", "penalty")
 
+    if good == "tobacco":
+        court_description = (
+            "Several younger courtiers have taken up {good} at court gatherings and proposed offering it to guests. "
+            "Senior nobles, however, insist that court etiquette should not be spoiled by such a novelty.",
+            "一些年轻朝臣开始在宫廷聚会中流行起{good}，并提议在招待宾客时也备上一些。"
+            "但几位年长的贵族坚持认为，宫廷礼仪不该被这种新玩意破坏。",
+        )
+    else:
+        court_description = (
+            "The court steward has proposed serving {good} at the next royal banquet. Younger courtiers are eager "
+            "to try the new fashion, while several senior nobles insist that court etiquette should not be changed on a whim.",
+            "宫廷总管提议在下一次宫廷宴会上供应{good}。年轻的朝臣们对这种新潮流跃跃欲试，"
+            "但几位年长的贵族坚持认为，宫廷礼仪不该轻易改动。",
+        )
+
     return (
-        Event(("New Cargo at the Wharves", "商港新风"),
-            ("Word of a fresh shipment of {good} has reached the capital. The merchants at the wharves "
-             "are offering samples to persuade city shopkeepers to take their first orders.",
-             "一批新到港的{good}引得首都商贩纷纷打听。码头上的商人备了样货，正招揽城里的铺户订下第一批货。"),
+        Event(("New Cargo at the Wharves", "港口的新货物"),
+            ("A fresh shipment of {good} at the docks has quickly caught the eye of merchants in the capital. "
+             "Traders at the wharves are handing out samples to local shopkeepers, hoping to secure their first regular orders.",
+             "一批新运抵港口的{good}很快引起了首都商人的注意。码头上的贸易商正在向城里的店主分发样品，试图促成第一批正式订单。"),
             "burghers", ("has_ports = yes", f"{hot} < 0.45",
                         "capital ?= { is_land = yes has_owner = yes }"),
-            (Option(("Let the capital sample the cargo", "让京城尝个新鲜"), (heat,)),)),
-        Event(("Courtly Novelty", "宫廷新宠"),
-            ("The steward has proposed serving {good} at the next court banquet. The younger courtiers "
-             "are eager to set the fashion, while senior nobles insist that the old forms be observed.",
-             "掌宴官提议在下次宫宴上奉上{good}。年轻侍臣争相赶这阵时兴，几位老臣却坚持一切照旧例行事。"),
+            (Option(("Let us see what the city makes of it.", "那就看看大家喜不喜欢吧。"), (heat,)),)),
+        Event(("A Novelty at Court", "宫廷的新时尚"),
+            court_description,
             "nobles", (f"{hot} < 0.45",),
-            (Option(("Serve it at court", "引入宫廷宴饮"), (stance_up,)),
-             Option(("Uphold the old courtly forms", "恪守祖宗礼法"),
+            (Option(("Introduce it at court.", "在宫廷中引入这种新风尚。"), (stance_up,)),
+             Option(("The court has its own traditions.", "宫廷有宫廷的规矩，别搞这些花样。"),
                     ("add_government_power = government_power_extreme_bonus", satisfaction("nobles", "penalty"))))),
-        Event(("The Physicians' Dispute", "医者的争论"),
-            ("Physicians have published rival tracts on {good}. One commends its power to sharpen the wits. "
-             "The other lays sleeplessness and unruly passions at its door.",
-             "医者各自刊文，争论{good}的利弊。一派称它能提神益智，另一派却将失眠与心神不宁都归咎于此。"),
+        Event(("The Physicians' Debate", "医生的争论"),
+            ("Physicians across the country have published conflicting opinions on {good}. One camp claims it sharpens "
+             "the mind and aids the constitution, while the other warns that regular use causes sleeplessness and nervous agitation.",
+             "最近，国内的医生围绕{good}发表了针锋相对的看法。一派认为它有助于提神醒脑、调理身体，"
+             "另一派则警告称，长期使用会导致失眠和精神亢奋。"),
             "clergy", (f"{hot} < 0.50",),
-            (Option(("Credit its benefits to mind and body", "采信益神养生之说"), (stance_up,)),
-             Option(("Heed the warnings about its harms", "采信损身乱性之说"), (stance_down,)))),
-        Event(("Drain of Coin", "银货外流"),
-            ("With no local source of {good}, dealers send more coin abroad with each order. "
-             "The treasury has noticed the outflow, and merchants warn that a levy would fall on their shops.",
-             "本国不产{good}，商贩每进一批货，便要多送一笔银钱出境。司库已留意到银钱外流，商人则说一旦加税，吃亏的还是自家铺户。"),
+            (Option(("Sounds promising—surely better than drinking all day.", "听起来不错，反正总比整天喝酒强。"), (stance_up,)),
+             Option(("Better heed the warnings for everyone's health.", "为了健康着想，还是听从警告吧。"), (stance_down,)))),
+        Event(("Outflow of Coin", "资金外流"),
+            ("Because our country produces no {good} of its own, every imported shipment sends silver abroad. "
+             "Treasury officials have noted this growing drain, while merchants warn that new tariffs would only hurt domestic commerce.",
+             "由于我国本地并不出产{good}，商人每进口一批货物，就会有大量白银流向国外。"
+             "财政部门已经注意到这笔持续扩大的开支，但商人们警告称，加征关税只会打击本国的商业。"),
             "burghers", (f"{hot} >= 0.25", inline("NOT", producing)),
-            (Option(("Levy a duty on the fashionable trade", "开征风尚厘金"), (gold_up, burghers_down)),
-             Option(("Urge households to spare their coin", "倡导节用惜银"), (stance_down,)),
-             Option(("Let trade flow freely", "顺应自由通商"), (satisfaction("burghers", "bonus"), gold_down)))),
-        Event(("Shortage in the Market", "市面奇缺"),
-            ("The stalls have nearly run out of {good}, and the last of the stock fetches a steep price. "
-             "Householders petition for relief while magistrates debate what to do about the new habit.",
-             "市集上的{good}几近售罄，剩下的丁点存货也被抬到了高价。百姓上书求助，地方官正为如何处置这股新风争执不下。"),
+            (Option(("Tax the imports.", "对这种进口商品加征关税。"), (gold_up, burghers_down)),
+             Option(("Encourage people to spend less on it.", "鼓励民众减少在这方面的开销。"), (stance_down,)),
+             Option(("Leave trade alone.", "别去干扰自由贸易。"), (satisfaction("burghers", "bonus"), gold_down)))),
+        Event(("Shortage in the Market", "市场短缺"),
+            ("{good_cap} has nearly sold out across local markets, pushing the price of the remaining stock sharply higher. "
+             "Ordinary buyers are complaining, and local officials are debating whether the state should step in.",
+             "近来市场上的{good}几乎售罄，仅存的一点货源也被炒到了高价。许多民众对此抱怨连连，地方官员正在商议是否应该出面干预。"),
             "peasants", (f"sol_obs_display_market_demand_{good} > 0",
                          f"sol_obs_display_market_fulfillment_{good} < 0.45", f"{hot} >= 0.15"),
-            (Option(("Buy supplies for the public market", "官府采买稳市"), (gold_down,)),
-             Option(("Use the shortage to preach abstinence", "借缺货劝民戒绝"),
+            (Option(("Fund emergency purchases to steady the market.", "由国库出资采购，稳住市场供应。"), (gold_down,)),
+             Option(("If it is out of stock, perhaps they can do without.", "既然买不到，正好趁机戒了吧。"),
                     (stance_down, satisfaction("peasants", "penalty")))), seen_years=15),
-        Event(("Planters' Windfall", "产区畅销"),
-            ("Foreign factors are bidding against one another for our {good} harvest. "
-             "Growers expect handsome returns, and local dealers are asking for a share of the crop.",
-             "外商争相出价，抢订本地新收的{good}。种植户眼看就能大赚一笔，本地商贩也来求留些货在国内发卖。"),
+        Event(("Boom in the Producing Regions", "产区的抢购潮"),
+            ("Driven by rising foreign demand, outside merchants are bidding up our {good} harvest. "
+             "Growers stand to make handsome profits, while local dealers ask the government to keep part of the supply for the domestic market.",
+             "随着海外需求高涨，外国商人纷纷抬价抢购我国出产的{good}。种植户正迎来丰厚的利润，而本地商人则希望政府能留下一部分货源供应国内市场。"),
             "burghers", (producing, f"has_global_variable = sol_obs_world_hot_countries_{good}",
                          f"global_var:sol_obs_world_hot_countries_{good} >= 3"),
-            (Option(("Take a share of the proceeds in tax", "坐收产区税利"), (gold_up, burghers_down)),
-             Option(("Encourage sales at home", "顺势引导内销"), (stance_up,)))),
-        Event(("Rise of the {venues}", "新式馆肆"),
-            ("New {venues} have opened near the market. Patrons gather to enjoy {good}, hear travelers' tales, "
-             "settle bargains, and argue about the latest news. The magistrates have taken notice.",
-             "市集附近新开了几家{venues}。客人相约来享用{good}，一坐便是半晌，听行旅说见闻，谈买卖，也议论新近的时事。地方官已经留意到了。"),
+            (Option(("Take our share in taxes.", "趁机多收一笔税款。"), (gold_up, burghers_down)),
+             Option(("Keep more of the supply for the home market.", "引导更多货源转向国内销售。"), (stance_up,)))),
+        Event(("Rise of the {venues}", "兴起的{venues}"),
+            ("Several new {venues} have opened near the market. Patrons gather there to enjoy {good}, trade news from abroad, "
+             "settle business deals, and debate current affairs. Local magistrates have already taken notice.",
+             "市场附近接连开出了几家{venues}。客人们聚在这里享用{good}，交流旅途见闻、谈生意，也经常高谈阔论各种时政消息。"
+             "地方治安官已经注意到了这些新去处。"),
             "burghers", (f"{hot} >= 0.20",),
-            (Option(("Let the gathering places flourish", "听任馆肆流行"), (stance_up,)),
-             Option(("Raise revenue through licenses", "发照纳课增收"), (gold_up, power_down)),
-             Option(("Break up the gatherings", "整肃聚众清谈"), ("add_stability = stability_mild_bonus", burghers_down)))),
-        Event(("Moralists' Outcry", "卫道士的抨击"),
-            ("Preachers denounce the vogue for {good} as a waste of time and money. The town guilds "
-             "defend a respectable trade and ask that their livelihoods be heard from the pulpit, too.",
-             "讲坛上有人斥责追捧{good}劳神费财。城中行会出面辩称这也是正经生意，请布道者也体谅以此为生的人。"),
+            (Option(("Let them be.", "随他们去吧。"), (stance_up,)),
+             Option(("Issue licenses and collect the fees.", "颁发营业许可，顺便收点费用。"), (gold_up, power_down)),
+             Option(("Crack down on these noisy gatherings.", "把这些聚众闲聊的场所管起来。"), ("add_stability = stability_mild_bonus", burghers_down)))),
+        Event(("Moral Criticism", "道德批评"),
+            ("Several preachers have publicly condemned the craze for {good} as a wasteful habit. "
+             "Town guilds and merchants counter that it is an honest livelihood and ask critics not to meddle in their business.",
+             "不少布道者公开抨击追捧{good}是浪费时间与金钱的陋习。城里的行会和商人则反驳称，这只是一门正当生意，要求批评者不要随意干涉市民的生计。"),
             "clergy", (f"{hot} >= 0.30",),
-            (Option(("Side with the moralists", "附和卫道士"), (satisfaction("clergy", "bonus"), burghers_down)),
-             Option(("Defend the town's new fashion", "为市民新风辩护"), (satisfaction("burghers", "bonus"), clergy_down)),
-             Option(("Use the outcry to curb the fashion", "顺势压制新风"), (stance_down,)))),
-        Event(("Smugglers Under Restriction", "严管下的暗市走私"),
-            ("Since the restrictions took effect, {good} has passed from back door to back door. "
-             "Inspectors know which dealers keep a hidden stock, and some have begun charging for their silence.",
-             "严管令施行后，{good}便成了暗地里交割的货物。巡查的差役知道哪些铺子藏了货，有人已开始收钱替商贩遮掩。"),
+            (Option(("The preachers have a point.", "布道者说得有道理。"), (satisfaction("clergy", "bonus"), burghers_down)),
+             Option(("It is an honest trade; leave them alone.", "这只是正当生意，没什么可指责的。"), (satisfaction("burghers", "bonus"), clergy_down)),
+             Option(("Use the outcry to cool the craze.", "借这个机会给这股风潮降降温。"), (stance_down,)))),
+        Event(("Smuggling Under Restrictions", "管制下的走私"),
+            ("Since restrictions were put in place, the {good} trade has moved underground. Inspectors know well enough "
+             "which shops hide contraband stock, and some have begun taking bribes to look the other way.",
+             "自从实行管制措施以来，{good}的交易就转入了地下。负责巡查的官员其实很清楚哪些商铺藏有私货，"
+             "其中一些人甚至开始收受贿赂，替商人打掩护。"),
             "burghers", (f"sol_obs_display_policy_{good} = -1", f"{hot} >= 0.15"),
-            (Option(("Take the occasion to lift restrictions", "顺势撤销严管"), (ignore, power_down)),
-             Option(("Enforce the restrictions to the letter", "维持严管高压"), (stance_down, "add_stability = stability_mild_penalty")),
-             Option(("Tacitly allow the inspectors' fees", "默许官吏收规费"), (gold_up, "add_prestige = prestige_mild_penalty"))),
+            (Option(("If it cannot be enforced, lift the restrictions.", "既然管不住，干脆取消限制吧。"), (ignore, power_down)),
+             Option(("Enforce the ban to the letter!", "严厉打击走私，绝不姑息！"), (stance_down, "add_stability = stability_mild_penalty")),
+             Option(("As long as the treasury gets its cut, look the other way.", "只要国库也能分到一杯羹，就先睁一只眼闭一只眼吧。"),
+                    (gold_up, "add_prestige = prestige_mild_penalty"))),
             seen_years=15),
-        Event(("Everyday Verse and Fashion", "市井风雅"),
-            ("Street printers sell couplets in praise of {good}, and a new song about it has traveled "
-             "from market stalls to private parlors. The clergy complain of verses too worldly for decent society.",
-             "街头卖起了咏{good}的诗帖，唱它的小曲也从市集传进了寻常人家。教士嫌这些唱词太过世俗，早已颇有微词。"),
+        Event(("Popular Verses and Songs", "街头流传的歌谣"),
+            ("Street printers are selling pamphlets praising {good}, and popular songs about it have spread from market stalls "
+             "into ordinary homes. Some clergy complain that the verses are far too worldly.",
+             "街头的印刷商开始售卖赞美{good}的小册子，关于它的流行歌谣也很快从集市传进了寻常家庭。"
+             "不过，部分神职人员觉得这些内容过于世俗，对此颇为不满。"),
             "burghers", (f"sol_obs_display_hot45_share_{good} >= 0.20",),
-            (Option(("Let the verses circulate", "风雅流布市井"), ("add_prestige = prestige_mild_bonus", clergy_down)),)),
-        Event(("Merchants Place Bulk Orders", "商户集中采买"),
+            (Option(("Catchy enough—let them sing.", "挺有意思的，随他们唱去吧。"), ("add_prestige = prestige_mild_bonus", clergy_down)),)),
+        Event(("Merchants Pool Their Orders", "商人联合进货"),
             ("Shopkeepers and tavern owners in [target_market.GetName] are pooling their orders for {good}. "
-             "With customers asking for it daily, wholesalers are arranging regular shipments.",
-             "[target_market.GetName]的铺户和酒馆掌柜正联手订购{good}。客人天天来问，批发商已着手安排定期进货。"),
+             "With customers asking for it every day, wholesalers are arranging regular shipments.",
+             "[target_market.GetName]的店主和酒馆老板正在联合订购大批{good}。由于每天都有大批顾客上门询问，批发商已经开始安排长期稳定的进货渠道。"),
             "burghers", (inline("any_owned_location", "is_market_center = yes"),),
-            (Option(("Let the orders go through", "准其照单采买"), (
+            (Option(("Very well—that will keep demand high.", "好吧，这会推高当地的需求。"), (
                 when("exists = scope:target_market", block("scope:target_market",
                      block("add_temporary_demand", f"type = demand:{market_surge_key(good)}",
                            f"years = {MARKET_SURGE_YEARS}"))),
@@ -205,8 +224,8 @@ def localization(language, good_names):
             key = event_id(good, number)
             strings[f"{key}.title"] = event.title[chinese].format(venues=venues)
             strings[f"{key}.desc"] = event.description[chinese].format(
-                good=name if chinese else name.lower(), venues=venues if chinese else venues.lower())
+                good=name if chinese else name.lower(), good_cap=name, venues=venues if chinese else venues.lower())
             for letter, option in zip("abc", event.options):
                 strings[f"{key}.{letter}"] = option.label[chinese]
-        strings[market_surge_key(good)] = f"{name}风尚集中采买" if chinese else f"{name} Fashion Bulk Demand"
+        strings[market_surge_key(good)] = f"{name}集中采购" if chinese else f"{name} Bulk Demand"
     return "\n".join([f"l_{language}:", *(f' {key}: "{value}"' for key, value in strings.items())])

@@ -520,7 +520,7 @@ def test_generic_event_localization_covers_every_reference(target, language):
         desc = loc[f"sol_obs_gen.{offset + 11}.desc"]
         assert "[target_market.GetName]" in desc and name.lower() in desc.lower()
         demand = f"sol_obs_{good}_market_surge"
-        assert loc[demand] == (f"{name}风尚集中采买" if chinese else f"{name} Fashion Bulk Demand")
+        assert loc[demand] == (f"{name}集中采购" if chinese else f"{name} Bulk Demand")
         required.add(demand)
     assert loc.keys() == required
 

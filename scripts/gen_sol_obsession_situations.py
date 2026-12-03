@@ -384,29 +384,28 @@ LEGACY_EVENTS = {
     "coffee": (
         LegacyEvent(
             1, "positive", "happy", "burghers",
-            ("Coffeehouse Learning and Commerce", "清谈与学问"),
-            ("Merchants bring their ledgers to the coffeehouses, and scholars bring books and letters. "
-             "Over a pot of coffee, a shipmaster's account of a distant port can become the talk of the "
-             "town, or the beginning of a new venture.",
-             "商贾带着账簿，学人携来书信，在咖啡馆里围坐一桌。船主说起远港的见闻，有时成了满城谈资，"
-             "有时竟促成一桩新买卖。"),
+            ("Coffeehouse Discussions", "咖啡馆里的讨论"),
+            ("Coffeehouses have become a fixture of urban life. Merchants bring their ledgers and scholars bring letters "
+             "and newspapers, trading news across the tables. Many distant shipping rumors and new business ventures begin right here.",
+             "咖啡馆早已成为城市生活的一部分。商人带着账本，学者带着书信和报纸，聚在桌边交换消息。"
+             "许多远洋航运的传闻和新的商业合作，都是从这里开始的。"),
             (
-                (("Commend the coffeehouse debates", "嘉许坊间雅论"), "add_prestige = prestige_mild_bonus"),
-                (("Honor the townsfolk's learned societies", "礼遇市民学社"),
+                (("A sign of a lively country.", "这正是我们国家充满活力的体现。"), "add_prestige = prestige_mild_bonus"),
+                (("Show our support for the burghers.", "多给市民阶层一些支持。"),
                  generic_events.satisfaction("burghers", "bonus")),
             ),
         ),
         LegacyEvent(
             2, "negative", "angry", "burghers",
-            ("Satire in the Coffeehouses", "咖啡馆里的讥议"),
-            ("A verse mocking the government's latest decree passed from table to table last night. "
-             "By morning, copies were being hawked in the street. The magistrates say they can find "
-             "the printer if the treasury will pay for discreet inquiries.",
-             "昨夜，一首讥刺新政的打油诗在咖啡馆的桌席间传抄。天一亮，街上已有小贩兜售印本。地方官说，"
-             "只消拨些钱暗访，便能寻到印书人。"),
+            ("Political Satire in the Coffeehouses", "咖啡馆里的政治讽刺"),
+            ("Last night, a verse mocking the government's latest policy made the rounds of the coffeehouses, and by morning "
+             "hawkers were selling printed copies in the street. Magistrates say they can track down the printer if given funds for discreet inquiries.",
+             "昨晚，一首讽刺政府新政策的打油诗在咖啡馆里迅速传开，天亮后街头就已经有人在兜售印本。"
+             "治安官表示，只要拨出一笔经费展开调查，就能把印书人抓出来。"),
             (
-                (("Quietly suppress the satire", "暗中弹压言论"), "change_gold_effect = { scale = -2 }"),
-                (("Let the talk run its course", "听任清议自流"),
+                (("Pay for discreet inquiries and shut it down.", "花钱查出幕后黑手，把事情压下去。"),
+                 "change_gold_effect = { scale = -2 }"),
+                (("Forget it—people never stop talking after coffee anyway.", "算了吧，喝了咖啡的人嘴本来就停不下来。"),
                  "add_government_power = government_power_extreme_penalty"),
             ),
         ),
@@ -414,57 +413,55 @@ LEGACY_EVENTS = {
     "tea": (
         LegacyEvent(
             101, "positive", "happy", "nobles",
-            ("The Grace of Tea Custom", "清茶礼俗"),
-            ("At the houses of the nobility, tea is now served before any business is discussed. "
-             "The host pours the first cup, and even guests with old grievances observe the courtesy. "
-             "Some at court would have us receive foreign envoys in the same manner.",
-             "贵族设席议事，照例先奉清茶。主人亲斟头一盏，即便席间有人素有嫌隙，也肯依礼相待。"
-             "朝中有人提议，接见远来的使节时也行此礼。"),
+            ("The Custom of Serving Tea", "饮茶礼仪"),
+            ("In noble households, serving tea before formal business has become standard etiquette. Even rivals with old grievances "
+             "tend to stay polite over a cup of tea. Some advisors suggest adopting the same custom when receiving foreign envoys.",
+             "在贵族宅邸里，正式议事之前先奉上一杯茶已经成为固定习惯。即使原本心存芥蒂的各方，在茶席上也大多愿意保持礼貌。"
+             "有人建议在接待外国使节时也沿用这套礼仪。"),
             (
-                (("Praise the custom", "褒扬清雅风俗"), "add_stability = stability_mild_bonus"),
-                (("Welcome envoys with tea", "以茶礼待四方"), "add_prestige = prestige_mild_bonus"),
+                (("A cup of tea does calm people down.", "多喝点茶，大家火气都能小不少。"), "add_stability = stability_mild_bonus"),
+                (("Receive foreign envoys with tea.", "用我们的茶礼款待外国使节。"), "add_prestige = prestige_mild_bonus"),
             ),
         ),
         LegacyEvent(
             102, "negative", "regular", "peasants",
-            ("Strain of the Tea Habit", "茶价之忧"),
-            ("The last consignments of tea sold dear, and village dealers have raised their prices "
-             "again. Households that set aside a little from each market day for tea now grumble "
-             "that the same coins scarcely buy enough leaves for the week.",
-             "近来几批茶货到市时价钱已高，乡间茶贩又抬了价。往常赶集总要留几个钱买茶的人家，如今纷纷抱怨，"
-             "同样的钱连一周喝的茶叶都买不齐了。"),
+            ("High Tea Prices", "居高不下的茶价"),
+            ("The latest consignments of tea arrived at steep prices, and rural dealers have raised their rates as well. "
+             "For ordinary households where tea has long been a daily staple, the extra expense is causing widespread complaints.",
+             "最近几批运抵市场的茶叶价格偏高，乡村零售商也跟着抬了价。"
+             "对于早已把喝茶当成日常习惯的普通家庭来说，这笔额外开销引发了不少怨言。"),
             (
-                (("Draw on the treasury to ease prices", "动用公帑平抑"), "change_gold_effect = { scale = -2 }"),
-                (("Let market prices fluctuate", "任由市价波动"), generic_events.satisfaction("peasants", "penalty")),
+                (("Use treasury funds to steady the price.", "由国库出资补贴，平抑茶价。"), "change_gold_effect = { scale = -2 }"),
+                (("Prices rise and fall; the state cannot fix everything.", "市场价格总有起伏，政府管不了那么多。"),
+                 generic_events.satisfaction("peasants", "penalty")),
             ),
         ),
     ),
     "tobacco": (
         LegacyEvent(
             201, "positive", "happy", "burghers",
-            ("Steady Tobacco Excise", "烟税盈库"),
-            ("The excise officers report that the tobacco duty comes in regularly. The dealers keep "
-             "their shops well stocked, while the treasury can count on the receipts even in lean months. "
-             "The merchants petition for more time to pay when their consignments are late.",
-             "税吏来报，烟税近年按期入库。烟铺常有存货，国库到了用度吃紧的月份，也还有这笔进项。"
-             "烟商上书请愿，盼烟货迟到时能缓几日纳税。"),
+            ("Steady Tobacco Revenue", "稳定的烟草税收"),
+            ("Tax collectors report that tobacco duties have been coming in reliably for years. Even in lean months, "
+             "the treasury can count on this income. Tobacco merchants, however, have petitioned for a few days' grace whenever their ships are delayed.",
+             "税务官报告称，近几年烟草税的征收非常稳定。即便在其他收入吃紧的月份，这笔钱也能按时入库。"
+             "不过，烟草商联合上书，希望在货船延误时能宽限几天缴税期限。"),
             (
-                (("Collect the tobacco excise", "收烟课入库"), "change_gold_effect = { scale = 2 }"),
-                (("Grant the tobacco dealers some leeway", "宽待烟行商户"),
+                (("Collect every coin for the treasury!", "按规定全额收归国库！"), "change_gold_effect = { scale = 2 }"),
+                (("Give the tobacco merchants a little leeway.", "给烟草商留点周转余地。"),
                  generic_events.satisfaction("burghers", "bonus")),
             ),
         ),
         LegacyEvent(
             202, "negative", "angry", "burghers",
-            ("Sparks in the Timber Yards", "烟火之患"),
-            ("A porter shook out his pipe beside a stack of timber. By the time the watch raised the "
-             "alarm, the fire had reached the next shed. The yard owners ask for new pumps and water "
-             "barrels, while the magistrates press for stricter rules on smoking near the warehouses.",
-             "一名脚夫在木料堆旁磕掉烟斗里的余烬。等巡夜人敲锣示警，火已烧到了隔壁棚子。木场东家请官府添置"
-             "水龙和水桶，地方官则主张严禁在货栈附近吸烟。"),
+            ("Fire in the Timber Yards", "货栈的烟头火灾"),
+            ("A porter knocked out his pipe beside a stack of timber and set fire to the neighboring shed. The blaze was eventually "
+             "put out, but not before causing real damage. Yard owners are asking for public funds to buy firefighting gear, "
+             "while local magistrates want smoking banned near the warehouses.",
+             "一名搬运工在木料堆旁随手磕掉烟斗里的余烬，结果引燃了旁边的货棚。尽管火势最终被扑灭，但还是造成了不小的损失。"
+             "货栈老板请求官府拨款添置消防设备，地方官则要求在仓库附近严禁吸烟。"),
             (
-                (("Fund better fire protection", "拨款整饬防火"), "change_gold_effect = { scale = -2 }"),
-                (("Enforce the market fire ordinances", "严申坊市禁火令"),
+                (("Fund new fire pumps and buckets.", "拨款添置消防水泵和水桶。"), "change_gold_effect = { scale = -2 }"),
+                (("No smoking near the warehouses from now on!", "以后货栈附近一律不准抽烟！"),
                  generic_events.satisfaction("burghers", "penalty")),
             ),
         ),
