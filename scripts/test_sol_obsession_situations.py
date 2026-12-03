@@ -1,6 +1,7 @@
 """Check generated situation packages and execute their lifecycle and policy scripts."""
 
 import codecs
+import json
 import re
 import struct
 import subprocess
@@ -24,13 +25,20 @@ SITUATIONS = f"{COMMON}/situations/SOL_obs_situations.txt"
 ACTIONS = f"{COMMON}/generic_actions/SOL_obs_situation_actions.txt"
 AI_LISTS = f"{COMMON}/generic_action_ai_lists/SOL_obs_action_ai_lists.txt"
 PRICES = f"{COMMON}/prices/SOL_obs_prices.txt"
+GOODS_DEMAND = f"{COMMON}/goods_demand/SOL_obs_goods_demand.txt"
 PRICE_MODIFIER_TYPES = "main_menu/common/modifier_type_definitions/SOL_obs_price_modifiers.txt"
 PRICE_MODIFIER_ICONS = "main_menu/common/modifier_icons/SOL_obs_price_modifiers.txt"
 EFFECTS = f"{COMMON}/scripted_effects/SOL_obs_effects.txt"
+SITUATION_EFFECTS = f"{COMMON}/scripted_effects/SOL_obs_situation_effects.txt"
+EFFECT_LOCALIZATION = f"{COMMON}/effect_localization/SOL_obs_effect_loc.txt"
 VALUES = f"{COMMON}/script_values/SOL_obs_situation_values.txt"
 RUNTIME_VALUES = f"{COMMON}/script_values/SOL_obs_values.txt"
 TRIGGERS = f"{COMMON}/scripted_triggers/SOL_obs_situation_triggers.txt"
 EVENTS = "in_game/events/SOL_obs_events.txt"
+GENERIC_EVENTS = "in_game/events/SOL_obs_generic_events.txt"
+LEGACY_EVENTS = "in_game/events/SOL_obs_legacy_events.txt"
+LEGACY_ON_ACTIONS = f"{COMMON}/on_action/SOL_obs_legacy_on_actions.txt"
+EVENT_OFFSETS = {"coffee": 0, "tea": 100, "tobacco": 200}
 MODIFIERS = "main_menu/common/static_modifiers/SOL_obs_modifiers.txt"
 CONCEPTS = "main_menu/common/game_concepts/SOL_obs_game_concepts.txt"
 MESSAGES = "main_menu/gui/messagetypes/SOL_obs_messages.txt"
@@ -67,9 +75,20 @@ def prose_key(body):
     return text["text"]
 
 
+class SituationMirror(Mirror):
+    def effect(self, name, scope, prev=None):
+        body = self.effects[name]
+        if len(body) == 1 and body[0][0] == "custom_description":
+            effects = (node for node in body[0][2] if node[0] not in ("text", "value"))
+            self.run(effects, scope, prev)
+        else:
+            super().effect(name, scope, prev)
+
+
 def situation_mirror(target="stable", **kwargs):
-    mirror = Mirror(**kwargs)
+    mirror = SituationMirror(**kwargs)
     mirror.effects = fields(parse(read(target, EFFECTS)))
+    mirror.effects.update(fields(parse(read(target, SITUATION_EFFECTS))))
     for path in (RUNTIME_VALUES, VALUES):
         mirror.values.update(fields(parse(read(target, path))))
     mirror.triggers.update(fields(parse(read(target, TRIGGERS))))
@@ -103,7 +122,7 @@ def country_cards(main_content):
 @pytest.mark.parametrize("target", situations.TARGETS)
 def test_generated_bytes_and_cli_check(target):
     expected = situations.generated_files()
-    assert len(expected) == 30
+    assert len(expected) == 42
     assert expected == situations.generated_files()
     root = trial.ROOT / "src" / target
     before = {name: (root / name).read_bytes() for name in expected}
@@ -113,7 +132,7 @@ def test_generated_bytes_and_cli_check(target):
         cwd=trial.ROOT, capture_output=True, text=True, check=True,
     )
     assert result.stderr == ""
-    assert result.stdout.strip() == f"Checked 30 SOL Obsession situation files in {target}."
+    assert result.stdout.strip() == f"Checked 42 SOL Obsession situation files in {target}."
     assert {name: (root / name).read_bytes() for name in expected} == before
 
 
@@ -316,6 +335,475 @@ def test_situations_have_native_hooks_and_share_heat_and_outcome_stripes(target)
         assert [node for node in generated[key] if node[0] in shared_keys] == [
             node for node in map_modes[key] if node[0] in shared_keys
         ]
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_generic_events_dispatch_from_each_goods_native_monthly_hook(target, good):
+    situation = fields(fields(parse(read(target, SITUATIONS)))[f"sol_obs_{good}"])
+    monthly = situation["on_monthly"]
+    dispatch, = (body for key, op, body in monthly if key == "every_country" and op == "=")
+    limit = f"""limit = {{
+        is_human = yes
+        sol_obs_country_visible_{good} = yes
+        NOT = {{ has_variable = sol_obs_outcome_{good} }}
+        NOT = {{ has_variable = sol_obs_ev_cd_{good} }}
+    }}"""
+    offset = EVENT_OFFSETS[good]
+    branches = "\n".join(
+        f"10 = {{ trigger_event_non_silently = {{ id = sol_obs_gen.{offset + number} days = 1 }} }}"
+        for number in range(1, 12)
+    )
+    assert dispatch == parse(f"{limit} random_list = {{ 260 = {{ }} {branches} }}")
+
+    mirror = situation_mirror(target)
+    country = Scope(num_locations=5, is_human=True, yes=True)
+    assert not mirror.conditions(fields(dispatch)["limit"], country, None)
+    country.variables[f"sol_obs_hot20_{good}"] = 1
+    country.variables.update({f"sol_obs_ev_cd_{other}": 1 for other in trial.GOODS if other != good})
+    assert mirror.conditions(fields(dispatch)["limit"], country, None)
+    country.links["is_human"] = False
+    assert not mirror.conditions(fields(dispatch)["limit"], country, None)
+    country.links["is_human"] = True
+    country.variables[f"sol_obs_ev_cd_{good}"] = 1
+    assert not mirror.conditions(fields(dispatch)["limit"], country, None)
+    del country.variables[f"sol_obs_ev_cd_{good}"]
+    country.variables[f"sol_obs_outcome_{good}"] = 0
+    assert not mirror.conditions(fields(dispatch)["limit"], country, None)
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_generic_event_namespace_and_static_modifier_inventory(target):
+    assert parse(read(target, GENERIC_EVENTS))[0] == ("namespace", "=", "sol_obs_gen")
+    assert [key for key, _, _ in parse(read(target, GENERIC_EVENTS))[1:]] == [
+        f"sol_obs_gen.{offset + number}" for offset in EVENT_OFFSETS.values() for number in range(1, 12)
+    ]
+    assert [key for key, _, _ in parse(read(target, EVENTS))] == ["namespace", "sol_obs_tea_pivot.1"]
+    suffixes = ("restrict", "promote", "wave_demand", "rejection", "obsession")
+    assert set(fields(parse(read(target, MODIFIERS)))) == {
+        f"sol_obs_{good}_{suffix}_mod" for good in trial.GOODS for suffix in suffixes
+    }
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_market_surge_goods_demands(target):
+    demands = "\n".join(
+        f"sol_obs_{good}_market_surge = {{ {good} = 10 hidden = yes category = special_demands }}"
+        for good in trial.GOODS
+    )
+    assert parse(read(target, GOODS_DEMAND)) == parse(demands)
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_all_generic_event_triggers_illustrations_and_options(target, good):
+    hot = f"sol_obs_display_hot20_share_{good}"
+    producing = f"any_owned_location = {{ raw_material = goods:{good} }}"
+    world_hot = f"sol_obs_world_hot_countries_{good}"
+    triggers = (
+        f"has_ports = yes {hot} < 0.45 capital ?= {{ is_land = yes has_owner = yes }}",
+        f"{hot} < 0.45",
+        f"{hot} < 0.50",
+        f"{hot} >= 0.25 NOT = {{ {producing} }}",
+        f"sol_obs_display_market_demand_{good} > 0 sol_obs_display_market_fulfillment_{good} < 0.45 {hot} >= 0.15",
+        f"{producing} has_global_variable = {world_hot} global_var:{world_hot} >= 3",
+        f"{hot} >= 0.20",
+        f"{hot} >= 0.30",
+        f"sol_obs_display_policy_{good} = -1 {hot} >= 0.15",
+        f"sol_obs_display_hot45_share_{good} >= 0.20",
+        "any_owned_location = { is_market_center = yes }",
+    )
+
+    def stance(amount):
+        return f"sol_obs_change_stance_{good} = {{ value = {amount} }}"
+
+    def satisfaction(estate, direction):
+        return f"add_estate_satisfaction = {{ type = estate_type:{estate}_estate value = estate_satisfaction_mild_{direction} }}"
+
+    up, down = stance(15), stance(-15)
+    gold, cost = "change_gold_effect = { scale = 2 }", "change_gold_effect = { scale = -2 }"
+    power_loss = "add_government_power = government_power_extreme_penalty"
+    merchants_down = satisfaction("burghers", "penalty")
+    merchants_up = satisfaction("burghers", "bonus")
+    clergy_down = satisfaction("clergy", "penalty")
+    options = (
+        (f"sol_obs_pulse_capital_{good} = {{ value = 12 }}",),
+        (up, f"add_government_power = government_power_extreme_bonus {satisfaction('nobles', 'penalty')}"),
+        (up, down),
+        (f"{gold} {merchants_down}", down, f"{merchants_up} {cost}"),
+        (cost, f"{down} {satisfaction('peasants', 'penalty')}"),
+        (f"{gold} {merchants_down}", up),
+        (up, f"{gold} {power_loss}", f"add_stability = stability_mild_bonus {merchants_down}"),
+        (f"{satisfaction('clergy', 'bonus')} {merchants_down}", f"{merchants_up} {clergy_down}", down),
+        (f"sol_obs_switch_policy_ignore_{good} = yes {power_loss}",
+         f"{down} add_stability = stability_mild_penalty", f"{gold} add_prestige = prestige_mild_penalty"),
+        (f"add_prestige = prestige_mild_bonus {clergy_down}",),
+        (f"""if = {{
+            limit = {{ exists = scope:target_market }}
+            scope:target_market = {{
+                add_temporary_demand = {{ type = demand:sol_obs_{good}_market_surge years = 10 }}
+            }}
+        }}""",),
+    )
+    estates = ("burghers", "nobles", "clergy", "burghers", "peasants", "burghers", "burghers", "clergy",
+               "burghers", "burghers", "burghers")
+    events = fields(parse(read(target, GENERIC_EVENTS)))
+    for number, (extra, estate, choices) in enumerate(zip(triggers, estates, options), start=1):
+        key = f"sol_obs_gen.{EVENT_OFFSETS[good] + number}"
+        dedup = f"sol_obs_seen_{good}_{number}"
+        seen_years = {5: 15, 9: 15, 11: 10}.get(number)
+        flag = f"{{ name = {dedup} value = yes years = {seen_years} }}" if seen_years is not None else dedup
+        select_market = """
+            random_owned_location = {
+                limit = { is_market_center = yes exists = market }
+                market = { save_scope_as = target_market }
+            }
+        """ if number == 11 else ""
+        expected = parse(f"""
+            type = country_event
+            category = situation_event
+            title = {key}.title
+            desc = {key}.desc
+            outcome = neutral
+            illustration_tags = {{ 10 = regular 10 = interior }}
+            trigger = {{
+                sol_obs_country_visible_{good} = yes
+                NOT = {{ has_variable = sol_obs_outcome_{good} }}
+                NOT = {{ has_variable = {dedup} }}
+                {extra}
+            }}
+            immediate = {{
+                event_illustration_estate_effect = {{
+                    foreground = estate_type:{estate}_estate
+                    background = estate_type:{estate}_estate
+                }}
+                set_variable = {{ name = sol_obs_ev_cd_{good} value = yes months = 18 }}
+                set_variable = {flag}
+                {select_market}
+            }}
+        """)
+        expected += tuple(
+            parse(f"option = {{ name = {key}.{letter} {effects} }}")[0]
+            for letter, effects in zip("abc", choices)
+        )
+        assert events[key] == expected, key
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("language", ("english", "simp_chinese"))
+def test_generic_event_localization_covers_every_reference(target, language):
+    file = "SOL_obs_generic_events"
+    path = trial.ROOT / "src" / target / f"main_menu/localization/{language}/{file}_l_{language}.yml"
+    data = path.read_bytes()
+    assert data.startswith(codecs.BOM_UTF8)
+    header, *lines = data.decode("utf-8-sig").splitlines()
+    assert header == f"l_{language}:"
+    assert all(re.fullmatch(r' [\w.]+: "[^"\n]+"', line) for line in lines)
+    loc = localized(target, language, file)
+    assert len(lines) == len(loc)
+
+    required = set()
+    for key, _, event in parse(read(target, GENERIC_EVENTS))[1:]:
+        props = fields(event)
+        required.update((props["title"], props["desc"]))
+        assert props["title"] == f"{key}.title" and props["desc"] == f"{key}.desc"
+        for field, _, body in event:
+            if field == "option":
+                option = fields(body)
+                required.add(option["name"])
+    assert len(required) == 135
+    chinese = language == "simp_chinese"
+    venues = ("咖啡馆", "茶馆", "烟馆") if chinese else ("Coffeehouses", "Teahouses", "Smoking Parlors")
+    names = ("咖啡", "茶叶", "烟草") if chinese else ("Coffee", "Tea", "Tobacco")
+    for (good, offset), venue, name in zip(EVENT_OFFSETS.items(), venues, names):
+        assert venue.lower() in loc[f"sol_obs_gen.{offset + 7}.desc"].lower()
+        desc = loc[f"sol_obs_gen.{offset + 11}.desc"]
+        assert "[target_market.GetName]" in desc and name.lower() in desc.lower()
+        demand = f"sol_obs_{good}_market_surge"
+        assert loc[demand] == (f"{name}风尚集中采买" if chinese else f"{name} Fashion Bulk Demand")
+        required.add(demand)
+    assert loc.keys() == required
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_legacy_pulse_delegates_to_independent_human_country_rolls(target):
+    source = parse(read(target, LEGACY_ON_ACTIONS))
+    assert source[:1] == parse("four_yearly_country_pulse = { on_actions = { sol_obs_legacy_pulse } }")
+    assert [key for key, _, _ in source] == ["four_yearly_country_pulse", "sol_obs_legacy_pulse"]
+    pulse = fields(source[1][2])
+    assert pulse.keys() == {"trigger", "effect"}
+    assert pulse["trigger"] == parse("is_human = yes")
+    assert len(pulse["effect"]) == 3
+
+    events = fields(parse(read(target, LEGACY_EVENTS)))
+    mirror = situation_mirror(target)
+    country = Scope(num_locations=5, is_human=False, yes=True)
+    assert not mirror.conditions(pulse["trigger"], country, None)
+    country.links["is_human"] = True
+    assert mirror.conditions(pulse["trigger"], country, None)
+
+    for (good, offset), (key, op, check) in zip(EVENT_OFFSETS.items(), pulse["effect"]):
+        assert (key, op) == ("if", "=")
+        limit = fields(check)["limit"]
+        positive, negative = f"sol_obs_legacy.{offset + 1}", f"sol_obs_legacy.{offset + 2}"
+        assert check == parse(f"""
+            limit = {{
+                has_variable = sol_obs_outcome_{good}
+                var:sol_obs_outcome_{good} = 1
+                NOT = {{ sol_obs_country_visible_{good} = yes }}
+                NOT = {{ has_variable = sol_obs_legacy_cd_{good} }}
+            }}
+            random_list = {{
+                60 = {{ }}
+                20 = {{ trigger_event_non_silently = {{ id = {positive} days = 1 }} }}
+                20 = {{ trigger_event_non_silently = {{ id = {negative} days = 1 }} }}
+            }}
+        """)
+        for event_id in (positive, negative):
+            assert fields(events[event_id])["trigger"] == limit
+
+        assert not mirror.conditions(limit, country, None)
+        for outcome in (-1, 0):
+            country.variables[f"sol_obs_outcome_{good}"] = outcome
+            assert not mirror.conditions(limit, country, None)
+        country.variables[f"sol_obs_outcome_{good}"] = 1
+        country.variables[f"sol_obs_outcome_month_{good}"] = 100
+        mirror.globals["sol_obs_month"] = 123
+        assert not mirror.conditions(limit, country, None)
+        mirror.globals["sol_obs_month"] = 124
+        assert mirror.conditions(limit, country, None)
+        country.variables[f"sol_obs_hot20_{good}"] = 1
+        assert not mirror.conditions(limit, country, None)
+        del country.variables[f"sol_obs_hot20_{good}"]
+        country.variables[f"sol_obs_legacy_cd_{good}"] = 1
+        assert not mirror.conditions(limit, country, None)
+        # Keep this cooldown active while checking the other goods.
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_legacy_event_types_illustrations_cooldowns_and_options(target):
+    def satisfaction(estate, constant):
+        return f"add_estate_satisfaction = {{ type = estate_type:{estate}_estate value = {constant} }}"
+
+    gold_cost = "change_gold_effect = { scale = -2 }"
+    prestige = "add_prestige = prestige_mild_bonus"
+    burgher_bonus = satisfaction("burghers", "estate_satisfaction_mild_bonus")
+    expected = {
+        1: ("coffee", "positive", "happy", "burghers", prestige, burgher_bonus),
+        2: ("coffee", "negative", "angry", "burghers",
+            gold_cost, "add_government_power = government_power_extreme_penalty"),
+        101: ("tea", "positive", "happy", "nobles", "add_stability = stability_mild_bonus", prestige),
+        102: ("tea", "negative", "regular", "peasants", gold_cost,
+              satisfaction("peasants", "estate_satisfaction_mild_penalty")),
+        201: ("tobacco", "positive", "happy", "burghers", "change_gold_effect = { scale = 2 }", burgher_bonus),
+        202: ("tobacco", "negative", "angry", "burghers", gold_cost,
+              satisfaction("burghers", "estate_satisfaction_mild_penalty")),
+    }
+    namespace, *events = parse(read(target, LEGACY_EVENTS))
+    assert namespace == ("namespace", "=", "sol_obs_legacy")
+    assert [key for key, _, _ in events] == [f"sol_obs_legacy.{n}" for n in expected]
+    for key, op, event in events:
+        good, outcome, mood, estate, option_a, option_b = expected[int(key.rsplit(".", 1)[1])]
+        assert op == "="
+        assert tuple(node for node in event if node[0] != "trigger") == parse(f"""
+            type = country_event
+            title = {key}.title
+            desc = {key}.desc
+            outcome = {outcome}
+            illustration_tags = {{ 10 = {mood} 10 = interior }}
+            immediate = {{
+                event_illustration_estate_effect = {{
+                    foreground = estate_type:{estate}_estate
+                    background = estate_type:{estate}_estate
+                }}
+                set_variable = {{ name = sol_obs_legacy_cd_{good} value = yes years = 20 }}
+            }}
+            option = {{ name = {key}.a {option_a} }}
+            option = {{ name = {key}.b {option_b} }}
+        """)
+    assert all("sol_obs_legacy" not in name for name in fields(parse(read(target, MODIFIERS))))
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("language", ("english", "simp_chinese"))
+def test_legacy_localization_covers_every_event_and_option(target, language):
+    file = "SOL_obs_legacy_events"
+    path = trial.ROOT / "src" / target / f"main_menu/localization/{language}/{file}_l_{language}.yml"
+    data = path.read_bytes()
+    assert data.startswith(codecs.BOM_UTF8)
+    header, *lines = data.decode("utf-8-sig").splitlines()
+    assert header == f"l_{language}:"
+    assert all(re.fullmatch(r' [\w.]+: "[^"“”\n]+"', line) for line in lines)
+    loc = localized(target, language, file)
+    required = set()
+    for _, _, event in parse(read(target, LEGACY_EVENTS))[1:]:
+        props = fields(event)
+        required.update((props["title"], props["desc"]))
+        required.update(fields(body)["name"] for key, _, body in event if key == "option")
+    assert len(lines) == len(loc) == len(required) == 24
+    assert loc.keys() == required
+    assert all(bool(re.search(r"[\u4e00-\u9fff]", value)) == (language == "simp_chinese") for value in loc.values())
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_situation_effects_and_localization_registrations(target):
+    effects = parse(read(target, SITUATION_EFFECTS))
+    registrations = parse(read(target, EFFECT_LOCALIZATION))
+    expected = {}
+    for good in trial.GOODS:
+        stance = f"sol_obs_change_stance_{good}"
+        heat = f"sol_obs_pulse_capital_{good}"
+        ignore = f"sol_obs_switch_policy_ignore_{good}"
+        expected.update(fields(parse(f"""
+            {stance} = {{
+                custom_description = {{
+                    text = {stance}
+                    value = $value$
+                    if = {{
+                        limit = {{ NOT = {{ has_variable = sol_obs_outcome_{good} }} }}
+                        set_variable = {{
+                            name = sol_obs_stance_{good}
+                            value = {{ value = sol_obs_stance_{good} add = $value$ min = -100 max = 100 }}
+                        }}
+                    }}
+                }}
+            }}
+            {heat} = {{
+                custom_description = {{
+                    text = {heat}
+                    value = $value$
+                    capital ?= {{
+                        set_local_variable = {{ name = sol_obs_dose value = $value$ }}
+                        sol_obs_pulse_{good} = yes
+                        remove_local_variable = sol_obs_dose
+                    }}
+                }}
+            }}
+            {ignore} = {{ custom_description = {{ text = {ignore} sol_obs_clear_policy_{good} = yes }} }}
+        """)))
+    assert len(effects) == len(registrations) == 9
+    assert fields(effects) == expected
+    assert fields(registrations).keys() == expected.keys()
+
+    perspectives = {"global", "first", "third", "global_past", "first_past", "third_past"}
+    keys = {}
+    for effect, _, mappings in registrations:
+        variants = fields(mappings)
+        stance = effect.startswith("sol_obs_change_stance_")
+        expected_variants = perspectives | {f"{p}_neg" for p in perspectives} if stance else perspectives
+        assert len(mappings) == len(expected_variants)
+        assert variants.keys() == expected_variants
+        for variant, key in variants.items():
+            assert key not in keys
+            keys[key] = (effect, variant)
+
+    for language in ("english", "simp_chinese"):
+        filename = f"SOL_obs_effects_l_{language}.yml"
+        data = (trial.ROOT / "src" / target / f"main_menu/localization/{language}" / filename).read_bytes()
+        assert data.startswith(codecs.BOM_UTF8)
+        header, *lines = data.decode("utf-8-sig").splitlines()
+        assert header == f"l_{language}:"
+        assert len(lines) == len(keys) == 72
+        assert all(re.fullmatch(r' [\w]+: "[^"“”\n]+"', line) for line in lines)
+        strings = localized(target, language, "SOL_obs_effects")
+        assert strings.keys() == keys.keys()
+        for key, (effect, variant) in keys.items():
+            text = strings[key]
+            if effect.startswith("sol_obs_switch_policy_ignore_"):
+                assert "[sol_obs_policy|e]" in text and "$VALUE" not in text
+            else:
+                assert re.findall(r"\$VALUE[^$]*\$", text) == ["$VALUE|0Y$"]
+                if effect.startswith("sol_obs_change_stance_"):
+                    negative = variant.endswith("_neg")
+                    verbs = ("decrease", "降低") if negative else ("increase", "提高")
+                    assert verbs[language == "simp_chinese"] in text.lower()
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_event_files_have_no_inline_stance_pulse_or_policy_clear(target):
+    obsolete = r"SOL_OBS_EV_TT_(?:STANCE_UP|STANCE_DOWN|CAPITAL_HEAT|IGNORE)"
+    for path in (EVENTS, GENERIC_EVENTS):
+        text = read(target, path)
+        assert not re.search(obsolete, text)
+        assert not re.search(r"\bsol_obs_(?:stance|pulse|clear_policy)_(?:coffee|tea|tobacco)\b", text)
+    for language in ("english", "simp_chinese"):
+        translations = localized(target, language)
+        for choice in ("a", "b"):
+            assert "[sol_obs_stance|e]" not in translations[f"sol_obs_tea_pivot.1.{choice}.tt"]
+
+
+@pytest.mark.parametrize(("args", "expected"), [
+    (("--task", "Refactor Obsession event effects"), 1),
+    (("--task", "Adjust post-settlement Obsession legacy events"), 1),
+    (("--task", "Localize a reusable scripted effect"), 1),
+    (("--files", f"src/stable/{GENERIC_EVENTS}"), 1),
+    (("--files", f"src/sol_standalone/{LEGACY_ON_ACTIONS}"), 1),
+    (("--files", f"src/sol_standalone/{SITUATIONS}"), 1),
+    (("--files", f"src/stable/{SITUATION_EFFECTS}"), 1),
+    (("--files", f"src/sol_standalone/{EFFECT_LOCALIZATION}"), 1),
+    (("--files", "src/stable/main_menu/localization/english/SOL_obs_effects_l_english.yml"), 1),
+    (("--task", "Register effect_localization", "--files", f"src/stable/{EFFECT_LOCALIZATION}"), 1),
+    (("--task", "Adjust market cache storage"), 0),
+])
+def test_custom_effect_localization_context_route(args, expected):
+    result = subprocess.run(
+        [sys.executable, "scripts/ai_context.py", *args, "--json"],
+        cwd=trial.ROOT, capture_output=True, encoding="utf-8", check=True,
+    )
+    cards = json.loads(result.stdout)["cards"]
+    assert sum(card["path"] == "docs/knowledge/risk_cards/sol_custom_effect_localization.md"
+               for card in cards) == expected
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_generic_event_delayed_trigger_and_shared_effects(good):
+    events = fields(parse(read("stable", GENERIC_EVENTS)))
+    mirror = situation_mirror()
+    offset = EVENT_OFFSETS[good]
+    country = Scope(num_locations=1)
+    capital = Scope(owner=country)
+    capital.variables[f"sol_obs_x_{good}"] = 10
+    country.links["capital"] = capital
+
+    def run_first_option_effect(number):
+        event = events[f"sol_obs_gen.{offset + number}"]
+        first = next(body for key, _, body in event if key == "option")
+        mirror.run(first[1:2], country, None)
+
+    court = fields(events[f"sol_obs_gen.{offset + 2}"])
+    assert mirror.conditions(court["trigger"], country, None)
+    capital.variables.pop(f"sol_obs_x_{good}")
+    assert not mirror.conditions(court["trigger"], country, None)
+    capital.variables[f"sol_obs_x_{good}"] = 10
+    country.variables[f"sol_obs_outcome_{good}"] = 0
+    assert not mirror.conditions(court["trigger"], country, None)
+    del country.variables[f"sol_obs_outcome_{good}"]
+    country.variables[f"sol_obs_seen_{good}_2"] = 1
+    assert not mirror.conditions(court["trigger"], country, None)
+
+    run_first_option_effect(1)
+    assert capital.variables[f"sol_obs_x_{good}"] == 22
+    assert "sol_obs_dose" not in mirror.local
+    run_first_option_effect(2)
+    assert country.variables[f"sol_obs_stance_{good}"] == 15
+    country.variables[f"sol_obs_policy_{good}"] = -1
+    country.modifiers[f"sol_obs_{good}_restrict_mod"] = 1
+    run_first_option_effect(9)
+    assert f"sol_obs_policy_{good}" not in country.variables
+    assert not country.modifiers
+
+    stance = f"sol_obs_stance_{good}"
+    for start, amount, end in ((93, 21, 100), (-93, -21, -100)):
+        country.variables[stance] = start
+        mirror.run(parse(f"sol_obs_change_stance_{good} = {{ value = {amount} }}"), country, None)
+        assert country.variables[stance] == end
+    country.variables[f"sol_obs_outcome_{good}"] = 0
+    run_first_option_effect(2)
+    assert country.variables[stance] == -100
+    del country.links["capital"]
+    run_first_option_effect(1)
+    assert capital.variables[f"sol_obs_x_{good}"] == 22
+    assert "sol_obs_dose" not in mirror.local
 
 
 @pytest.mark.parametrize("target", situations.TARGETS)
@@ -964,12 +1452,12 @@ def test_policy_cleanup_is_self_contained(target, good):
 def test_global_wave_ends_after_consecutive_quiet_months_and_resolves_stragglers(good):
     situation = fields(fields(parse(situations.situation(good)))[f"sol_obs_{good}"])
     mirror = situation_mirror()
-    country = Scope()
+    country = Scope(is_human=False, yes=True)
     policy = f"sol_obs_policy_{good}"
     modifier = f"sol_obs_{good}_restrict_mod"
     country.variables.update({f"sol_obs_wave_seen_{good}": 1, f"sol_obs_stance_{good}": 25, policy: -1})
     country.modifiers[modifier] = 1
-    never_latched = Scope()
+    never_latched = Scope(is_human=False, yes=True)
     never_latched.variables[policy] = -1
     never_latched.modifiers[modifier] = 1
     world = Scope(every_country=[country, never_latched])
@@ -1361,10 +1849,18 @@ def test_tea_pivot_offers_one_delayed_event_and_applies_only_the_chosen_option(t
     assert (props["type"], props["category"], props["outcome"], props["image"].strip('"')) == (
         "country_event", "situation_event", "neutral", situations.ILLUSTRATION,
     )
-    options = {fields(rhs)["name"]: fields(rhs) for key, _, rhs in event if key == "option"}
+    options = {fields(rhs)["name"]: rhs for key, _, rhs in event if key == "option"}
     assert list(options) == [f"{event_id}.a", f"{event_id}.b"]
     option = options[f"{event_id}.{choice}"]
-    chance = fields(option["ai_chance"])
+    chance = fields(fields(option)["ai_chance"])
+    pivot_effect = ("sol_obs_tea_trade_pivot = yes" if choice == "a"
+                    else "set_variable = { name = sol_obs_tea_pivot_done value = 1 }")
+    effects = tuple(node for node in option if node[0] not in ("name", "custom_tooltip", "ai_chance"))
+    assert effects == parse(f"""
+        hidden_effect = {{ {pivot_effect} }}
+        sol_obs_change_stance_tea = {{ value = {tea_delta} }}
+        sol_obs_change_stance_coffee = {{ value = {coffee_delta} }}
+    """)
     modifier = chance["modifier"]
     assert chance["factor"] == "1" and fields(modifier)["factor"] == "3"
     favored = ("ENG", "british") if choice == "a" else ("FRA", "italian")
@@ -1377,7 +1873,7 @@ def test_tea_pivot_offers_one_delayed_event_and_applies_only_the_chosen_option(t
             sample.variables[f"sol_obs_outcome_{resolved}"] = 1
             sample.modifiers[f"sol_obs_{resolved}_obsession_mod"] = 1
         before = sample.modifiers.copy()
-        mirror.run(option["hidden_effect"], sample, None)
+        mirror.run(effects, sample, None)
         assert sample.modifiers == before
         if resolved:
             assert sample.variables[f"sol_obs_outcome_{resolved}"] == 1
@@ -1388,7 +1884,8 @@ def test_tea_pivot_offers_one_delayed_event_and_applies_only_the_chosen_option(t
 
     for language in ("english", "simp_chinese"):
         localized = read(target, f"main_menu/localization/{language}/SOL_obs_situations_l_{language}.yml")
-        for key in (props["title"], props["desc"], *options, *(o["custom_tooltip"] for o in options.values())):
+        tooltips = (fields(o)["custom_tooltip"] for o in options.values())
+        for key in (props["title"], props["desc"], *options, *tooltips):
             assert re.search(rf'^ {re.escape(key)}: "[^"\n]+"$', localized, re.M)
 
     country.links["num_locations"] = 0
@@ -1402,6 +1899,9 @@ def test_observer_package_has_no_situation_symbols_or_event_dependency():
     situation_symbols = set(fields(parse(read("stable", VALUES)))) | set(fields(parse(read("stable", TRIGGERS))))
     assert situation_symbols.isdisjoint(re.findall(r"\bsol_obs_\w+\b", observer_code))
     assert "trigger_event_non_silently" not in observer_code and "sol_obs_tea_pivot_offered" not in observer_code
+    assert "sol_obs_legacy" not in observer_code
+    observer_root = trial.ROOT / "src" / "sol_obsession_trial"
+    assert not any(observer_root.rglob("SOL_obs_legacy_*"))
     assert "sol_obs_tea_trade_pivot = yes" in observer_code
 
 

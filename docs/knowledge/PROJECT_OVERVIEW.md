@@ -1,7 +1,7 @@
 # EU5 Mod - Project Overview
 
 > This document is maintained by AI. Update it whenever mod features or directory structure change.
-> Last updated: 2026-12-03
+> Last updated: 2026-12-04
 
 Current SOL session handoff: [SOL_Religion_Culture_Replan_Handoff_20261119.md](SOL_Religion_Culture_Replan_Handoff_20261119.md).
 
@@ -14,10 +14,12 @@ Current SOL session handoff: [SOL_Religion_Culture_Replan_Handoff_20261119.md](S
 - Stable, standalone and M&T location windows directly reference Great Projects' public wonder button and side panel. GP supplies their implementation when enabled; stable/standalone also compose its queue-close template into native queue actions. No GP checkout or metadata dependency is required to build SOL.
 - Active deploy targets: `src/stable/`, `src/sol_standalone/`, `src/sol_pp_compatibility_submod/`, `src/sol_mnt_compatibility_submod/`, and `src/sol_jtg_compatibility_submod/`
 - Fashion runs in stable and standalone and modifies national pop demand for coffee, tea, and tobacco through native country modifiers. Active wave bonuses scale with domestic spread, Rejection and Obsession apply permanent modifiers, and Tradition ends the wave bonus. SOL uses the resulting native demand as the input to price substitution.
+- Stable and standalone also give human countries two legacy events per good after their settled Obsession leaves the situation panel. The vanilla four-year country pulse rolls separately for each eligible good, and either event starts a shared 20-year cooldown for that good.
 - The three Fashion situation panels share nine bilingual native game concepts, full-column spread and market tooltips, and a monthly stance breakdown driven by the same script values as the simulation. Observers without a selected country see world totals and a country-selection prompt.
 - The coffee, tea, and tobacco situations in stable and standalone show global reach, domestic spread, capital-market supply and demand, and national stance with a monthly drift tooltip. Stance settles immediately at −100 or +100. A qualifying local wave that cools before either threshold settles as Tradition, and awareness can persist for 24 months after settlement independently of global visibility.
 - Fashion situation maps and standalone heat map modes share a stone-grey baseline and the vanilla peak color for each good. Gold stripes show national Obsession and crimson stripes show Rejection. Tradition and unsettled countries display the heat gradient alone.
 - Restrict, Ignore, and Promote each cost 20 Political Influence to switch. Policy affects spread, trade efficiency and monthly stance alongside local conditions, and can be changed while the situation is visible after settlement. AI weighs historical tendencies against a persistent country roll. Eligible coffee incumbents get a country event offering a tea trade pivot or support for their coffee tradition.
+- Each Fashion situation rolls monthly for eleven bilingual, estate-illustrated events for eligible player countries. Each good has an 18-month shared event cooldown and eight one-time events. Shortages and smuggling can recur after 15 years. Bulk orders can recur after 10 years and add 10 demand for the good to a market whose center the country owns for 10 years.
 - Independent observer trial: `src/sol_obsession_trial/` targets EU5 1.4 with no mod dependencies. It runs monthly coffee, tea, and tobacco diffusion with both Plan C C.1 guards, three native heat map modes, and a console P0 probe. Cross-market transmission uses unified territorial and foreign merchant contact with uncapped merchant share at 0.35 times the offline Plan C contact rate.
 
 ## Historical Branch Boundary (2026-08-09)
@@ -106,6 +108,7 @@ eu5-modding-project/
 |       |   |   |-- diplomatic_costs/   rebalanced diplomatic action costs
 |       |   |   |-- generic_actions/    colonial charter restrictions
 |       |   |   |-- goods/              good definitions and SOL calibrated demand_add baseline
+|       |   |   |-- goods_demand/       temporary Fashion market demand definitions
 |       |   |   |-- on_action/          trigger hooks, including monthly local_pop_demand and yearly SOL maintenance/cache refresh
 |       |   |   |-- prices/             price adjustments
 |       |   |   |-- resolutions/        resolution definitions
@@ -143,7 +146,8 @@ eu5-modding-project/
 |       |-- loading_screen/common/defines/
 |       |-- in_game/
 |       |   |-- common/                 SOL goods, building injections, on_actions, resolutions, script values/effects, situation, map mode
-|       |   |   `-- auto_modifiers/      country goods substitution reading pulse-computed caches
+|       |   |   |-- auto_modifiers/     country goods substitution reading pulse-computed caches
+|       |   |   `-- goods_demand/       temporary Fashion market demand definitions
 |       |   |-- gfx/map/map_modes/      four SOL map modes
 |       |   |-- gfx/interface/sol_obs/ generated Obsession policy plaque textures
 |       |   `-- gui/                    generated location window, panels/tooltips, shared/market_tooltips override, and a generated copy of the shared SOL UI kit
@@ -197,7 +201,7 @@ SOL OOS diagnostics are disabled in normal builds. `scripts/sol_oos_trace_source
 | `update_mod_version.py` | Automatically before every `build.bat` deployment; may also be run manually with `--target` and `--date` | Selected target metadata `version` fields in `YYMMDD` form; stable also stamps every migration marker read/write and both English/Chinese update notification versions from that same date; `--check` verifies all three without writing |
 | `gen_sol_chain.py` | Preferred one-shot SOL generation entry; `build.bat` runs it automatically for the selected target | Active SOL generated files for all five deploy targets |
 | `gen_sol_obsession_trial.py` | Run through the SOL chain for stable and standalone or directly for the observer trial | Uses `data/sol_obsession_config.json` to generate the monthly pipeline, world counters, stance-driven country outcomes, heat map modes, localization and DDS icons. Trial generation also emits metadata and the console probe. |
-| `gen_sol_obsession_situations.py` | Run after the Obsession runtime through the SOL chain or use `--target all --check` | Generates three native situations, nine game concepts, shared visibility triggers, nine policy actions and registrations, country modifiers, stance and AI values, the tea pivot event, panels, icons and English/Chinese localization for stable and standalone. It builds policy icon, plaque, medallion and halo DDS textures from `assets/icons/obsession/`. |
+| `gen_sol_obsession_situations.py` | Run after the Obsession runtime through the SOL chain or use `--target all --check` | Generates three native situations, nine game concepts, visibility triggers, nine policy actions and registrations, country modifiers, stance and AI values, the tea pivot, 33 generic events, six legacy country events and their four-year pulse delegate, three temporary market demands, nine reusable event effects, bilingual localization, panels and icons for stable and standalone. It builds policy icon, plaque, medallion and halo DDS textures from `assets/icons/obsession/`. |
 | `extract_obsession_save.py` | Run on an observer save after a stable or trial session | Emits JSON and optional CSV with Obsession diffusion, permanent outcomes, active-list consistency, country substitution and effective demand, and native market prices, supply, demand and pop fulfillment. |
 | `build.bat` | Build/deploy selected targets; use `--validate-only` for generation plus full source validation | Uses the explicit EU5_PYTHON interpreter or resolves the eu5 environment, prints the interpreter and validator paths, and retains tmp/build_validate.log. Normal deployment validates changed files before BOM normalization and mirroring; --validate-only checks all sources and exits before those steps |
 | `gen_sol_messages.py` | After SOL resolution message changes; called by gen_sol_chain.py; supports --check | Additive main_menu/gui/messagetypes/SOL_messages.txt for stable/standalone with only SOL's recalculation type; checks every vanilla message file for id collisions and rejects obsolete gui/messagetypes.txt; update mode removes only its own legacy generated file |

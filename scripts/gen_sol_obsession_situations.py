@@ -1,4 +1,4 @@
-"""Generate the EU5 Fashion situations, concepts, and native policy actions."""
+"""Generate the EU5 Fashion situations, events, concepts, and native policy actions."""
 
 import argparse
 from dataclasses import dataclass
@@ -11,10 +11,11 @@ from compose_sol_mapmode_icons import dds_bytes
 from dds_image_lib import read_image_rgba
 from gen_sol_obsession_trial import (
     DRINKS, GOODS, LOCAL_WAVE_MONTHS, POLICY_CODES, POLICY_STANCE_SHIFT, ROOT, STANCE_THRESHOLD,
-    TEA_PIVOT_EVENT, WORLD_COUNTERS, block, change, fallback_value, heat_map, inline, invoke, obs,
-    obsession_icons, participating, set_, stance_shift, unresolved, when,
+    TEA_PIVOT_EVENT, WORLD_COUNTERS, block, change, fallback_value, heat_map, inline, inline_args,
+    invoke, local_cleanup, obs, obsession_icons, participating, set_, stance_shift, unresolved, when,
 )
 from icon_keying import area_resample
+import sol_obsession_generic_events as generic_events
 
 
 TARGETS = ("stable", "sol_standalone")
@@ -43,6 +44,7 @@ POLICY_PLAQUE_DENSITY = 2
 POLICY_ROW_WIDTH = 3 * POLICY_BUTTON_WIDTH + 2 * POLICY_BUTTON_SPACING
 POLICY_PRICE = "sol_obs_action_policy"
 POLICY_COST_MODIFIER = f"{POLICY_PRICE}_cost_modifier"
+LEGACY_NAMESPACE = "sol_obs_legacy"
 SITUATION_DISPLAY_FIELDS = (*WORLD_COUNTERS, "sit_years")
 OUTCOME_CENTERS = tuple(
     POLICY_BUTTON_WIDTH // 2 + index * (POLICY_BUTTON_WIDTH + POLICY_BUTTON_SPACING)
@@ -242,7 +244,8 @@ def situation(good):
               change(age, "add", 1, "global_"),
               when(f"has_global_variable = {obs(hot)}\nglobal_var:{obs(hot)} > 0",
                    set_(quiet, 0, "global_")),
-              block("else", change(quiet, "add", 1, "global_"))),
+              block("else", change(quiet, "add", 1, "global_")),
+              generic_events.monthly_dispatch(good)),
         block("on_ended", set_(ended, 1, "global_"),
               block("every_country",
                     when(unresolved(good),
@@ -285,13 +288,72 @@ def country_tendency(tags, culture_groups, *other_conditions):
     return block("OR", *(f"tag = {tag}" for tag in tags), cultures, *other_conditions)
 
 
+def event_effects(good):
+    stance = obs(f"change_stance_{good}")
+    heat = obs(f"pulse_capital_{good}")
+    ignore = obs(f"switch_policy_ignore_{good}")
+    return (
+        block(stance, block("custom_description", f"text = {stance}", "value = $value$",
+                            when(unresolved(good), stance_shift(good, "$value$")))),
+        block(heat, block("custom_description", f"text = {heat}", "value = $value$",
+                          block("capital ?=", set_("dose", "$value$", "local_"),
+                                invoke(f"pulse_{good}"), local_cleanup("dose")))),
+        block(ignore, block("custom_description", f"text = {ignore}", invoke(f"clear_policy_{good}"))),
+    )
+
+
+def event_effect_descriptions(good):
+    name_en, name_zh = GOOD_NAMES[good]
+    stance, heat, ignore = {}, {}, {}
+    perspectives = {
+        "global": (("", "Increase", "Decrease", "Switch", ""), ("", "")),
+        "first": (("We ", "increase", "decrease", "switch", "our "), ("我国", "")),
+        "third": (("The country ", "increases", "decreases", "switches", "its "), ("该国", "")),
+        "global_past": (("", "Increased", "Decreased", "Switched", ""), ("", "已")),
+        "first_past": (("We ", "increased", "decreased", "switched", "our "), ("我国", "已")),
+        "third_past": (("The country ", "increased", "decreased", "switched", "its "), ("该国", "已")),
+    }
+    value = "$VALUE|0Y$"
+    for perspective, (english, chinese) in perspectives.items():
+        subject, increase, decrease, switch, owner = english
+        country, past = chinese
+        commodity = f"{owner}{name_en.lower()}"
+        stance_target = f"{commodity} [sol_obs_stance|e] by {value} if the fashion is unsettled"
+        stance_target_zh = f"风尚尚未定型时，{country}{name_zh}[sol_obs_stance|e]{past}"
+        stance[perspective] = (
+            f"{subject}{increase} {stance_target}",
+            f"{stance_target_zh}提高 {value}",
+        )
+        stance[f"{perspective}_neg"] = (
+            f"{subject}{decrease} {stance_target}",
+            f"{stance_target_zh}降低 {value}",
+        )
+        heat[perspective] = (
+            f"{subject}{increase} {commodity} [sol_obs_heat|e] in the capital by {value}",
+            f"{country}首都{name_zh}[sol_obs_heat|e]{past}提高 {value}",
+        )
+        ignore[perspective] = (
+            f"{subject}{switch} {commodity} [sol_obs_policy|e] to Ignore for free",
+            f"{country}{name_zh}[sol_obs_policy|e]{past}免费切换为「忽视」",
+        )
+    return {
+        obs(f"change_stance_{good}"): stance,
+        obs(f"pulse_capital_{good}"): heat,
+        obs(f"switch_policy_ignore_{good}"): ignore,
+    }
+
+
+def effect_loc_key(effect, perspective):
+    return f"{effect}_{perspective}".upper()
+
+
 def tea_pivot_event():
     def option(suffix, effect, tea_shift, tendency):
         return block("option", f"name = {TEA_PIVOT_EVENT}.{suffix}",
                      f"custom_tooltip = {TEA_PIVOT_EVENT}.{suffix}.tt",
-                     block("hidden_effect", effect,
-                           when(unresolved("tea"), stance_shift("tea", tea_shift)),
-                           when(unresolved("coffee"), stance_shift("coffee", -tea_shift))),
+                     block("hidden_effect", effect),
+                     invoke("change_stance_tea", inline_args(value=tea_shift)),
+                     invoke("change_stance_coffee", inline_args(value=-tea_shift)),
                      block("ai_chance", "factor = 1", block("modifier", "factor = 3", tendency)))
 
     return block(TEA_PIVOT_EVENT, "type = country_event", "category = situation_event",
@@ -301,6 +363,164 @@ def tea_pivot_event():
                         country_tendency(("ENG", "HOL", "POR", "MOS"), ("british", "netherlandish", "russian"))),
                  option("b", set_("tea_pivot_done", 1), -15,
                         country_tendency(("FRA", "HAB", "VEN"), ("french", "german", "italian"))))
+
+
+@dataclass(frozen=True)
+class LegacyEvent:
+    number: int
+    outcome: str
+    mood: str
+    estate: str
+    title: tuple[str, str]
+    description: tuple[str, str]
+    options: tuple[tuple[tuple[str, str], str], ...]
+
+    @property
+    def key(self):
+        return f"{LEGACY_NAMESPACE}.{self.number}"
+
+
+LEGACY_EVENTS = {
+    "coffee": (
+        LegacyEvent(
+            1, "positive", "happy", "burghers",
+            ("Coffeehouse Learning and Commerce", "清谈与学问"),
+            ("Merchants bring their ledgers to the coffeehouses, and scholars bring books and letters. "
+             "Over a pot of coffee, a shipmaster's account of a distant port can become the talk of the "
+             "town, or the beginning of a new venture.",
+             "商贾带着账簿，学人携来书信，在咖啡馆里围坐一桌。船主说起远港的见闻，有时成了满城谈资，"
+             "有时竟促成一桩新买卖。"),
+            (
+                (("Commend the coffeehouse debates", "嘉许坊间雅论"), "add_prestige = prestige_mild_bonus"),
+                (("Honor the townsfolk's learned societies", "礼遇市民学社"),
+                 generic_events.satisfaction("burghers", "bonus")),
+            ),
+        ),
+        LegacyEvent(
+            2, "negative", "angry", "burghers",
+            ("Satire in the Coffeehouses", "咖啡馆里的讥议"),
+            ("A verse mocking the government's latest decree passed from table to table last night. "
+             "By morning, copies were being hawked in the street. The magistrates say they can find "
+             "the printer if the treasury will pay for discreet inquiries.",
+             "昨夜，一首讥刺新政的打油诗在咖啡馆的桌席间传抄。天一亮，街上已有小贩兜售印本。地方官说，"
+             "只消拨些钱暗访，便能寻到印书人。"),
+            (
+                (("Quietly suppress the satire", "暗中弹压言论"), "change_gold_effect = { scale = -2 }"),
+                (("Let the talk run its course", "听任清议自流"),
+                 "add_government_power = government_power_extreme_penalty"),
+            ),
+        ),
+    ),
+    "tea": (
+        LegacyEvent(
+            101, "positive", "happy", "nobles",
+            ("The Grace of Tea Custom", "清茶礼俗"),
+            ("At the houses of the nobility, tea is now served before any business is discussed. "
+             "The host pours the first cup, and even guests with old grievances observe the courtesy. "
+             "Some at court would have us receive foreign envoys in the same manner.",
+             "贵族设席议事，照例先奉清茶。主人亲斟头一盏，即便席间有人素有嫌隙，也肯依礼相待。"
+             "朝中有人提议，接见远来的使节时也行此礼。"),
+            (
+                (("Praise the custom", "褒扬清雅风俗"), "add_stability = stability_mild_bonus"),
+                (("Welcome envoys with tea", "以茶礼待四方"), "add_prestige = prestige_mild_bonus"),
+            ),
+        ),
+        LegacyEvent(
+            102, "negative", "regular", "peasants",
+            ("Strain of the Tea Habit", "茶价之忧"),
+            ("The last consignments of tea sold dear, and village dealers have raised their prices "
+             "again. Households that set aside a little from each market day for tea now grumble "
+             "that the same coins scarcely buy enough leaves for the week.",
+             "近来几批茶货到市时价钱已高，乡间茶贩又抬了价。往常赶集总要留几个钱买茶的人家，如今纷纷抱怨，"
+             "同样的钱连一周喝的茶叶都买不齐了。"),
+            (
+                (("Draw on the treasury to ease prices", "动用公帑平抑"), "change_gold_effect = { scale = -2 }"),
+                (("Let market prices fluctuate", "任由市价波动"), generic_events.satisfaction("peasants", "penalty")),
+            ),
+        ),
+    ),
+    "tobacco": (
+        LegacyEvent(
+            201, "positive", "happy", "burghers",
+            ("Steady Tobacco Excise", "烟税盈库"),
+            ("The excise officers report that the tobacco duty comes in regularly. The dealers keep "
+             "their shops well stocked, while the treasury can count on the receipts even in lean months. "
+             "The merchants petition for more time to pay when their consignments are late.",
+             "税吏来报，烟税近年按期入库。烟铺常有存货，国库到了用度吃紧的月份，也还有这笔进项。"
+             "烟商上书请愿，盼烟货迟到时能缓几日纳税。"),
+            (
+                (("Collect the tobacco excise", "收烟课入库"), "change_gold_effect = { scale = 2 }"),
+                (("Grant the tobacco dealers some leeway", "宽待烟行商户"),
+                 generic_events.satisfaction("burghers", "bonus")),
+            ),
+        ),
+        LegacyEvent(
+            202, "negative", "angry", "burghers",
+            ("Sparks in the Timber Yards", "烟火之患"),
+            ("A porter shook out his pipe beside a stack of timber. By the time the watch raised the "
+             "alarm, the fire had reached the next shed. The yard owners ask for new pumps and water "
+             "barrels, while the magistrates press for stricter rules on smoking near the warehouses.",
+             "一名脚夫在木料堆旁磕掉烟斗里的余烬。等巡夜人敲锣示警，火已烧到了隔壁棚子。木场东家请官府添置"
+             "水龙和水桶，地方官则主张严禁在货栈附近吸烟。"),
+            (
+                (("Fund better fire protection", "拨款整饬防火"), "change_gold_effect = { scale = -2 }"),
+                (("Enforce the market fire ordinances", "严申坊市禁火令"),
+                 generic_events.satisfaction("burghers", "penalty")),
+            ),
+        ),
+    ),
+}
+
+
+def legacy_gate(good):
+    outcome = obs(f"outcome_{good}")
+    cooldown = obs(f"legacy_cd_{good}")
+    return (
+        f"has_variable = {outcome}",
+        f"var:{outcome} = 1",
+        inline("NOT", invoke(f"country_visible_{good}")),
+        inline("NOT", f"has_variable = {cooldown}"),
+    )
+
+
+def legacy_on_actions():
+    checks = []
+    for good in GOODS:
+        rolls = [
+            inline("20", inline("trigger_event_non_silently", f"id = {event.key} days = 1"))
+            for event in LEGACY_EVENTS[good]
+        ]
+        checks.append(block("if", block("limit", *legacy_gate(good)), block("random_list", "60 = { }", *rolls)))
+    return [
+        block("four_yearly_country_pulse", inline("on_actions", "sol_obs_legacy_pulse")),
+        block("sol_obs_legacy_pulse", block("trigger", "is_human = yes"), block("effect", *checks)),
+    ]
+
+
+def legacy_event(good, event):
+    estate = f"estate_type:{event.estate}_estate"
+    cooldown = obs(f"legacy_cd_{good}")
+    return block(event.key, "type = country_event", f"title = {event.key}.title", f"desc = {event.key}.desc",
+                 f"outcome = {event.outcome}", block("illustration_tags", f"10 = {event.mood}", "10 = interior"),
+                 block("trigger", *legacy_gate(good)),
+                 block("immediate",
+                       inline("event_illustration_estate_effect", f"foreground = {estate} background = {estate}"),
+                       inline("set_variable", f"name = {cooldown} value = yes years = 20")),
+                 *(block("option", f"name = {event.key}.{suffix}", effect)
+                   for suffix, (_, effect) in zip("ab", event.options)))
+
+
+def legacy_localization(language, index):
+    lines = [f"l_{language}:"]
+    for good in GOODS:
+        for event in LEGACY_EVENTS[good]:
+            lines.extend((
+                f' {event.key}.title: "{event.title[index]}"',
+                f' {event.key}.desc: "{event.description[index]}"',
+            ))
+            lines.extend(f' {event.key}.{suffix}: "{label[index]}"'
+                         for suffix, (label, _) in zip("ab", event.options))
+    return "\n".join(lines) + "\n"
 
 
 def action_ids(good):
@@ -948,15 +1168,13 @@ LABELS = {
     ),
     f"{TEA_PIVOT_EVENT}.a": ("Embrace the Tea Trade", "转向推崇茶叶"),
     f"{TEA_PIVOT_EVENT}.a.tt": (
-        "Tea takes [sol_obs_incumbency|e] from coffee and spreads faster for five years. Coffee [sol_obs_heat|e] falls. "
-        "If still unsettled, tea [sol_obs_stance|e] rises by 15 and coffee stance falls by 15.",
-        "茶叶取代咖啡，取得[sol_obs_incumbency|e]，传播加速持续五年。咖啡[sol_obs_heat|e]下降。"
-        "若相应饮品尚未定型，茶叶[sol_obs_stance|e]提高15，咖啡立场降低15。",
+        "Tea takes [sol_obs_incumbency|e] from coffee and spreads faster for five years. Coffee [sol_obs_heat|e] falls.",
+        "茶叶取代咖啡，取得[sol_obs_incumbency|e]，传播加速持续五年。咖啡[sol_obs_heat|e]下降。",
     ),
     f"{TEA_PIVOT_EVENT}.b": ("Stand by Coffee", "坚守咖啡传统"),
     f"{TEA_PIVOT_EVENT}.b.tt": (
-        "Coffee keeps [sol_obs_incumbency|e]. If still unsettled, coffee [sol_obs_stance|e] rises by 15 and tea stance falls by 15.",
-        "咖啡保留[sol_obs_incumbency|e]。若相应饮品尚未定型，咖啡[sol_obs_stance|e]提高15，茶叶立场降低15。",
+        "Coffee keeps [sol_obs_incumbency|e].",
+        "咖啡保留[sol_obs_incumbency|e]。",
     ),
 }
 
@@ -1045,6 +1263,11 @@ def localization(language):
 
 def generated_files():
     common = "in_game/common"
+    descriptions = {
+        effect: variants
+        for good in GOODS
+        for effect, variants in event_effect_descriptions(good).items()
+    }
     text_files = {
         "main_menu/common/game_concepts/SOL_obs_game_concepts.txt": [
             block(concept, f'texture = "{texture}"') for concept, (texture, _, _) in CONCEPTS.items()
@@ -1055,6 +1278,9 @@ def generated_files():
         ],
         f"{common}/generic_action_ai_lists/SOL_obs_action_ai_lists.txt": [ai_list(good) for good in GOODS],
         f"{common}/prices/SOL_obs_prices.txt": [block(POLICY_PRICE, "political_influence = 20")],
+        f"{common}/goods_demand/SOL_obs_goods_demand.txt": [
+            generic_events.market_surge_demand(good) for good in GOODS
+        ],
         "main_menu/common/modifier_type_definitions/SOL_obs_price_modifiers.txt": [
             block(POLICY_COST_MODIFIER, "color = bad", "percent = yes", inline("game_data", "category = country")),
         ],
@@ -1075,7 +1301,23 @@ def generated_files():
             *(value for good in GOODS for value in display_values(good)),
         ],
         f"{common}/scripted_triggers/SOL_obs_situation_triggers.txt": [country_visible(good) for good in GOODS],
+        f"{common}/scripted_effects/SOL_obs_situation_effects.txt": [
+            effect for good in GOODS for effect in event_effects(good)
+        ],
+        f"{common}/effect_localization/SOL_obs_effect_loc.txt": [
+            block(effect, *(f"{perspective} = {effect_loc_key(effect, perspective)}" for perspective in variants))
+            for effect, variants in descriptions.items()
+        ],
         "in_game/events/SOL_obs_events.txt": [f"namespace = {TEA_PIVOT_EVENT.split('.')[0]}", tea_pivot_event()],
+        "in_game/events/SOL_obs_generic_events.txt": [
+            f"namespace = {generic_events.NAMESPACE}",
+            *(event for good in GOODS for event in generic_events.events(good)),
+        ],
+        f"{common}/on_action/SOL_obs_legacy_on_actions.txt": legacy_on_actions(),
+        "in_game/events/SOL_obs_legacy_events.txt": [
+            f"namespace = {LEGACY_NAMESPACE}",
+            *(legacy_event(good, event) for good in GOODS for event in LEGACY_EVENTS[good]),
+        ],
         "main_menu/gui/messagetypes/SOL_obs_messages.txt": [
             message(action_id) for good in GOODS for action_id in action_ids(good)
         ],
@@ -1085,9 +1327,20 @@ def generated_files():
         path: (HEADER + "\n\n".join(parts) + "\n").encode("utf-8-sig")
         for path, parts in text_files.items()
     }
-    for language in ("english", "simp_chinese"):
+    for index, language in enumerate(("english", "simp_chinese")):
         path = f"main_menu/localization/{language}/SOL_obs_situations_l_{language}.yml"
         files[path] = (localization(language) + "\n").encode("utf-8-sig")
+        path = f"main_menu/localization/{language}/SOL_obs_generic_events_l_{language}.yml"
+        files[path] = (generic_events.localization(language, GOOD_NAMES) + "\n").encode("utf-8-sig")
+        path = f"main_menu/localization/{language}/SOL_obs_legacy_events_l_{language}.yml"
+        files[path] = legacy_localization(language, index).encode("utf-8-sig")
+        path = f"main_menu/localization/{language}/SOL_obs_effects_l_{language}.yml"
+        lines = [
+            f"l_{language}:",
+            *(f' {effect_loc_key(effect, perspective)}: "{translation[index]}"'
+              for effect, variants in descriptions.items() for perspective, translation in variants.items()),
+        ]
+        files[path] = ("\n".join(lines) + "\n").encode("utf-8-sig")
     for good, data in obsession_icons().items():
         files[f"main_menu/gfx/interface/icons/situations/sol_obs_{good}.dds"] = data
     square_textures = {
