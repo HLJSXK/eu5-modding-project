@@ -52,7 +52,9 @@ class CadenceRuntime(Runtime):
             path = ROOT/'src/stable/in_game/common/scripted_effects/SOL_cmm_effects.txt'
             self.cmm_effects = {n.key: n.value for n in read_nodes(path)}
             self.effects['sol_invalidate_reduced_ai_modifier_markers'] = self.cmm_effects['sol_invalidate_reduced_ai_modifier_markers']
-            self.effects['cmm_sync_bool_alias'] = []
+            aliases = ROOT/'.eu5-base/reference_mods/3692202776/in_game/common/scripted_effects/cmm_core_alias_effects.txt'
+            self.effects['cmm_sync_bool_alias'] = block(read_nodes(aliases), 'cmm_sync_bool_alias')
+            self.cmm_actions = read_nodes(ROOT/'src/stable/in_game/common/on_action/SOL_cmm_on_actions.txt')
         self.actions = {n.key:n.value for n in read_nodes(
             ROOT/'src'/target/'in_game/common/on_action/SOL_economy_on_actions.txt')}
         economy = {n.key:n.value for n in read_nodes(
@@ -74,12 +76,14 @@ class CadenceRuntime(Runtime):
                     adapt(node.value)
         adapt(self.effects['sol_apply_cached_location_modifiers'])
         adapt(self.effects['sol_apply_location_living_standard_modifiers'])
+        self.effects['sol_count_location_estate_buildings'] = economy['sol_count_location_estate_buildings']
         self.effects['sol_update_estate_building_maintenance'] = []
         # The actual numerical solver is covered separately. This boundary stub
         # makes every recomputation visible and supplies a fresh location result.
         self.effects['sol_solve_country_pop_demand'] = parse('''
             set_variable = { name = sol_country_demand_solve_status value = 1 }
             every_owned_location = {
+                set_variable = { name = sol_location_final_demand_scale value = 1.25 }
                 set_variable = { name = sol_location_pop_demand_modifier_size value = 0.25 }
                 set_variable = { name = sol_location_sol value = 12 }
             }
@@ -93,10 +97,21 @@ class CadenceRuntime(Runtime):
         if isinstance(node, str) and node.startswith('owner.'):
             return self.value(node[6:], scope.owner)
         if node == 'total_population':
-            return 1 if scope.locations else 0
+            return sum(scope.pops.values()) or int(bool(scope.locations))
         return super().value(node,scope,initial)
 
     def test(self,node,scope):
+        if getattr(self, 'cmm_installed', False):
+            aliases = {'sol_sol_is_on': 'sol_sol_on_enabled',
+                       'sol_ai_reduced_freq_is_on': 'sol_ai_reduced_freq_enabled',
+                       'sol_substitution_is_on': 'sol_substitution_enabled'}
+            if node.key == 'has_global_variable' and node.value in aliases.values():
+                return node.value in self.globals
+            if node.key in aliases:
+                enabled = aliases[node.key] in self.globals and 'sol_sol_on_enabled' in self.globals
+                return enabled == (node.value == 'yes')
+        if node.key == 'estate_type':
+            return scope.identity == node.value
         if node.key == 'any_owned_location':
             return any(self.condition(node.value, loc) for loc in scope.locations)
         if node.key == 'has_global_variable' and node.value == 'sol_sol_on_enabled':
@@ -134,13 +149,25 @@ class CadenceRuntime(Runtime):
                 loc.modifiers.pop(modifier, None)
                 del self.expiry[loc, modifier]
 
-    def callback(self, setting, compat=None):
+    def callback(self, setting, compat=None, *, enabled=None):
         effects = self.cmm_effects
         if compat:
             path = next((ROOT/'src'/compat/'in_game/common/scripted_effects').glob('*cmm_effects.txt'))
             effects = {n.key.removeprefix('REPLACE:'): n.value for n in read_nodes(path)}
-        switch = block(effects['sol_handle_cmf_callback'], 'switch')
-        self.execute(block(switch, 'flag:sol__' + setting), Scope('global'))
+        self.effects['sol_handle_cmf_callback'] = effects['sol_handle_cmf_callback']
+        settings = {'sol_on': self.master, 'ai_reduced_freq': self.reduced, 'substitution': self.enabled}
+        if not getattr(self, 'cmm_installed', False):
+            self.cmm_installed = True
+            for key, state in settings.items():
+                if state:
+                    self.globals['sol_' + key + '_enabled'] = 1
+        flag = sys.intern('sol__' + setting)
+        actor = Scope('country', variables={'cmf_callback': flag})
+        self.scoped_maps[id(actor), 'cmm_is_global'] = {flag: 1}
+        self.maps['cmm', id(flag)] = int(settings[setting] if enabled is None else enabled)
+        for action in block(block(self.cmm_actions, 'cmf_on_callback'), 'on_actions'):
+            self.execute(block(block(self.cmm_actions, action.key), 'effect'), actor)
+
 
 
 def country(human=False,cached=True):
@@ -222,6 +249,73 @@ class LifecycleRuntime(Runtime):
 
 
 class CadenceTests(unittest.TestCase):
+    def test_recolonization_coalesces_monthly_repair(self):
+        for target in TARGETS:
+            rt, c = CadenceRuntime(target), country()
+            rt.load_gc(target)
+            hooks = ROOT / "src" / target / "in_game/common/on_action/SOL_state_gc_on_actions.txt"
+            rt.actions.update({n.key: n.value for n in read_nodes(hooks) if n.key.startswith("sol_gc_")})
+            # A zero-population owner may never receive an eligible solve. Native
+            # expiry is a backstop, while normal monthly consumption is immediate.
+            repair = block(rt.actions[REPAIR], "effect")
+            owner_branch = block(block(block(repair, "else_if"), "if"), "owner")
+            self.assertEqual(block(block(owner_branch, "set_variable"), "days"), "62")
+            c.variables.update({MARKER: 1, MAINTENANCE: 1})
+            for _ in range(2):
+                loc = Scope("location", variables={"sol_location_final_demand_scale": 4,
+                            "sol_location_estate_building_maintenance_clergy": 9}, modifiers={"sol_local_pop_demand_modifier": 3})
+                loc.buildings = ["estate_type:clergy_estate"] * 2
+                rt.pulse(REPAIR, loc)
+                rt.pulse("sol_gc_owner_change", loc)
+                self.assertFalse(loc.variables or loc.modifiers)
+                loc.owner = c
+                c.locations.append(loc)
+                rt.pulse(REPAIR, loc)
+                self.assertEqual(loc.variables["sol_location_estate_building_maintenance_clergy"], 2)
+            self.assertEqual(c.variables["sol_needs_monthly_recalc"], 1)
+            self.assertTrue(rt.pulse(MONTHLY, c))
+            self.assertFalse(rt.pulse(MONTHLY, c))
+            self.assertEqual(rt.calls["sol_solve_country_pop_demand"], 1)
+            self.assertNotIn("sol_needs_monthly_recalc", c.variables)
+            for loc in c.locations[1:]:
+                self.assertEqual(loc.modifiers["sol_local_pop_demand_modifier"], .25)
+                self.assertIn("sol_living_standard_high_growth_modifier", loc.modifiers)
+                self.assertEqual(loc.variables["sol_location_estate_building_maintenance_clergy"], 2)
+        mnt = ROOT / "src/sol_mnt_compatibility_submod/in_game/common/scripted_effects/zz_SOL_MnT_compat_effects.txt"
+        self.assertEqual(dict((n.key, n.value) for n in read_nodes(mnt))["REPLACE:sol_count_location_estate_buildings"], [])
+
+    def test_resolution_completion_after_cmm_disable_and_populated_landless_pulse(self):
+        for target in TARGETS:
+            rt = CadenceRuntime(target)
+            resolution = read_nodes(ROOT / "src" / target / "in_game/common/resolutions/SOL_economy_resolution.txt")[0].value
+            final = block(resolution, "effect")
+            self.assertEqual(block(resolution, "days"), "1")
+            rt.saved["recipient"] = Scope("situation")
+            rt.effects["sol_ls_recalculate_world_ranking"] = []
+            path = ROOT / "src" / target / "in_game/common/scripted_effects/A_SOL_economy_effects.txt"
+            rt.effects["gls_full_refresh_country"] = block(read_nodes(path), "gls_full_refresh_country")
+            rt.effects["gls_accumulate_panel_stats"] = []
+            rt.effects["sol_solve_country_pop_demand"] += parse("set_variable = { name = sol_substitute_initialized value = 1 }")
+            bank = Scope("country", human=False, pops={"burghers": 5})
+            rt.countries = [bank]
+            rt.execute(final, Scope("resolution"))
+            self.assertFalse(rt.pulse("sol_substitution_cleanup_monthly_pulse", bank))
+            self.assertEqual(bank.variables["sol_substitute_initialized"], 1)
+            if target == "stable":
+                c = country()
+                rt.countries.append(c)
+                rt.pulse(MONTHLY, c)
+                self.assertTrue(c.locations[0].modifiers)
+                c.variables["sol_needs_monthly_recalc"] = 1
+                rt.callback("sol_on", enabled=False)
+                self.assertNotIn("sol_sol_on_enabled", rt.globals)
+                self.assertFalse(c.locations[0].modifiers)
+                self.assertNotIn("sol_needs_monthly_recalc", c.variables)
+                before = rt.operations.copy()
+                rt.execute(final, Scope("resolution"))
+                self.assertEqual(rt.operations, before)
+                self.assertFalse(c.locations[0].modifiers)
+
     def test_feedback_survives_skipped_months_and_refreshes_on_anniversary(self):
         for target in TARGETS:
             rt, c = CadenceRuntime(target), country()

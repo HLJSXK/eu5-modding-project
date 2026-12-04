@@ -8,6 +8,18 @@ Annual refresh stores supply, spending and substitution factors under actual mar
 
 A single-market country keeps its seven population totals and twelve adjusted populations in locals. A multi-market country collects the same quantities with 19 market-keyed scratch maps and removes each entry after loading it. Both paths allocate inside the actual market and clear their local totals. Historical diet/profile maps below document earlier storage and macro failures. See [current demand authority](sol_demand_budgets.md).
 
+## Save cleanup and annual rebuild (Round 5.5)
+
+The EU5 1.4.9 playtest of this cleanup logged “This scope does not have the map under gls_goods_countries” at `SOL_state_gc.txt:1986` and the same error for silk at line 2062. Sparse publisher probes also failed in `A_SOL_economy_effects.txt:5849..6125`. A country can reach these paths before anyone consumes the good. Test the matching map's existence before key membership, including during teardown and when reading temporary compaction copies. Keep the two checks together inside an AND when they form one alternative of an OR. The validator and fixture apply this rule to global, regular and local maps.
+
+The world publisher clears each unconditional table and then inserts once per live market. Incremental writers replace existing keys with remove and add. The seven lazy spending payloads preserve live entries, including zero, while a size mismatch triggers orphan compaction.
+
+The first refresh or master-off situation pulse migrates unowned locations and countries including inactive records. It retires obsolete market maps across all targets and foreign published tables before certifying the active schema. A change of compatibility stack triggers migration again. Country goods compaction preserves positive entries for live scopes across the base, PP and JTG goods union. Normal panel publication covers the active basket, changes only differing keys and removes historical explicit zeroes. The annual directory comparison admits countries with either land or population.
+
+The owner-change action supplies a location root and former owner via `scope:loser`. Post-annexation supplies the former country via `scope:target` (vanilla `on_action/_hardcoded.txt:4895,934`). Uncached land acquisition repairs local maintenance and schedules one full monthly solve per owner. M&T keeps EPBM ownership of maintenance. The monthly solve, disable and landless teardown clear the request. A 62-day expiry also bounds its lifetime on an owner that never regains population. Populated landless countries retain their substitution cache after a manual resolution. A pending resolution checks the master switch again when it finishes.
+
+Read-only audit of the 2237.4.1 save (`bc4ed842-dc5a-4cbe-8d31-91547d6f5668`) identified 887,000 economy scalars among 904,517 SOL-prefixed scalars on 2,291 landless country records. The other 17,517 are `sol_obs_*`. Of 100,739 missing-market references, 100,509 belong to these economy tables and 230 to `sol_obs_mkt_center`. The save has 4,816 country-map references to deleted IDs and two unowned locations with economy state. These are source-save counts. Measured post-migration file size and in-game behavior require a native resave.
+
 ## Capability comes before API registration
 
 Official `.eu5-base/reference_official_defines/docs/event_scopes.log:150-155` declares market `Stores Variables: no`. A generic effect entry marked `Supported Scopes: none/any` does not grant persistent storage to a scope whose capability table says no.

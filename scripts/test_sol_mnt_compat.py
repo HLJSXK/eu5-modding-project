@@ -63,7 +63,9 @@ class MntCompatibilityTests(unittest.TestCase):
             with self.subTest(iterator=iterator):
                 self.assertEqual(source.count(f"{iterator} = {{"), 1)
                 self.assertIn(f"{iterator} = {{", rendered)
-        self.assertEqual(mnt._strip_epbm_instrumentation(rendered).rstrip(), source.rstrip())
+        blacklist_guard = "has_global_variable_map = epbm_blacklist "
+        self.assertEqual(rendered.count(blacklist_guard), 2)
+        self.assertEqual(mnt._strip_epbm_instrumentation(rendered).replace(blacklist_guard, "").rstrip(), source.rstrip())
         self.assertIn("epbm_split_by_estate_power = yes", rendered)
         self.assertIn("epbm_add_estate_building_costs = yes", rendered)
         self.assertIn("name = epbm_crown_pool_cost", rendered)

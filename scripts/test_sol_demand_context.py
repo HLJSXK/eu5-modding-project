@@ -18,13 +18,21 @@ def context(*args):
 
 
 class DemandContextTests(unittest.TestCase):
+    def test_uncreated_map_routes_to_sparse_cache_evidence(self):
+        for args, expected in [(('--task', 'uncreated variable map'), True),
+                               (('--files', 'scripts/sol_economy_effects_source.py'), True),
+                               (('--task', '修改事件标题文字'), False)]:
+            with self.subTest(args=args):
+                cards = context(*args)['cards']
+                self.assertEqual(any(row['path'].endswith('sol_market_cache_scope.md') for row in cards), expected)
+
     def assertDemand(self, result):
         self.assertTrue(any(row.get('id') == 'sol_demand_budget_authority' for row in result['alerts']))
         self.assertTrue(any(row['path'].endswith('sol_demand_budgets.md') for row in result['cards']))
 
     def test_natural_language_routes(self):
         for task in ('调整恩格尔曲线固定组预算', 'change diet profile preferences', '修改文化需求和宗教需求',
-                     'Obsession coupling', '痴迷耦合'):
+                     'Obsession coupling', '痴迷耦合', 'Fashion demand'):
             self.assertDemand(context('--task', task))
 
     def test_file_routes(self):

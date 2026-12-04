@@ -29,6 +29,7 @@ from sol_country_demand_solver_source import (  # noqa: E402
     render_country_demand_aggregation,
     render_country_demand_solver,
 )
+from sol_lifecycle_source import lifecycle_outputs
 from sol_trade_income_source import render_values as render_trade_income_values
 from sol_economy_effects_source import render_static_sections  # noqa: E402
 from sol_oos_trace_source import instrument, render_effects as render_oos_effects  # noqa: E402
@@ -94,6 +95,7 @@ def _values_output_path(target: str) -> Path:
 def _auxiliary_outputs(target: str) -> dict[Path, str]:
     root = REPO_ROOT / "src" / target
     outputs = {
+        **dict(lifecycle_outputs(root / "in_game/common", target == "sol_standalone")),
         root / "in_game/common/scripted_effects/SOL_oos_trace_effects.txt": render_oos_effects(),
         _values_output_path(target): render_living_standard_values(target),
         root / "in_game/common/script_values/SOL_trade_income_values.txt": render_trade_income_values(),

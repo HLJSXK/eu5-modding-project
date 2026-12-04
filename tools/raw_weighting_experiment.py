@@ -63,10 +63,13 @@ def load(analysis: Path):
     with (analysis / "locations.csv").open(encoding="utf-8-sig") as handle:
         for row in csv.DictReader(handle):
             owner = row.get("owner_id", "")
-            if owner not in countries:
-                continue
+            # R5 also retires country targets. Diagnose missing classes before
+            # filtering by the historical country table, which can itself be empty.
             base_total = _number(row, "sol_location_base_total_spending")
-            if base_total <= DEFAULT_EPSILON:
+            assignment = row.get("sol_location_demand_class")
+            if owner and (assignment is None or (not assignment.strip() and base_total > DEFAULT_EPSILON)):
+                raise ValueError(f"{owner}: missing sol_location_demand_class. R5 saves retire class assignments after solving.")
+            if owner not in countries or base_total <= DEFAULT_EPSILON:
                 continue
             raw = _number(row, "sol_location_raw_demand_scale")
             klass = round(_number(row, "sol_location_demand_class")) - 1

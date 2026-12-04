@@ -11,7 +11,7 @@ monthly_country_pulse = {
 }
 
 sol_substitution_cleanup_monthly_pulse = {
-	trigger = { OR = { num_locations = 0 total_population = 0 } }
+	trigger = { num_locations = 0 total_population = 0 }
 	effect = {
 		remove_variable = sol_ai_long_mod_applied
 		sol_clear_country_substitution = yes
@@ -24,6 +24,7 @@ sol_local_pop_demand_monthly_pulse = {
 		num_locations > 0
 		OR = {
 			is_human = yes
+			has_variable = sol_needs_monthly_recalc
 			NOT = { has_variable = sol_country_demand_solve_status }
 			NOT = { has_variable = sol_ai_long_mod_applied }
 			AND = {
@@ -47,6 +48,7 @@ sol_local_pop_demand_monthly_pulse = {
 			limit = {
 				OR = {
 					is_human = yes
+					has_variable = sol_needs_monthly_recalc
 					NOT = { has_variable = sol_country_demand_solve_status }
 				}
 			}
@@ -56,7 +58,7 @@ sol_local_pop_demand_monthly_pulse = {
 	}
 }
 
-# Native location root. A transfer repairs only this location and cannot stamp a country.
+# Native location root. Uncached acquisitions request one full solve for the new owner.
 on_location_changed_owner = {
 	on_actions = { sol_repair_location_modifiers_on_owner_change }
 }
@@ -69,7 +71,12 @@ sol_repair_location_modifiers_on_owner_change = {
 			sol_clear_location_living_standard_modifiers = yes
 		}
 		else_if = {
-			limit = { is_land = yes }
+			limit = { exists = owner is_land = yes }
+			if = {
+				limit = { NOT = { has_variable = sol_location_final_demand_scale } }
+				sol_count_location_estate_buildings = yes
+				owner = { set_variable = { name = sol_needs_monthly_recalc value = 1 days = 62 } }
+			}
 			sol_apply_cached_location_modifiers = yes
 		}
 	}

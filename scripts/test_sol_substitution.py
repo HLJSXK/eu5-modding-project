@@ -36,6 +36,15 @@ def shipped_market_refresh(target):
     return parse(source[start:end])[0].value
 
 
+@lru_cache(maxsize=1)
+def spending_reader():
+    path = ROOT / 'src/stable/in_game/common/scripted_effects/A_SOL_economy_effects.txt'
+    demand = next(n.value for n in parse(path.read_text(encoding='utf-8-sig'))
+                  if n.key == 'sol_compute_location_pop_demand')
+    cleanup = [n for n in demand if n.key == 'remove_local_variable' and n.value.startswith('sol_unit_spending_')]
+    return demand[:2], cleanup
+
+
 @dataclass(eq=False)
 class Scope:
     kind: str
@@ -70,6 +79,7 @@ class Runtime:
                            for good, _, q in rows for pop in POPS}
         self.prices = {good: price for good, price, _ in rows}
         self.target = "stable"
+        self.countries = []
         self.world_markets = []
         self.maps = {}
         self.saved = {}
@@ -81,12 +91,29 @@ class Runtime:
         self.auto_modifiers = {n.key: n.value for n in parse(render_modifiers())}
         self.operations = Counter()
         self.local_context = {}
+        self.local_maps = {}
         self.scoped_maps = {}
         self.map_item = None
         self.previous_scope = None
         self.goods_scopes = {}
         self.globals = {'sol_market_substitution_initialized': 2.}
         self.neutral_engel = not engel
+
+    def load_gc(self, target):
+        base = target if target in ("stable", "sol_standalone") else "stable"
+        for folder, name in [(base, "SOL_state_gc.txt"), (target, "zz_SOL_state_gc.txt")]:
+            path = ROOT / "src" / folder / "in_game/common/scripted_effects" / name
+            if path.is_file():
+                self.effects.update((n.key.removeprefix("REPLACE:"), n.value)
+                                    for n in parse(path.read_text(encoding="utf-8-sig")))
+
+    def measure_unit_spending(self, location):
+        """Execute the shipped demand reader and its cleanup without running the solver."""
+        read, cleanup = spending_reader()
+        self.execute(read, location)
+        result = {pop: self.local_context['sol_unit_spending_' + pop] for pop in POPS}
+        self.execute(cleanup, location)
+        return result
 
     def auto_strength(self, good, scope):
         fields = {n.key: n.value for n in self.auto_modifiers.get('sol_substitute_' + good, [])}
@@ -126,6 +153,7 @@ class Runtime:
                 elif op.key == 'max': value = min(value, rhs)
                 else: raise AssertionError(op.key)
             return value
+        if node in ('yes', 'no'): return int(node == 'yes')
         if node == 'prev': return self.previous_scope
         if node.startswith('prev.'):
             return self.value(node[5:],self.previous_scope)
@@ -136,6 +164,9 @@ class Runtime:
         if node == 'this': return scope.identity if scope.kind=='flag' else scope
         if node.startswith('modifier:sol_'):
             return scope.diet.get(node[len('modifier:sol_'):-len('_weight')],0.)
+        if node.startswith('local_variable_map('):
+            name, key = node[len('local_variable_map('):-1].split('|')
+            return self.local_maps[name][self.value(key, scope)]
         if node.startswith('variable_map('):
             self.require_storage(scope,'variable_map read')
             name,key=node[len('variable_map('):-1].split('|')
@@ -148,7 +179,7 @@ class Runtime:
         if node.startswith('var:'):
             self.require_storage(scope,'variable read')
             return scope.variables[node[4:]]
-        if node.startswith('flag:'): return node[5:]
+        if node.startswith('flag:'): return sys.intern(node[5:])
         if node.startswith('num_pop_type:'): return scope.pops.get(node[13:], 0.)
         if node.startswith('modifier:global_'):
             good = node[len('modifier:global_'):-len('_pop_demand')]
@@ -162,6 +193,7 @@ class Runtime:
         if node.startswith('market_price(goods:'): return getattr(scope, 'prices', self.prices)[node[len('market_price(goods:'):-1]]
         if node.startswith('default_price(goods:'): return self.prices[node[len('default_price(goods:'):-1]]
         if node == 'local_commoner_population': return sum(scope.pops.get(p, 0.) for p in ('laborers', 'peasants', 'soldiers'))
+        if node == 'total_population': return sum(scope.pops.values()) or sum(sum(loc.pops.values()) for loc in scope.locations)
         if node == 'num_locations': return len(scope.locations)
         if node == 'current_year': return 1337
         if node == 'market': return scope.market
@@ -173,14 +205,20 @@ class Runtime:
     def condition(self, nodes, scope):
         return all(self.test(n, scope) for n in nodes)
 
+    def global_map_exists(self, name):
+        return name in getattr(self, 'empty_maps', set()) or any(k[0] == name for k in self.maps)
+
     def test(self, node, scope):
         key, val = node.key, node.value
+        if key == 'always': return val == 'yes'
         if key == 'sol_sol_is_on': return (getattr(self,'master',True)) == (val == 'yes')
         if key == 'owner' and isinstance(val,list): return scope.owner is not None and self.condition(val,scope.owner)
         if key == 'is_target_in_variable_list':
             self.require_storage(scope,key)
             fields={n.key:n.value for n in val}
             return self.value(fields['target'],scope) in scope.lists.get(fields['name'],[])
+        if key == 'has_variable_list': return val in scope.lists
+        if key == 'has_local_variable_list': return val in getattr(self, 'local_lists', {})
         if key == 'has_variable_map':
             self.require_storage(scope,key)
             return (id(scope),val) in self.scoped_maps
@@ -191,24 +229,41 @@ class Runtime:
             if (id(scope),name) not in self.scoped_maps:raise AssertionError('map size requires an existing guarded map')
             size=len(self.scoped_maps[(id(scope),name)]);rhs=self.value(threshold.value,scope)
             return {'=':lambda:size==rhs,'>':lambda:size>rhs,'<':lambda:size<rhs,'>=':lambda:size>=rhs,'<=':lambda:size<=rhs}[threshold.op]()
-        if key == 'is_key_in_variable_map':
-            self.require_storage(scope,key)
-            fields={n.key:n.value for n in val}
-            return self.value(fields['target'],scope) in self.scoped_maps.get((id(scope),fields['name']),{})
+        if key == 'has_local_variable_map':
+            return val in self.local_maps
+        if key in ('is_key_in_local_variable_map', 'is_key_in_variable_map', 'is_key_in_global_variable_map'):
+            fields = {n.key: n.value for n in val}
+            name = fields['name']
+            if key == 'is_key_in_global_variable_map':
+                if self.global_map_exists(name):
+                    return (name, id(self.value(fields['target'], scope))) in self.maps
+            else:
+                if key == 'is_key_in_variable_map':
+                    self.require_storage(scope, key)
+                    bucket = self.scoped_maps.get((id(scope), name))
+                else:
+                    bucket = self.local_maps.get(name)
+                if bucket is not None:
+                    return self.value(fields['target'], scope) in bucket
+            raise AssertionError(f'{key}: This scope does not have the map under {name}')
         if key == 'OR': return any(self.test(n, scope) for n in val)
         if key == 'AND': return self.condition(val, scope)
-        if key == 'NOT': return not self.condition(val, scope)
+        if key == 'NOT': return not any(self.test(child, scope) for child in val)
+        if key == 'any_owned_location': return any(self.condition(val, loc) for loc in scope.locations)
         if key == 'has_variable': return val in scope.variables
         if key == 'has_local_variable': return val in self.local_context
         if key == 'has_country_modifier': return val in scope.modifiers
         if key == 'has_global_variable':
             # Legacy economy fixtures assume preinitialized world caches; new goods
             # metadata/schema must use real presence and fail on undefined reads.
-            return val in getattr(self,'globals',{}) if val.startswith('sol_engel_goods_tier') else True
-        if key == 'has_global_variable_map': return any(k[0] == val for k in self.maps)
-        if key == 'is_key_in_global_variable_map':
-            fields = {n.key: n.value for n in val}
-            return (fields['name'], id(self.value(fields['target'], scope))) in self.maps
+            return val in getattr(self,'globals',{}) if val.startswith(('sol_engel_goods_tier', 'sol_sparse_maps_')) or val in ('sol_market_pop_demand_maps_initialized', 'sol_state_gc_year') else True
+        if key == 'has_global_variable_map':
+            return self.global_map_exists(val)
+        if key == 'global_variable_map_size':
+            name, comparison = val
+            size = sum(k[0] == name.value for k in self.maps)
+            assert comparison.op == '>'
+            return size > self.value(comparison.value, scope)
         if key == 'sol_substitution_is_on': return self.enabled == (val == 'yes')
         if key == 'is_land': return scope.kind == 'location'
         if key == 'is_human': return scope.human == (val == 'yes')
@@ -305,10 +360,36 @@ class Runtime:
                 for item in list(scope.lists.get(name,[])):
                     callback=item if isinstance(item,Scope) else Scope('flag',identity=item)
                     self.execute([n for n in val if n.key!='variable'],callback)
+            elif key == 'switch':
+                trigger = next(field.value for field in val if field.key == 'trigger')
+                selected = self.value(trigger, scope)
+                for case in val:
+                    if case.key.startswith('flag:') and self.value(case.key, scope) == selected:
+                        self.execute(case.value, scope)
+                        break
+            elif key == 'remove_global_variable':
+                self.globals.pop(val, None)
             elif key=='set_global_variable':
                 if not hasattr(self,'globals'):self.globals={}
                 fields={n.key:n.value for n in val};self.globals[fields['name']]=self.value(fields['value'],scope)
+            elif key == 'add_to_local_variable_map':
+                fields = {n.key: n.value for n in val}
+                self.local_maps.setdefault(fields['name'], {})[self.value(fields['key'], scope)] = self.value(fields['value'], scope)
+            elif key == 'clear_local_variable_map':
+                getattr(self, 'local_maps', {}).pop(val, None)
+            elif key == 'add_to_local_variable_list':
+                if not hasattr(self, 'local_lists'): self.local_lists = {}
+                fields = {n.key: n.value for n in val}
+                self.local_lists.setdefault(fields['name'], []).append(self.value(fields['target'], scope))
+            elif key == 'every_in_local_list':
+                name = next(n.value for n in val if n.key == 'variable')
+                for item in self.local_lists[name]:
+                    self.execute([n for n in val if n.key != 'variable'], item)
+            elif key == 'clear_local_variable_list':
+                self.local_lists.pop(val, None)
             elif key=='clear_global_variable_map':
+                if not hasattr(self, 'empty_maps'): self.empty_maps = set()
+                self.empty_maps.add(val)
                 self.maps={k:v for k,v in self.maps.items() if k[0]!=val}
             elif key in ('remove_from_global_variable_map', 'add_to_global_variable_map'):
                 fields = {n.key: n.value for n in val}
@@ -316,7 +397,7 @@ class Runtime:
                     raise AssertionError('Variable-map value must be scalar, not inline math')
                 index = (fields['name'], id(self.value(fields['key'], scope)))
                 if key.startswith('remove'): self.maps.pop(index, None)
-                else: self.maps[index] = self.value(fields['value'], scope)
+                else: self.maps.setdefault(index, self.value(fields['value'], scope))
             elif key == 'clear_variable_map':
                 self.require_storage(scope,key)
                 # Model the documented 'empties the map' behavior: container may persist.
@@ -352,6 +433,10 @@ class Runtime:
                 name=next(n.value for n in val if n.key=='variable')
                 for item in list(self.scoped_maps.get((id(scope),name),{})):
                     self.execute([n for n in val if n.key!='variable'],Scope('flag',identity=item))
+            elif key == 'every_buildings_in_location':
+                for estate in getattr(scope, 'buildings', ()):
+                    self.execute(val, Scope('building', identity=estate, owner=scope))
+            elif key == 'location' and scope.kind == 'building': self.execute(val, scope.owner)
             elif key == 'every_pop':
                 raise AssertionError('substitution must never visit individual pops')
             elif key in ('every_owned_location', 'every_country'):
@@ -365,14 +450,19 @@ class Runtime:
                 body = [n for n in val if n.key not in ('limit', 'max', 'order_by', 'check_range_bounds')]
                 for loc in eligible[:int(fields['max'])]:
                     self.execute(body, loc)
-            elif key == 'every_market_in_world':
-                for market in self.world_markets:
-                    self.execute(val, market)
+            elif key in ('every_market_in_world', 'every_country_including_inactive', 'every_location_in_the_world'):
+                world = (self.world_markets if key == 'every_market_in_world' else
+                         getattr(self, 'all_countries', getattr(self, 'countries', [])) if key == 'every_country_including_inactive'
+                         else getattr(self, 'world_locations', []))
+                limits = next((n.value for n in val if n.key == 'limit'), [])
+                for item in world:
+                    if self.condition(limits, item): self.execute(val, item)
             elif key == 'every_market_present_in_country':
                 limits = next((n.value for n in val if n.key == 'limit'), [])
                 markets = dict.fromkeys(loc.market for loc in scope.locations if loc.market is not None)
                 for market in markets:
                     if self.condition(limits, market): self.execute(val, market)
+            elif key == 'hidden_effect': self.execute(val, scope)
             elif key == 'market': self.execute(val, scope.market)
             elif key == 'owner':
                 if scope.owner is not None: self.execute(val, scope.owner)
@@ -426,7 +516,12 @@ class Runtime:
         end = next(i for i, n in enumerate(body) if n.key == 'add_to_global_variable_map'
                    and n.value[0].value == 'sol_market_substitute_cache')
         self.saved['sol_market_cache'] = market
-        self.execute(body[start:end+1], market)
+        factors = body[start:end+1]
+        # This fixture invokes just the single-market tail of the annual rebuild.
+        for statement in factors:
+            if statement.key == 'add_to_global_variable_map':
+                self.maps.pop((statement.value[0].value, id(market)), None)
+        self.execute(factors, market)
 
     def sum_base_spending(self, market):
         for pop in POPS:
@@ -435,6 +530,36 @@ class Runtime:
 
 
 class SubstitutionTests(unittest.TestCase):
+    def test_packaged_external_scratch_has_only_refresh_local_readers(self):
+        targets = ('stable', 'sol_standalone', 'sol_pp_compatibility_submod',
+                   'sol_mnt_compatibility_submod', 'sol_jtg_compatibility_submod')
+        for target in targets:
+            goods = set()
+            for path in (ROOT / 'src' / target).rglob('*'):
+                if path.suffix not in ('.txt', '.gui', '.yml'):
+                    continue
+                source = path.read_text(encoding='utf-8-sig')
+                if 'sol_sub_external_' not in source:
+                    continue
+                for match in re.finditer(r'(?ms)^(?:REPLACE:)?(\w+) = \{.*?^\}', source):
+                    block = match[1]
+                    body = match[0]
+                    if block == 'sol_retire_country_scratch':
+                        cleaned = re.sub(r'(?:has_variable|remove_variable) = sol_sub_external_\w+', '', body)
+                        self.assertNotIn('sol_sub_external_', cleaned, path)
+                        continue
+                    if block == 'sol_refresh_country_substitution':
+                        active = set(re.findall(r'set_local_variable = \{ name = sol_sub_external_(\w+) ', body))
+                        self.assertEqual(active, set(re.findall(r'remove_local_variable = sol_sub_external_(\w+)', body)))
+                        goods.update(active - {'read'})
+                        self.assertNotRegex(body, r'\b(?:var:|set_variable = \{ name = )sol_sub_external_')
+                # Any other reference (including a GUI getter or script value) is a new consumer.
+                for block in ('sol_retire_country_scratch', 'sol_refresh_country_substitution'):
+                    source = re.sub(r'(?ms)^(?:REPLACE:)?' + block + r' = \{.*?^\}', '', source)
+                source = re.sub(r'(?m)^\s*remove_variable = sol_sub_external_\w+\s*$', '', source)
+                self.assertNotIn('sol_sub_external_', source, path)
+            self.assertEqual(len(goods), 86 if target == 'sol_jtg_compatibility_submod' else 56)
+
     def setUp(self):
         self.rows = _load_good_rows()
 
@@ -540,16 +665,18 @@ class SubstitutionTests(unittest.TestCase):
         rt.maps[('sol_market_good_spending_nobles_cloth', id(loc.market))] = 10
         rt.maps[('sol_market_good_spending_nobles_leather', id(loc.market))] = 20
         rt.sum_base_spending(loc.market)
+        by_location = {}
         for owner, location in ((country, loc), (other, otherloc)):
             rt.run('sol_refresh_country_substitution', owner)
-            rt.run('sol_compute_substitute_unit_spending', location)
+            spending = rt.measure_unit_spending(location)
+            by_location[location] = spending['nobles']
             expected = 10 * owner.variables['sol_good_effective_cloth'] + 20 * owner.variables['sol_good_effective_leather']
-            self.assertAlmostEqual(location.variables['sol_unit_spending_nobles'], expected)
+            self.assertAlmostEqual(spending['nobles'], expected)
             self.assertFalse(location.local)
-        self.assertLess(loc.variables['sol_unit_spending_nobles'], otherloc.variables['sol_unit_spending_nobles'])
+        self.assertLess(by_location[loc], by_location[otherloc])
         loc.market = None
-        rt.run('sol_compute_substitute_unit_spending', loc)
-        self.assertEqual(loc.variables['sol_unit_spending_nobles'], 0)
+        spending = rt.measure_unit_spending(loc)
+        self.assertEqual(spending['nobles'], 0)
 
     def test_periodic_refresh_rebuilds_market_population_and_external_inputs(self):
         rt, country, loc = self.fixture({'cloth': .5, 'leather': 1})
@@ -568,7 +695,7 @@ class SubstitutionTests(unittest.TestCase):
         rt.run('sol_refresh_country_substitution', country)
         check_hud()
         self.assertNotAlmostEqual(rt.auto_strength('cloth', country), before)
-        self.assertAlmostEqual(country.variables['sol_sub_external_cloth'], .25)
+        self.assertNotIn('sol_sub_external_cloth', country.variables)
         self.assertAlmostEqual(country.variables['sol_good_effective_cloth'],
                                .25 + rt.auto_strength('cloth', country))
         rt.run('sol_clear_country_substitution', country)
@@ -610,8 +737,8 @@ class SubstitutionTests(unittest.TestCase):
         pp = Runtime(_compat_good_rows(), removed_goods={'lumber'})
         pp.maps[('sol_market_good_spending_nobles_silk', id(loc.market))] = 3
         pp.maps[('sol_market_good_spending_nobles_lumber', id(loc.market))] = 999
-        pp.run('sol_compute_substitute_unit_spending', loc)
-        self.assertEqual(loc.variables['sol_unit_spending_nobles'], 3)
+        spending = pp.measure_unit_spending(loc)
+        self.assertEqual(spending['nobles'], 3)
 
     def test_commoner_condiments_substitute_with_no_sugar(self):
         for pops in ({'peasants': 100}, {'laborers': 100}, {'soldiers': 100},
@@ -659,7 +786,8 @@ class SubstitutionTests(unittest.TestCase):
         for magnitude in (.01999, .02, .02001):
             for sign in (-1, 1):
                 with self.subTest(magnitude=magnitude, sign=sign):
-                    country.variables.update(sol_sub_size_cloth=.4, sol_sub_external_cloth=magnitude,
+                    rt.local_context['sol_sub_external_cloth'] = magnitude
+                    country.variables.update(sol_sub_size_cloth=.4,
                                              sol_sub_multiplier_cloth=1+sign, sol_substitute_max_size=0)
                     rt.execute(refresh[start:stop], country)
                     size = sign*magnitude if magnitude >= .02 else 0
@@ -671,8 +799,8 @@ class SubstitutionTests(unittest.TestCase):
                         self.assertEqual(rt.value('sol_substitute_cloth_scale', country), size)
                         self.assertEqual(rt.auto_strength('cloth', country), size)
                     rt.maps.pop(('sol_country_market_spending_owner', id(loc.market)), None)
-                    rt.run('sol_compute_substitute_unit_spending', loc)
-                    self.assertAlmostEqual(loc.variables['sol_unit_spending_nobles'], 10*(magnitude + size))
+                    spending = rt.measure_unit_spending(loc)
+                    self.assertAlmostEqual(spending['nobles'], 10*(magnitude + size))
 
     def test_engel_targets_and_published_sizes_across_prices_and_shortages(self):
         # The current beta algorithm observes fixed-reference targets. The old
@@ -706,11 +834,11 @@ class SubstitutionTests(unittest.TestCase):
             for pop in POPS:
                 rt.maps[(f'sol_market_good_spending_{pop}_{good}', id(loc.market))] = quantities[pop] * price
         rt.sum_base_spending(loc.market)
-        rt.run('sol_compute_substitute_unit_spending', loc)
+        spending = rt.measure_unit_spending(loc)
         for pop in POPS:
             expected = sum(quantities[pop] * price * country.variables.get('sol_good_effective_' + good, 1)
                            for good, price, quantities in self.rows)
-            self.assertAlmostEqual(loc.variables['sol_unit_spending_' + pop], expected)
+            self.assertAlmostEqual(spending[pop], expected)
         self.assertFalse(rt.local_context)
 
     def test_whole_group_invariants_for_generated_targets(self):

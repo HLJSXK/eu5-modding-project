@@ -62,9 +62,12 @@ class SolverRuntime(Runtime):
         driver = self.source["sol_solve_country_pop_demand_solver"]
         start = max(i for i, n in enumerate(driver) if n.key == "set_variable"
                     and n.value[0].value == "sol_country_demand_anchor_count")
-        assert driver[-1].key == "sol_country_demand_log_refresh"
-        assert any(n.key == "every_owned_location" for n in driver[-2].value)
-        self.source["replay_matrix"] = driver[start:-2]
+        # Sample the published matrix at the kernel boundary. The complete
+        # driver releases it after applying the result and logging the strategy.
+        assert driver[-1].key in ("sol_country_demand_log_refresh", "sol_clear_country_solver_scratch")
+        apply = next(i for i in range(start, len(driver)) if driver[i].key == "if" and
+                     any(n.key == "every_owned_location" for n in driver[i].value))
+        self.source["replay_matrix"] = driver[start:apply]
         dispatch = next(n for n in self.source["sol_solve_country_pop_demand"] if n.key == "if" and any(
             child.key == "sol_solve_country_pop_demand_raw_only" for child in n.value))
         self.size_gate = next(n.value for n in dispatch.value if n.key == "limit")
@@ -107,6 +110,8 @@ class SolverRuntime(Runtime):
 
     def value(self, node, scope, initial=0):
         if isinstance(node, str):
+            if node.startswith("owner.var:"):
+                return self.value(node[6:], scope.owner)
             if node.startswith("var:"):
                 return scope.variables[node[4:]]
             if node.startswith("local_var:"):
@@ -122,6 +127,8 @@ class SolverRuntime(Runtime):
             elif op.key == "subtract": value -= rhs
             elif op.key == "multiply": value = self.multiply(value, rhs)
             elif op.key == "divide": value = self.divide(value, rhs)
+            elif op.key == "min": value = max(value, rhs)
+            elif op.key == "max": value = min(value, rhs)
             else: raise AssertionError(op.key)
         return value
 
@@ -187,6 +194,63 @@ class SolverReplayTests(unittest.TestCase):
     def setUpClass(cls):
         cls.before = SolverRuntime(BASELINE)
         cls.after = SolverRuntime(None)
+
+    def test_r51_location_order_confidence_and_assignment_at_five_decimals(self):
+        old = SolverRuntime("7e4bafdb")
+        new = SolverRuntime(None)
+        demand = old.source["sol_compute_location_pop_demand"]
+        start = next(i for i, n in enumerate(demand) if n.key == "set_variable"
+                     and n.value[0].value == "sol_location_baseline_total_spending")
+        end = next(i for i in range(start, len(demand)) if demand[i].key == "remove_local_variable")
+        old.source["r51_shares"] = demand[start:end]
+        for rt, preparation in ((old, ("r51_shares", "sol_location_prepare_demand_class_scores")),
+                                (new, ("sol_location_prepare_demand_confidence",))):
+            for name in (*preparation, "sol_location_assign_demand_class"):
+                rt.bind(name, ())
+        # Identical scores, clipped scores, tiny positive weights, a large
+        # commoner/tribesmen pool, and both sides of the eligibility thresholds.
+        rows = [(17001, 17002, 17003, 33000, 77, 150001),
+                (15000, 15000, 15000, 10000, 5000, UNIT),
+                (1100000, 0, 0, 3, 5, 12345), (0, 0, 0, 1, 0, UNIT * 2),
+                (2, 1, 7, 409876, 36891, 69601), (0, 0, 0, 0, 0, UNIT),
+                (0, 1, 0, 0, 0, UNIT), (1, 10, 100, 1000, 5, 0)]
+        def classify(rt):
+            country = Scope("country")
+            for c, (basis, share) in enumerate(zip(ESTATES, (14003, 1000, 8906, 76091)), 1):
+                country.variables["sol_country_share_" + basis] = share
+                country.variables["sol_country_class_normalizer_" + basis] = max(2000, share)
+                country.variables[f"sol_country_class_target_capacity_{c}"] = c * 33107
+                country.variables[f"sol_country_class_baseline_total_{c}"] = 0
+            country.variables["sol_country_class_balance_weight"] = 7109
+            eligible = []
+            for index, (*spending, raw) in enumerate(rows):
+                site = Scope("location", owner=country)
+                for basis, amount in zip((*ESTATES[:3], "commoners", "tribesmen"), spending):
+                    site.variables[f"sol_location_{basis}_base_spending"] = amount
+                site.variables.update(sol_location_raw_demand_scale=raw, sol_location_base_total_spending=sum(spending))
+                if rt is old:
+                    rt.local_context["sol_location_lower_base_spending"] = sum(spending[-2:])
+                    rt.run("r51_shares", site)
+                    rt.local_context.clear()
+                    rt.run("sol_location_prepare_demand_class_scores", site)
+                else:
+                    rt.run("sol_location_prepare_demand_confidence", site)
+                weight = site.variables.get("sol_location_baseline_total_spending", 0)
+                if weight > 1:
+                    eligible.append((index, site.variables["sol_location_demand_class_confidence"], weight, site))
+                self.assertFalse(rt.local_context)
+            result = []
+            for index, confidence, weight, site in sorted(eligible, key=lambda item: -item[1]):
+                rt.run("sol_location_assign_demand_class", site)
+                cls = site.variables["sol_location_demand_class"] // UNIT
+                if cls:
+                    country.variables[f"sol_country_class_baseline_total_{cls}"] += weight
+                result.append((index, confidence, weight, cls))
+                self.assertFalse(rt.local_context)
+            return result
+        expected = classify(old)
+        self.assertEqual(len(expected), 5)
+        self.assertEqual(classify(new), expected)
 
     def test_exact_zero_tie_and_raw_incumbent(self):
         matrix = [[int(r == c) for c in range(4)] for r in range(4)]
@@ -290,7 +354,8 @@ class SolverReplayTests(unittest.TestCase):
                 self.assertEqual(written, removed, path)
                 if path.name == "B_SOL_country_demand_solver.txt":
                     self.assertEqual(written, set(re.findall(r"\blocal_var:(\w+)", script)))
-                    self.assertEqual(removed, {n.value for n in drivers[1] if n.key == "remove_local_variable"})
+                    owners = [drivers[1], self.after.source["sol_country_demand_approx_prepare_country"]]
+                    self.assertEqual(removed, {n.value for body in owners for n in body if n.key == "remove_local_variable"})
 
     def test_saved_country_matrices(self):
         world = next((p / WORLD for p in (ROOT, *ROOT.parents) if (p / WORLD).is_file()), None)
@@ -302,6 +367,7 @@ class SolverReplayTests(unittest.TestCase):
             ("fixed-5", self.before, self.after),
             ("binary64", SolverRuntime(BASELINE, fixed=False), SolverRuntime(None, fixed=False)),
         ]:
+            round_52 = SolverRuntime("d9835ae6", fixed=mode == "fixed-5")
             strategies = Counter()
             factor_differences = residual_differences = 0
             skipped = 0
@@ -309,6 +375,7 @@ class SolverReplayTests(unittest.TestCase):
                 with self.subTest(mode=mode, country=record["id"], tag=record["tag"]):
                     expected = before.replay(record)
                     actual = after.replay(record)
+                    self.assertEqual(json.dumps(round_52.replay(record)), json.dumps(actual))
                     factor_differences += json.dumps(expected[0]) != json.dumps(actual[0])
                     residual_differences += json.dumps(expected[-1]) != json.dumps(actual[-1])
                     # Round-trip float representations also distinguish signed zero.

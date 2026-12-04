@@ -61,7 +61,7 @@ def load_countries(save_dir: Path) -> dict[str, dict]:
         return {}
 
     by_owner: dict[str, list[dict]] = {}
-    with path.open(encoding="utf-8") as fh:
+    with path.open(encoding="utf-8-sig", newline="") as fh:
         for row in csv.DictReader(fh):
             tag = (row.get("owner_tag") or "").strip()
             if not tag:
@@ -89,6 +89,9 @@ def load_countries(save_dir: Path) -> dict[str, dict]:
         # Matrix: raw-weighted base spending, one column per class.
         M = np.zeros((4, 4))
         for r in locs:
+            assignment = r.get("sol_location_demand_class")
+            if assignment is None or (not assignment.strip() and num(r, "sol_location_base_total_spending") > 0):
+                raise ValueError(f"{tag}: missing sol_location_demand_class. R5 saves retire class assignments after solving.")
             k = int(num(r, "sol_location_demand_class"))
             if not 1 <= k <= 4:
                 continue

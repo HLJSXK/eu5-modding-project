@@ -24,9 +24,11 @@ def test_wave_demand_multiplies_market_response_and_has_a_fashion_only_readout(t
     demand = f"global_{good}_pop_demand"
     actor.other_modifiers[demand] = .25
     runtime = Runtime(_load_good_rows())
+    runtime.target = target
     runtime.effects.update({n.key: n.value for n in parse(read(
         target, "in_game/common/scripted_effects/C_SOL_substitution.txt",
     ))})
+    runtime.load_gc(target)
     market = runtime.market(dict.fromkeys(CORE, 1.) | {good: .5}, supplied={good, peer})
     country = Scope("country")
     country.locations.append(Scope("location", owner=country, market=market, pops={"nobles": 100}))
@@ -47,14 +49,14 @@ def test_wave_demand_multiplies_market_response_and_has_a_fashion_only_readout(t
         runtime.run("sol_refresh_country_substitution", country)
 
         expected = expected_external * (2 / 3 if enabled else 1)
+        assert f"sol_sub_external_{good}" not in country.variables
         if enabled:
-            assert country.variables[f"sol_sub_external_{good}"] == pytest.approx(expected_external)
             assert country.variables[f"sol_sub_multiplier_{good}"] == pytest.approx(2 / 3)
             assert country.variables[f"sol_sub_multiplier_{peer}"] == pytest.approx(4 / 3)
             assert country.variables[f"sol_good_effective_{peer}"] == pytest.approx(4 / 3)
+            assert runtime.auto_strength(good, country) == pytest.approx(-expected_external / 3)
         else:
             assert runtime.auto_strength(good, country) == 0
-            assert f"sol_sub_external_{good}" not in country.variables
         assert country.variables[f"sol_good_effective_{good}"] == pytest.approx(expected)
         actor.other_modifiers[demand] = .25 + runtime.auto_strength(good, country)
         assert mirror.resolve(readout, actor, None) == pytest.approx(1 + bonus)
@@ -133,11 +135,16 @@ def test_native_demand_reaches_solver_and_raw_spending_closes_to_funds():
 
     assert country.variables["sol_good_effective_coffee"] == pytest.approx(base_coffee * 3.5)
     assert location.variables["sol_location_base_total_spending"] > base_spending
+    unit_spending = runtime.measure_unit_spending(location)
     for pop in POPS:
         expected = sum(runtime.maps[f"sol_market_good_spending_{pop}_{good}", id(market)]
                        * country.variables[f"sol_good_effective_{good}"] for good in CORE)
-        assert location.variables[f"sol_unit_spending_{pop}"] == pytest.approx(expected)
+        assert unit_spending[pop] == pytest.approx(expected)
+        assert f"sol_unit_spending_{pop}" not in location.variables
     budget = location.variables["sol_location_liquid_funds"]
     assert location.variables["sol_location_final_demand_scale"] * location.variables[
         "sol_location_base_total_spending"] == pytest.approx(budget)
-    assert country.variables["sol_country_baseline_spending_total"] == pytest.approx(budget)
+    assert country.variables["sol_country_base_spending_total"] == pytest.approx(
+        location.variables["sol_location_base_total_spending"]
+    )
+    assert "sol_country_baseline_spending_total" not in country.variables

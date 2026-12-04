@@ -796,3 +796,23 @@
   correction: Resolve each non-ScriptValue expression against .eu5-base/reference_official_defines/docs/data_types_*.txt, and prefer a vanilla .gui call site as corroboration, before accepting a prototype. Mocks are [expression regex, value] pairs applied ahead of evaluation, so a mocked expression never reaches the unknown-expression diagnostic regardless of whether its API exists.
   source: ai_gui_assessment/README.md:41-43; .eu5-base/ai_gui_assessment/renderer/run.py --mocks
   notes: Observed 2026-12-02 on the obsession situation redesign. All three prototypes reported zero unknown expressions, yet they disagreed about whether world member counts, a leading-country strength and capital-market supply were readable at all. Market.GetSupply( Arg0 ) and Market.GetDemand( Arg0 ) exist (data_types_uncategorized.txt:98532, 98052) and vanilla binds market entries through Market.GetMarketEntry(Goods.Self), so the pessimistic prototype was wrong, not the optimistic one. Zero unknown expressions proves only that the mocked surface is complete, never that it is legal.
+
+- id: sol_gc_country_admission_and_sparse_cache_lifecycle
+  pattern: null
+  detectability: advisory
+  category: script
+  scope: country
+  bad: Treating every landless country as outside SOL panel admission or clearing asynchronously published country and spending maps along with annual market outputs.
+  correction: Preserve every populated country admitted by the manual recalculation resolution. Compact from real live keys. Only the tables rebuilt inside the annual market loop may unconditionally drop their previous contents.
+  source: docs/knowledge/risk_cards/sol_market_cache_scope.md
+  notes: The manual resolution checks only population, the monthly situation panel checks population and human control, and native every_country_including_inactive covers historical country objects. The 2237.4.1 save also contains orphan keys with no country object.
+
+- id: sol_sparse_map_key_probe_before_creation
+  pattern: null
+  detectability: needs_parser
+  category: script
+  scope: any
+  bad: Testing a key in an uncreated global, regular or local variable map, including a key check wrapped in NOT.
+  correction: Test the matching has_*variable_map for the same map name and storage owner before the key trigger in an AND or limit. For first insertion, handle absence in the else branch of that complete membership check.
+  source: EU5 1.4.9 live error.log, jomini_script_system.cpp:256, SOL_state_gc.txt:1986 and :2062, A_SOL_economy_effects.txt:5849..6125 (Round 5.5).
+  notes: The reported global maps were gls_goods_countries and sparse gls_country_consumes_<good> tables including silk. The strict interpreter and scripts/validate.py also enforce the corresponding local and scoped guards.

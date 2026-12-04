@@ -69,19 +69,21 @@ class BudgetTests(unittest.TestCase):
                         runtime.maps[f"sol_market_good_spending_nobles_{good}", id(market)] = costs[good] if good in supplied else 0
                     runtime.sum_base_spending(market)
                     runtime.run("sol_refresh_country_substitution", country)
-                    runtime.run("sol_compute_substitute_unit_spending", location)
+                    spending_by_pop = runtime.measure_unit_spending(location)
 
                     expected_spending = 0.
                     for good in goods - kwargs.get("removed_goods", set()):
                         key = f"sol_sub_multiplier_{good}"
                         multiplier = expected[good]
                         self.assertAlmostEqual(country.variables[key], multiplier, msg=good)
-                        self.assertAlmostEqual(country.variables[f"sol_sub_external_{good}"], external[good])
+                        self.assertNotIn(f"sol_sub_external_{good}", country.variables)
                         delta = (multiplier - 1) * external[good]
                         effective = external[good] + (delta if abs(delta) >= .02 else 0)
+                        self.assertAlmostEqual(country.variables[f"sol_good_effective_{good}"], effective)
                         if good in supplied:
                             expected_spending += costs[good] * effective
-                    self.assertAlmostEqual(location.variables["sol_unit_spending_nobles"], expected_spending)
+                    self.assertAlmostEqual(spending_by_pop["nobles"], expected_spending)
+                    self.assertNotIn("sol_unit_spending_nobles", location.variables)
                     self.assertFalse(runtime.local_context)
 
     def test_market_price_counterexample_and_shortage_boundary(self):
@@ -171,6 +173,7 @@ class BudgetTests(unittest.TestCase):
 
     def test_fully_missing_supply_and_cache_refresh(self):
         runtime = Runtime(_load_good_rows())
+        runtime.load_gc("stable")
         runtime.effects["sol_oos_trace_global"] = []
         runtime.effects["sol_refresh_market_pop_demand_maps"] = shipped_market_refresh("stable")
         country = Scope("country")
@@ -183,8 +186,8 @@ class BudgetTests(unittest.TestCase):
             market.supply = supplied
             runtime.run("sol_refresh_market_pop_demand_maps", country)
             runtime.run("sol_refresh_country_substitution", country)
-            runtime.run("sol_compute_substitute_unit_spending", location)
-            self.assertAlmostEqual(location.variables["sol_unit_spending_nobles"], expected)
+            unit_spending = runtime.measure_unit_spending(location)
+            self.assertAlmostEqual(unit_spending["nobles"], expected)
             self.assertTrue(all(country.variables[f"sol_sub_multiplier_{g}"] == 1 for g in CORE))
             self.assertFalse(runtime.local_context)
 
