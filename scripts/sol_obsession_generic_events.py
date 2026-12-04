@@ -59,6 +59,11 @@ def satisfaction(estate, direction):
                   f"type = estate_type:{estate}_estate value = estate_satisfaction_mild_{direction}")
 
 
+def change_societal_value(axis, size, direction):
+    return inline("change_societal_value",
+                  f"type = {axis} value = societal_value_{size}_move_to_{direction}")
+
+
 def market_surge_key(good):
     return f"sol_obs_{good}_market_surge"
 
@@ -79,6 +84,9 @@ def templates(good):
     power_down = "add_government_power = government_power_extreme_penalty"
     burghers_down = satisfaction("burghers", "penalty")
     clergy_down = satisfaction("clergy", "penalty")
+    innovative = change_societal_value("traditionalist_vs_innovative", "minor", "right")
+    traditionalist = change_societal_value("traditionalist_vs_innovative", "minor", "left")
+    reformation = "current_age_or_later = { age = age_4_reformation }"
 
     if good == "tobacco":
         court_description = (
@@ -106,9 +114,10 @@ def templates(good):
         Event(("A Novelty at Court", "宫廷的新时尚"),
             court_description,
             "nobles", (f"{hot} < 0.45",),
-            (Option(("Introduce it at court.", "在宫廷中引入这种新风尚。"), (stance_up,)),
+            (Option(("Introduce it at court.", "在宫廷中引入这种新风尚。"), (stance_up, innovative)),
              Option(("The court has its own traditions.", "宫廷有宫廷的规矩，别搞这些花样。"),
-                    ("add_government_power = government_power_extreme_bonus", satisfaction("nobles", "penalty"))))),
+                    ("add_government_power = government_power_extreme_bonus", satisfaction("nobles", "penalty"),
+                     traditionalist)))),
         Event(("The Physicians' Debate", "医生的争论"),
             ("Physicians across the country have published conflicting opinions on {good}. One camp claims it sharpens "
              "the mind and aids the constitution, while the other warns that regular use causes sleeplessness and nervous agitation.",
@@ -123,9 +132,17 @@ def templates(good):
              "由于我国本地并不出产{good}，商人每进口一批货物，就会有大量白银流向国外。"
              "财政部门已经注意到这笔持续扩大的开支，但商人们警告称，加征关税只会打击本国的商业。"),
             "burghers", (f"{hot} >= 0.25", inline("NOT", producing)),
-            (Option(("Tax the imports.", "对这种进口商品加征关税。"), (gold_up, burghers_down)),
+            (Option(("Tax the imports.", "对这种进口商品加征关税。"), (
+                 gold_up, burghers_down,
+                 when(reformation, change_societal_value("mercantilism_vs_free_trade", "minor", "left")),
+                 block("else", change_societal_value("capital_economy_vs_traditional_economy", "minor", "right")),
+             )),
              Option(("Encourage people to spend less on it.", "鼓励民众减少在这方面的开销。"), (stance_down,)),
-             Option(("Leave trade alone.", "别去干扰自由贸易。"), (satisfaction("burghers", "bonus"), gold_down)))),
+             Option(("Leave trade alone.", "别去干扰自由贸易。"), (
+                 satisfaction("burghers", "bonus"), gold_down,
+                 when(reformation, change_societal_value("mercantilism_vs_free_trade", "minor", "right")),
+                 block("else", change_societal_value("capital_economy_vs_traditional_economy", "minor", "left")),
+             )))),
         Event(("Shortage in the Market", "市场短缺"),
             ("{good_cap} has nearly sold out across local markets, pushing the price of the remaining stock sharply higher. "
              "Ordinary buyers are complaining, and local officials are debating whether the state should step in.",
@@ -149,16 +166,21 @@ def templates(good):
              "市场附近接连开出了几家{venues}。客人们聚在这里享用{good}，交流旅途见闻、谈生意，也经常高谈阔论各种时政消息。"
              "地方治安官已经注意到了这些新去处。"),
             "burghers", (f"{hot} >= 0.20",),
-            (Option(("Let them be.", "随他们去吧。"), (stance_up,)),
+            (Option(("Let them be.", "随他们去吧。"), (stance_up, innovative)),
              Option(("Issue licenses and collect the fees.", "颁发营业许可，顺便收点费用。"), (gold_up, power_down)),
-             Option(("Crack down on these noisy gatherings.", "把这些聚众闲聊的场所管起来。"), ("add_stability = stability_mild_bonus", burghers_down)))),
+             Option(("Crack down on these noisy gatherings.", "把这些聚众闲聊的场所管起来。"),
+                    ("add_stability = stability_mild_bonus", burghers_down, traditionalist)))),
         Event(("Moral Criticism", "道德批评"),
             ("Several preachers have publicly condemned the craze for {good} as a wasteful habit. "
              "Town guilds and merchants counter that it is an honest livelihood and ask critics not to meddle in their business.",
              "不少布道者公开抨击追捧{good}是浪费时间与金钱的陋习。城里的行会和商人则反驳称，这只是一门正当生意，要求批评者不要随意干涉市民的生计。"),
             "clergy", (f"{hot} >= 0.30",),
-            (Option(("The preachers have a point.", "布道者说得有道理。"), (satisfaction("clergy", "bonus"), burghers_down)),
-             Option(("It is an honest trade; leave them alone.", "这只是正当生意，没什么可指责的。"), (satisfaction("burghers", "bonus"), clergy_down)),
+            (Option(("The preachers have a point.", "布道者说得有道理。"),
+                    (satisfaction("clergy", "bonus"), burghers_down,
+                     change_societal_value("spiritualist_vs_humanist", "minor", "left"))),
+             Option(("It is an honest trade; leave them alone.", "这只是正当生意，没什么可指责的。"),
+                    (satisfaction("burghers", "bonus"), clergy_down,
+                     change_societal_value("spiritualist_vs_humanist", "minor", "right"))),
              Option(("Use the outcry to cool the craze.", "借这个机会给这股风潮降降温。"), (stance_down,)))),
         Event(("Smuggling Under Restrictions", "管制下的走私"),
             ("Since restrictions were put in place, the {good} trade has moved underground. Inspectors know well enough "

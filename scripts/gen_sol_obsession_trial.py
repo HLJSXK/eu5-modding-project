@@ -166,19 +166,19 @@ def values(config, *, include_policy_modifiers):
                                when("exists = owner.religion", f"value = {num(profile.get('affinity', 1))}")
                                if channel == "remote_affinity" else "",
                                *(when(f"{religion_scope} ?= {{ group = religion_group:{religion} }}",
-                                      f"value = {num(value)}")
-                                 for religion, value in profile.get("religion_group", {}).items())))
+                                      f"value = {num(value)}", key="if" if index == 0 else "else_if")
+                                 for index, (religion, value) in enumerate(profile.get("religion_group", {}).items()))))
         tea_pivot = when(
             f"owner ?= {{ {obs('tea_mult_until')} > {MONTH} }}",
             f"value = {num(fixed['tea_pivot_multiplier'])}",
         ) if good == "tea" else ""
-        speed = (
-            when(f"owner ?= {{ has_variable = {obs(f'policy_{good}')} "
-                 f"{var(f'policy_{good}')} = {code} }}", f"multiply = {factor}",
-                 key="if" if code == -1 else "else_if")
-            for code, factor in ((-1, 0.65), (1, 1.35))
-        ) if include_policy_modifiers else ()
-        parts.append(block(obs(f"mult_{good}"), "value = 1", tea_pivot, *speed))
+        policy = f"policy_{good}"
+        speed = when(
+            f"owner ?= {{ has_variable = {obs(policy)} }}",
+            when(f"owner.{var(policy)} = -1", "multiply = 0.65"),
+            when(f"owner.{var(policy)} = 1", "multiply = 1.35", key="else_if"),
+        ) if include_policy_modifiers else ""
+        parts.append(block(obs(f"mult_{good}"), "value = 1", tea_pivot, speed))
         sub = when("has_owner = yes", f"add = owner.{obs(f'sub_{good}')}") if good in DRINKS else ""
         wine_load = config["params"]["preemption"] * (config["wine_background"]["value"] - 20)
         wine = when(invoke("wine_background"), f"add = {num(wine_load)}") if good in DRINKS else ""
@@ -224,35 +224,38 @@ def heat_effects(good):
     """Commit the heat transition and adjust country counts at the two thresholds."""
     heat = f"x_{good}"
     new = "$heat$"
-    old = loc("old_x")
     active = f"active_{good}"
-    changes = []
-    owner_changes = []
+    counters = []
     for threshold in (20, 45):
         count = f"hot{threshold}_{good}"
         inc = math_set(count, obs(count), ("add", 1), kind="")
         dec = math_set(count, obs(count), ("subtract", 1), ("min", 0), kind="")
-        changes += [
-            when(f"{old} < {threshold} {new} >= {threshold}", inc),
-            when(f"{old} >= {threshold} {new} < {threshold}", dec),
-        ]
-        owner_changes.append(when(f"{obs(heat)} >= {threshold}",
-                                 block("scope:loser ?=", dec), block("scope:winner ?=", inc)))
-    def commit(name, retire):
+        counters.append((threshold, inc, dec))
+
+    def commit(name, retire, old, *setup):
+        changes = []
+        for threshold, inc, dec in counters:
+            changes.extend([
+                when(f"{old} < {threshold} {new} >= {threshold}", block("owner ?=", inc)),
+                when(f"{old} >= {threshold} {new} < {threshold}", block("owner ?=", dec), key="else_if"),
+            ])
         return block(obs(name),
-              math_set("old_x", obs(heat)),
-              block("owner ?=", *changes),
+              *setup, *changes,
               when(f"{new} < {EPS}",
                    when(f"has_variable = {obs(heat)}", remove(heat), retire)),
-              when(f"{new} >= {EPS}", set_(heat, formula(new))),
-              local_cleanup("old_x"))
+              block("else", set_(heat, formula(new))),
+              local_cleanup("old_x") if setup else "")
 
     return [
-        commit(f"commit_heat_{good}", list_effect("remove_list_global_variable", active)),
+        commit(f"commit_heat_{good}", list_effect("remove_list_global_variable", active),
+               loc("old_x"), math_set("old_x", obs(heat))),
         commit(f"commit_heat_deferred_{good}",
-               list_effect("add_to_local_variable_list", f"retire_{good}")),
+               list_effect("add_to_local_variable_list", f"retire_{good}"), "$old_heat$"),
         block(obs(f"transfer_heat_{good}"),
-              when(f"has_variable = {obs(heat)}", *owner_changes)),
+              when(f"has_variable = {obs(heat)}",
+                   *(when(f"{obs(heat)} >= {threshold}",
+                          block("scope:loser ?=", dec), block("scope:winner ?=", inc))
+                     for threshold, inc, dec in counters))),
         block(obs(f"pulse_{good}"),
               when(f"{obs(f'f_{good}')} < 100",
                    math_set("new_x", obs(heat), ("add", loc("dose")), ("max", 100)),
@@ -310,6 +313,7 @@ def center_sync():
 def start(config):
     first, last = config["fixed"]["origin_start"]
     return block(obs("initialize"),
+        invoke("reset"),
         set_("initialized", 1, "global_"),
         set_("month", 0, "global_"), set_("tea_pivot_total", 0, "global_"),
         block("random_list", *(inline(1, set_("year_offset", year * 12, "local_"))
@@ -324,7 +328,10 @@ def start(config):
                      block("location", set_(f"mkt_origin_{good}", 1), set_(f"mkt_f_{good}", 100),
                            set_(f"mkt_x_{good}", 0), set_(f"mkt_contact_{good}", 20)),
                      block("every_location_in_market", set_(f"f_{good}", 100)))
-                for good in ("tea", "tobacco"))))
+                for good in ("tea", "tobacco"))),
+        when(block("capital ?=", block("market ?=", block("location ?=",
+                   "has_variable = sol_obs_mkt_origin_tea"))),
+             set_("incumbent", 2), set_("incumbent_since", 0), key="every_country"))
 
 
 def ignite(good, config, deferred):
@@ -333,13 +340,17 @@ def ignite(good, config, deferred):
     active = f"active_{good}"
     target_list = f"defer_{good}" if deferred else active
     commit = f"commit_heat_deferred_{good}" if deferred else f"commit_heat_{good}"
+    # The neighbor limit proves that its old heat is zero.
+    heat_args = {"heat": loc("ignition")}
+    if deferred:
+        heat_args["old_heat"] = 0
     return block("every_neighbor_location",
         block("limit", "has_owner = yes",
               f"NOT = {{ has_variable = {obs(f'x_{good}')} }}",
               f"{obs(f'f_{good}')} < 100"),
         math_set("ignition", strength,
                  ("multiply", obs(f"affinity_{good}")), ("multiply", obs(f"mult_{good}"))),
-        invoke(commit, inline_args(heat=loc("ignition"))),
+        invoke(commit, inline_args(**heat_args)),
         when(f"has_variable = {obs(f'x_{good}')}",
              list_effect(f"add_to_{'local' if deferred else 'global'}_variable_list", target_list)),
         local_cleanup("ignition"))
@@ -368,6 +379,10 @@ def policy_effects(good, *, include_policy_modifiers):
     policy = f"policy_{good}"
     stance = obs(f"stance_{good}")
     outcome = f"outcome_{good}"
+    fatigue = f"f_{good}"
+    saturate_fatigue = inline("NOT", f"{var(outcome)} = 1")
+    if good in DRINKS:
+        saturate_fatigue = block("OR", saturate_fatigue, f"{obs(f'cap_{good}')} < 1")
     clear = f"clear_policy_{good}"
     modifiers = [obs(f"{good}_{action}_mod") for action in POLICY_CODES] if include_policy_modifiers else []
     outcome_demand = f"apply_outcome_demand_{good}"
@@ -381,6 +396,8 @@ def policy_effects(good, *, include_policy_modifiers):
                    when(f"{stance} >= {STANCE_THRESHOLD}", set_(outcome, 1)),
                    when(f"{stance} <= {-STANCE_THRESHOLD}", set_(outcome, -1), key="else_if"),
                    block("else", set_(outcome, 0)), set_(f"outcome_month_{good}", MONTH),
+                   when(saturate_fatigue,
+                        when(f"{obs(fatigue)} < 100", set_(fatigue, 100), key="every_owned_location")),
                    clear_wave_demand(good) if include_policy_modifiers else "",
                    invoke(outcome_demand) if include_policy_modifiers else "")),
     ]
@@ -501,7 +518,11 @@ def country_effects(config, *, include_policy_modifiers):
     scalars = [
         when(f"{incumbent} = {code}",
              set_(f"cap_{other}", num(fixed["preemption_k_min"])),
-             set_(f"fscale_{other}", num(fixed["capacity_fatigue_floor"])),
+             when("\n".join((unresolved(other),
+                  block("NOT", block("AND", f"has_variable = {obs(f'outcome_{good}')}",
+                                     f"{var(f'outcome_{good}')} = 1")),
+                  f"{obs(f'wave_months_{other}')} < 240")),
+                  set_(f"fscale_{other}", num(fixed["capacity_fatigue_floor"]))),
              when(f"{loc(f'count20_{good}')} >= {loc('active_floor')}",
                   set_(f"sub_{other}", num(fixed["preemption_active_sub_cap"]))),
              when(f"{loc(f'count20_{good}')} < {loc('active_floor')} "
@@ -556,7 +577,7 @@ def smoothstep(value):
                    ("multiply", formula(3, ("subtract", formula(value, ("multiply", 2))))))
 
 
-def reaction(config, market=False):
+def reaction(config, *, market=False, uncapped=False):
     fixed = config["fixed"]
     dt = fixed["local_excitable_h"] * fixed["endogenous_time_scale"]
     if market:
@@ -564,33 +585,47 @@ def reaction(config, market=False):
     threshold = num(fixed["local_excitable_T"] * 100)
     x, f, dx, cap_x, cap_term = (loc(name) for name in ("x", "f", "dx", "cap_x", "cap_term"))
     heps = num(dt * fixed["local_excitable_eps"])
+    extra_losses = ()
+    fatigue_scaling = (("multiply", loc("fatigue_scale")),)
     if market:
         capacity = (math_set("cap_term", 100, ("subtract", x), ("multiply", "0.01")),)
         scale_cubic = when(f"{dx} < 0", change("dx", "multiply",
                            num(fixed["market_natural_cooling_scale"]), "local_"))
-        extra_losses = ()
     else:
-        capacity = (
-            math_set("cap_x", loc("capacity"), ("multiply", 100)),
-            when(f"{x} <= {cap_x}", math_set("cap_term", 1, ("subtract", formula(x, ("divide", cap_x))))),
-            block("else", math_set("cap_term", cap_x, ("subtract", x), ("multiply", "0.01"))),
-        )
         scale_cubic = when(f"{dx} >= 0", change("dx", "multiply", loc("gain"), "local_"))
-        extra_losses = (("subtract", formula(x, ("max", threshold), ("multiply", loc("barrier")),
-                                             ("multiply", "0.01"))),)
+        if uncapped:
+            capacity = ()
+            # Keep the original division before subtraction at five-decimal precision.
+            cap_term = formula(1, ("subtract", formula(x, ("divide", 100))))
+            fatigue_scaling = ()
+        else:
+            capacity = (
+                when(f"{x} <= {cap_x}", math_set("cap_term", 1, ("subtract", formula(x, ("divide", cap_x))))),
+                block("else", math_set("cap_term", cap_x, ("subtract", x), ("multiply", "0.01"))),
+            )
+            extra_losses = (("subtract", formula(x, ("max", threshold), ("multiply", loc("barrier")),
+                                                 ("multiply", "0.01"))),)
     # Apply small multipliers last so EU5 retains the low-heat cubic and fatigue gains.
-    return block(obs("market_substep" if market else "node_substep"),
+    kinetics = (
         *capacity,
         math_set("dx", x, ("multiply", cap_term), ("multiply", formula(x, ("subtract", threshold))),
                  ("multiply", "0.01")),
         scale_cubic,
         math_set("dx", dx, ("subtract", formula(f, ("multiply", x), ("multiply", "0.01"))), *extra_losses),
-        math_set("next_x", x, ("add", formula(dx, ("multiply", num(dt)))), ("min", 0), ("max", 100)),
-        math_set("f", f, ("add", formula(x, ("subtract", f), ("min", 0),
-                   ("multiply", loc("fatigue_scale")), ("multiply", heps))),
-                 ("min", f), ("max", 100)),
-        set_("x", formula(loc("next_x")), "local_"),
-        local_cleanup("dx", "next_x", "cap_term", *(("cap_x",) if not market else ())))
+    )
+    heat_delta = ("add", formula(dx, ("multiply", num(dt))))
+    fatigue = math_set("f", f, ("add", formula(x, ("subtract", f), ("min", 0),
+                                              *fatigue_scaling, ("multiply", heps))),
+                       ("min", f), ("max", 100))
+    if market:
+        return block(obs("market_substep"), *kinetics,
+                     math_set("next_x", x, heat_delta, ("min", 0), ("max", 100)), fatigue,
+                     set_("x", formula(loc("next_x")), "local_"),
+                     local_cleanup("dx", "next_x", "cap_term"))
+    return block(obs("node_substep_tobacco" if uncapped else "node_substep_capped"), *kinetics,
+                 # Skip full fatigue while retaining the legacy clamp for out-of-range inputs.
+                 when(f"{f} != 100", fatigue),
+                 math_set("x", x, heat_delta, ("min", 0), ("max", 100)))
 
 
 def market_effect(good, config):
@@ -746,9 +781,24 @@ def remote_effects(good, config):
 
 def node_effects(good, config):
     fixed = config["fixed"]
-    hot_fields = ("hot", "hot45") if good in DRINKS else ("hot",)
-    names = ("node_old", "x", "f", "gain", "capacity", "barrier", "fatigue_scale",
-             "adjacency", "market_dose", "new_x")
+    capped = good in DRINKS
+    hot_fields = ("hot", "hot45") if capped else ("hot",)
+    names = ("node_old", "x", "f", "affinity", "mult", "gain", "dx", "adjacency", "market_dose", "new_x")
+    profile = config["profiles"][good]
+    affinity = obs(f"affinity_{good}")
+    if not capped and not (profile.get("religion_group") or profile.get("culture")):
+        affinity = num(profile.get("affinity", 1))
+    node_values = ()
+    denominator = ()
+    if capped:
+        names += ("cap_x", "cap_term", "barrier", "fatigue_scale")
+        node_values = (
+            math_set("cap_x", f"owner.{obs(f'cap_{good}')}", ("multiply", 100)),
+            math_set("barrier", obs(f"barrier_{good}")),
+            math_set("fatigue_scale", f"owner.{obs(f'fscale_{good}')}"),
+        )
+        denominator = (("divide", formula(1, ("add", loc("barrier")))),)
+    substep = "node_substep_capped" if capped else "node_substep_tobacco"
     strength = num(fixed["any_hot_J"] * fixed["endogenous_time_scale"])
     heat = obs(f"x_{good}")
     active = f"active_{good}"
@@ -758,45 +808,48 @@ def node_effects(good, config):
     receive_adj = f"{f} < 100\n" + block(
         "any_neighbor_location", "has_owner = yes", f"has_variable = {heat}", f"var:{heat} >= 20",
     )
-    local_scale = formula(f"owner.{obs(f'fscale_{good}')}") if good in DRINKS else 1
-    capacity = f"owner.{obs(f'cap_{good}')}" if good in DRINKS else 1
     market_inc = lambda field: change(f"mkt_{field}_{good}", "add", 1)
+    old_world_reached = when(
+        "NOT = { has_global_variable = sol_obs_tobacco_old_world_reached }\n"
+        + block("OR", *(f"continent = continent:{continent}" for continent in ("europe", "asia", "africa"))),
+        set_("tobacco_old_world_reached", 1, "global_"),
+    ) if good == "tobacco" else ""
     return [
         block(obs(f"service_node_{good}"),
             when(f"has_owner = yes has_variable = {heat}",
-                 math_set("node_old", heat),
-                 set_("x", formula(loc("node_old")), "local_"),
+                 math_set("node_old", f"var:{heat}"),
+                 math_set("x", loc("node_old")),
                  math_set("f", obs(f"f_{good}")),
-                 math_set("gain", obs(f"gain_{good}")),
-                 math_set("capacity", capacity),
-                 math_set("barrier", obs(f"barrier_{good}")),
-                 set_("fatigue_scale", local_scale, "local_"),
+                 math_set("affinity", affinity),
+                 math_set("mult", obs(f"mult_{good}")),
+                 *node_values,
+                 math_set("gain", loc("affinity"), ("multiply", loc("mult")), *denominator),
                  ("\n".join([
-                     math_set("faith_norm", obs("affinity_coffee"), ("divide", 2)),
+                     math_set("faith_norm", loc("affinity"), ("divide", 2)),
                      change("fatigue_scale", "multiply", formula(loc("faith_norm")), "local_"),
                      when(f"{loc('node_old')} >= 20 {loc('faith_norm')} < 1",
                           change("fatigue_scale", "multiply", num(fixed["coffee_hot_fatigue_multiplier"]), "local_")),
-                     local_cleanup("faith_norm"),
                  ]) if good == "coffee" else ""),
                  set_("adjacency", 0, "local_"),
-                 when(receive_adj, math_set("adjacency", strength, ("multiply", obs(f"affinity_{good}")),
-                                           ("multiply", obs(f"mult_{good}")))),
-                 invoke("node_substep"), invoke("node_substep"),
+                 when(receive_adj, math_set("adjacency", strength, ("multiply", loc("affinity")),
+                                           ("multiply", loc("mult")))),
+                 invoke(substep), invoke(substep),
                  set_("market_dose", 0, "local_"),
                  block("market.location ?=", when(f"{f} >= 100",
-                       math_set("market_dose", obs(f"mkt_neg_{good}")), set_("adjacency", 0, "local_")),
+                       math_set("market_dose", obs(f"mkt_neg_{good}"))),
                        block("else", math_set("market_dose", obs(f"mkt_net_{good}")))),
                  when(f"{f} >= 100", set_("adjacency", 0, "local_")),
                  math_set("new_x", loc("x"),
                           ("add", formula(loc("gain"), ("multiply", loc("market_dose")))),
                           ("add", loc("adjacency")), ("min", 0), ("max", 100)),
                  when(f"{f} > {obs(f'f_{good}')}", set_(f"f_{good}", formula(f))),
-                 invoke(f"commit_heat_deferred_{good}", inline_args(heat=loc("new_x"))),
+                 invoke(f"commit_heat_deferred_{good}", inline_args(heat=loc("new_x"), old_heat=loc("node_old"))),
                  when(f"{loc('new_x')} >= 20",
+                      old_world_reached,
                       block("market ?=", block("location ?=", market_inc("hot"),
                             when(f"{loc('new_x')} >= 45", market_inc("hot45")) if good in DRINKS else "")),
                       ignite(good, config, deferred=True)),
-                 local_cleanup(*names)),
+                 local_cleanup(*names, *(("faith_norm",) if good == "coffee" else ()))),
             block("else", when(f"has_variable = {heat}", remove(f"x_{good}")),
                   list_effect("add_to_local_variable_list", retire))),
         block(obs(f"service_{good}"),
@@ -861,9 +914,17 @@ def world_totals(good):
 
 def effects(config, *, include_policy_modifiers):
     parts = [
-        start(config), *center_sync(), *country_effects(config, include_policy_modifiers=include_policy_modifiers),
+        start(config),
+        block(obs("reset"), "# Clear global origin milestones before initializing the runtime.",
+              *(when(f"has_global_variable = {obs(name)}", remove(name, "global_"))
+                for name in ("coffee_origin_done", "tobacco_old_world_reached"))),
+        *center_sync(), *country_effects(config, include_policy_modifiers=include_policy_modifiers),
         coffee_origin(config),
-        reaction(config), reaction(config, market=True),
+        block(obs("node_substep"),
+              "# Standalone callers provide capacity and get clean scratch locals.",
+              math_set("cap_x", loc("capacity"), ("multiply", 100)),
+              invoke("node_substep_capped"), local_cleanup("cap_x", "dx", "cap_term")),
+        reaction(config), reaction(config, uncapped=True), reaction(config, market=True),
         block(obs("transfer_owner"), *(invoke(f"transfer_heat_{good}") for good in GOODS)),
     ]
     for good in GOODS:

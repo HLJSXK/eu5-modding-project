@@ -87,12 +87,14 @@ class Policy:
 
 
 POLICIES = (
-    Policy("restrict", ("import_efficiency = -0.05", "stability_cost_efficiency = -0.10"),
+    Policy("restrict", ("import_efficiency = -0.05", "stability_cost_efficiency = -0.10",
+                        "monthly_towards_traditionalist = societal_value_tiny_monthly_move"),
            ("Restrict", "严管"),
            ("Restrict {good} consumption. Spread slows by 35%, [import_efficiency|e] falls by 5%, and stability "
-            "investment efficiency falls by 10%. Unsettled [sol_obs_stance|e] falls by 1.5 each month.",
+            "investment efficiency falls by 10%. Unsettled [sol_obs_stance|e] falls by 1.5 each month. "
+            "Societal values shift slightly toward Traditionalist each month.",
             "限制{good}消费会使传播速度降低35%。[import_efficiency|e]降低5%，维稳效率降低10%。"
-            "尚未定型时，[sol_obs_stance|e]每月降低1.5。"),
+            "尚未定型时，[sol_obs_stance|e]每月降低1.5。社会价值观每月略微向守旧偏移。"),
            ("We have restricted {good} consumption.", "我们已限制{good}消费。")),
     Policy("ignore", (),
            ("Ignore", "忽视"),
@@ -100,12 +102,14 @@ POLICIES = (
             "Unsettled [sol_obs_stance|e] follows local conditions.",
             "结束当前的{good}[sol_obs_policy|e]并移除其修正。尚未定型时，[sol_obs_stance|e]随当地条件变化。"),
            ("We have ended our policy on {good}.", "我们已结束当前的{good}政策。")),
-    Policy("promote", ("import_efficiency = 0.05",),
+    Policy("promote", ("import_efficiency = 0.05",
+                       "monthly_towards_innovative = societal_value_tiny_monthly_move"),
            ("Promote", "促进"),
            ("Promote {good} consumption. Spread accelerates by 35% and [import_efficiency|e] rises by 5%. "
-            "Unsettled [sol_obs_stance|e] rises by 1.5 each month.",
+            "Unsettled [sol_obs_stance|e] rises by 1.5 each month. "
+            "Societal values shift slightly toward Innovative each month.",
             "促进{good}消费会使传播速度提高35%，[import_efficiency|e]提高5%。"
-            "尚未定型时，[sol_obs_stance|e]每月提高1.5。"),
+            "尚未定型时，[sol_obs_stance|e]每月提高1.5。社会价值观每月略微向创新偏移。"),
            ("We have promoted {good} consumption.", "我们已开始促进{good}消费。")),
 )
 GOOD_NAMES = {
@@ -143,11 +147,12 @@ CONCEPTS = {
     "sol_obs_stance": (
         "generic_actions/sol_obs_policy_ignore", ("Fashion Stance", "风尚立场"),
         ("National stance starts at 0 and ranges from −100 to +100. It changes monthly with [sol_obs_policy|e], "
-         "domestic spread, capital [market|e] supply and demand, local affinity, and [sol_obs_incumbency|e]. "
+         "domestic spread, capital [market|e] supply and demand, local affinity, [sol_obs_incumbency|e], "
+         "and [societal_value|e]s. "
          "Each month, 1% of the current stance decays toward 0. Reaching either extreme immediately locks the "
          "[sol_obs_outcome|e].",
          "国家立场从0开始，范围为−100至+100。每月变化取决于[sol_obs_policy|e]、国内普及、"
-         "首都[market|e]供需、当地偏好与[sol_obs_incumbency|e]。当前立场每月向0回调1%。"
+         "首都[market|e]供需、当地偏好、[sol_obs_incumbency|e]与[societal_value|e]。当前立场每月向0回调1%。"
          "达到−100或+100时立即锁定[sol_obs_outcome|e]。"),
     ),
     "sol_obs_outcome": (
@@ -179,9 +184,11 @@ CONCEPTS = {
         "generic_actions/sol_obs_policy_promote", ("Fashion Policy", "风尚政策"),
         ("A country can Restrict, Ignore, or Promote a fashion. It starts at Ignore, and each switch costs "
          "20 [political_influence|e]. Active policies shift unsettled [sol_obs_stance|e], change domestic spread, "
-         "and affect [import_efficiency|e] and [stability_investment|e] efficiency.",
+         "and affect [import_efficiency|e] and [stability_investment|e] efficiency. "
+         "Each month, Restrict shifts [societal_value|e]s slightly toward Traditionalist and Promote toward Innovative.",
          "国家可选择严管、忽视或促进，初始为忽视。每次切换消耗20点[political_influence|e]。"
-         "生效的政策会改变尚未定型的[sol_obs_stance|e]、国内传播速度、[import_efficiency|e]及[stability_investment|e]的维稳效率。"),
+         "生效的政策会改变尚未定型的[sol_obs_stance|e]、国内传播速度、[import_efficiency|e]及[stability_investment|e]的维稳效率。"
+         "严管使[societal_value|e]每月略微向守旧偏移，促进则使其向创新偏移。"),
     ),
     "sol_obs_incumbency": (
         "trade_goods/icon_goods_tea", ("Drink Incumbency", "饮品先占"),
@@ -223,6 +230,7 @@ def situation(good):
     quiet = f"sit_quiet_months_{good}"
     ended = f"sit_ended_{good}"
     wave = f"has_variable = sol_obs_wave_seen_{good}"
+    origin_gate = {"coffee": "coffee_origin_done", "tobacco": "tobacco_old_world_reached"}.get(good)
     return block(obs(good),
         "monthly_spawn_chance = monthly_spawn_chance_unique",
         block("can_start",
@@ -237,7 +245,7 @@ def situation(good):
                     f"global_var:{obs(age)} >= 240",
                     f"has_global_variable = {obs(quiet)}",
                     f"global_var:{obs(quiet)} >= 24",
-                    "has_global_variable = sol_obs_coffee_origin_done" if good == "coffee" else ""))),
+                    f"has_global_variable = {obs(origin_gate)}" if origin_gate else ""))),
         block("visible", invoke(f"country_visible_{good}")),
         block("on_start", set_(age, 0, "global_"), set_(quiet, 0, "global_")),
         block("on_monthly",
@@ -373,7 +381,7 @@ class LegacyEvent:
     estate: str
     title: tuple[str, str]
     description: tuple[str, str]
-    options: tuple[tuple[tuple[str, str], str], ...]
+    options: tuple[generic_events.Option, ...]
 
     @property
     def key(self):
@@ -390,9 +398,12 @@ LEGACY_EVENTS = {
              "咖啡馆早已成为城市生活的一部分。商人带着账本，学者带着书信和报纸，聚在桌边交换消息。"
              "许多远洋航运的传闻和新的商业合作，都是从这里开始的。"),
             (
-                (("A sign of a lively country.", "这正是我们国家充满活力的体现。"), "add_prestige = prestige_mild_bonus"),
-                (("Show our support for the burghers.", "多给市民阶层一些支持。"),
-                 generic_events.satisfaction("burghers", "bonus")),
+                generic_events.Option(("A sign of a lively country.", "这正是我们国家充满活力的体现。"), (
+                    "add_prestige = prestige_mild_bonus",
+                    generic_events.change_societal_value("traditionalist_vs_innovative", "tiny", "right"),
+                )),
+                generic_events.Option(("Show our support for the burghers.", "多给市民阶层一些支持。"),
+                                      (generic_events.satisfaction("burghers", "bonus"),)),
             ),
         ),
         LegacyEvent(
@@ -403,10 +414,18 @@ LEGACY_EVENTS = {
              "昨晚，一首讽刺政府新政策的打油诗在咖啡馆里迅速传开，天亮后街头就已经有人在兜售印本。"
              "治安官表示，只要拨出一笔经费展开调查，就能把印书人抓出来。"),
             (
-                (("Pay for discreet inquiries and shut it down.", "花钱查出幕后黑手，把事情压下去。"),
-                 "change_gold_effect = { scale = -2 }"),
-                (("Forget it—people never stop talking after coffee anyway.", "算了吧，喝了咖啡的人嘴本来就停不下来。"),
-                 "add_government_power = government_power_extreme_penalty"),
+                generic_events.Option(("Pay for discreet inquiries and shut it down.", "花钱查出幕后黑手，把事情压下去。"), (
+                    "change_gold_effect = { scale = -2 }",
+                    when("current_age_or_later = { age = age_5_absolutism }",
+                         generic_events.change_societal_value("absolutism_vs_liberalism", "tiny", "left")),
+                    block("else", generic_events.change_societal_value("traditionalist_vs_innovative", "tiny", "left")),
+                )),
+                generic_events.Option(("Forget it—people never stop talking after coffee anyway.", "算了吧，喝了咖啡的人嘴本来就停不下来。"), (
+                    "add_government_power = government_power_extreme_penalty",
+                    when("current_age_or_later = { age = age_5_absolutism }",
+                         generic_events.change_societal_value("absolutism_vs_liberalism", "tiny", "right")),
+                    block("else", generic_events.change_societal_value("spiritualist_vs_humanist", "tiny", "right")),
+                )),
             ),
         ),
     ),
@@ -419,8 +438,15 @@ LEGACY_EVENTS = {
              "在贵族宅邸里，正式议事之前先奉上一杯茶已经成为固定习惯。即使原本心存芥蒂的各方，在茶席上也大多愿意保持礼貌。"
              "有人建议在接待外国使节时也沿用这套礼仪。"),
             (
-                (("A cup of tea does calm people down.", "多喝点茶，大家火气都能小不少。"), "add_stability = stability_mild_bonus"),
-                (("Receive foreign envoys with tea.", "用我们的茶礼款待外国使节。"), "add_prestige = prestige_mild_bonus"),
+                generic_events.Option(("A cup of tea does calm people down.", "多喝点茶，大家火气都能小不少。"), (
+                    "add_stability = stability_mild_bonus",
+                    generic_events.change_societal_value("individualism_vs_communalism", "tiny", "right"),
+                )),
+                generic_events.Option(("Receive foreign envoys with tea.", "用我们的茶礼款待外国使节。"), (
+                    "add_prestige = prestige_mild_bonus",
+                    when("current_age_or_later = { age = age_3_discovery }",
+                         generic_events.change_societal_value("outward_vs_inward", "tiny", "left")),
+                )),
             ),
         ),
         LegacyEvent(
@@ -431,9 +457,10 @@ LEGACY_EVENTS = {
              "最近几批运抵市场的茶叶价格偏高，乡村零售商也跟着抬了价。"
              "对于早已把喝茶当成日常习惯的普通家庭来说，这笔额外开销引发了不少怨言。"),
             (
-                (("Use treasury funds to steady the price.", "由国库出资补贴，平抑茶价。"), "change_gold_effect = { scale = -2 }"),
-                (("Prices rise and fall; the state cannot fix everything.", "市场价格总有起伏，政府管不了那么多。"),
-                 generic_events.satisfaction("peasants", "penalty")),
+                generic_events.Option(("Use treasury funds to steady the price.", "由国库出资补贴，平抑茶价。"),
+                                      ("change_gold_effect = { scale = -2 }",)),
+                generic_events.Option(("Prices rise and fall; the state cannot fix everything.", "市场价格总有起伏，政府管不了那么多。"),
+                                      (generic_events.satisfaction("peasants", "penalty"),)),
             ),
         ),
     ),
@@ -446,9 +473,12 @@ LEGACY_EVENTS = {
              "税务官报告称，近几年烟草税的征收非常稳定。即便在其他收入吃紧的月份，这笔钱也能按时入库。"
              "不过，烟草商联合上书，希望在货船延误时能宽限几天缴税期限。"),
             (
-                (("Collect every coin for the treasury!", "按规定全额收归国库！"), "change_gold_effect = { scale = 2 }"),
-                (("Give the tobacco merchants a little leeway.", "给烟草商留点周转余地。"),
-                 generic_events.satisfaction("burghers", "bonus")),
+                generic_events.Option(("Collect every coin for the treasury!", "按规定全额收归国库！"),
+                                      ("change_gold_effect = { scale = 2 }",)),
+                generic_events.Option(("Give the tobacco merchants a little leeway.", "给烟草商留点周转余地。"), (
+                    generic_events.satisfaction("burghers", "bonus"),
+                    generic_events.change_societal_value("capital_economy_vs_traditional_economy", "tiny", "left"),
+                )),
             ),
         ),
         LegacyEvent(
@@ -460,9 +490,12 @@ LEGACY_EVENTS = {
              "一名搬运工在木料堆旁随手磕掉烟斗里的余烬，结果引燃了旁边的货棚。尽管火势最终被扑灭，但还是造成了不小的损失。"
              "货栈老板请求官府拨款添置消防设备，地方官则要求在仓库附近严禁吸烟。"),
             (
-                (("Fund new fire pumps and buckets.", "拨款添置消防水泵和水桶。"), "change_gold_effect = { scale = -2 }"),
-                (("No smoking near the warehouses from now on!", "以后货栈附近一律不准抽烟！"),
-                 generic_events.satisfaction("burghers", "penalty")),
+                generic_events.Option(("Fund new fire pumps and buckets.", "拨款添置消防水泵和水桶。"),
+                                      ("change_gold_effect = { scale = -2 }",)),
+                generic_events.Option(("No smoking near the warehouses from now on!", "以后货栈附近一律不准抽烟！"), (
+                    generic_events.satisfaction("burghers", "penalty"),
+                    generic_events.change_societal_value("traditionalist_vs_innovative", "tiny", "left"),
+                )),
             ),
         ),
     ),
@@ -503,8 +536,8 @@ def legacy_event(good, event):
                  block("immediate",
                        inline("event_illustration_estate_effect", f"foreground = {estate} background = {estate}"),
                        inline("set_variable", f"name = {cooldown} value = yes years = 20")),
-                 *(block("option", f"name = {event.key}.{suffix}", effect)
-                   for suffix, (_, effect) in zip("ab", event.options)))
+                 *(block("option", f"name = {event.key}.{suffix}", *option.effects)
+                   for suffix, option in zip("ab", event.options)))
 
 
 def legacy_localization(language, index):
@@ -515,8 +548,8 @@ def legacy_localization(language, index):
                 f' {event.key}.title: "{event.title[index]}"',
                 f' {event.key}.desc: "{event.description[index]}"',
             ))
-            lines.extend(f' {event.key}.{suffix}: "{label[index]}"'
-                         for suffix, (label, _) in zip("ab", event.options))
+            lines.extend(f' {event.key}.{suffix}: "{option.label[index]}"'
+                         for suffix, option in zip("ab", event.options))
     return "\n".join(lines) + "\n"
 
 
@@ -604,8 +637,8 @@ def stance_values(good):
     affinity = obs(f"affinity_{good}")
     stance = obs(f"stance_{good}")
     natural = obs(f"natural_stance_{good}")
-    spread, market, culture, decay = components = tuple(
-        obs(f"stance_{field}_{good}") for field in ("spread", "market", "culture", "decay")
+    spread, market, culture, values, decay = components = tuple(
+        obs(f"stance_{field}_{good}") for field in ("spread", "market", "culture", "values", "decay")
     )
     resistance = f"{affinity} < 0.9"
     if good in DRINKS:
@@ -623,6 +656,12 @@ def stance_values(good):
                      when(f"capital ?= {{ {resistance} }}", "add = -0.25", key="else_if"),
                      when(f"sol_obs_incumbent = {2 if good == 'coffee' else 1}", "add = -0.5")
                      if good in DRINKS else ""))
+    yield block(values, "value = 0",
+                when("exists = this",
+                     inline("add", "value = societal_value:traditionalist_vs_innovative multiply = 0.003"),
+                     when("current_age_or_later = { age = age_3_discovery }",
+                          inline("subtract", "value = societal_value:outward_vs_inward multiply = 0.002"))),
+                "min = -0.5", "max = 0.5")
     yield block(decay, "value = 0",
                 when("exists = this", inline("subtract", f"value = {stance} multiply = 0.01")))
     yield block(natural, "value = 0", *(f"add = {component}" for component in components))
@@ -666,7 +705,15 @@ def ai_policy_values(good):
         )
     yield fallback_value(f"ai_roll_{good}", default=50)
     score = obs(f"ai_score_{good}")
-    yield block(score, f"value = sol_obs_ai_roll_{good}", block("add", "value = 0", *biases, "min = -35", "max = 35"))
+    yield block(score, f"value = sol_obs_ai_roll_{good}",
+                block("add", "value = 0", *biases, "min = -35", "max = 35"),
+                block("add", "value = 0",
+                      when("exists = this",
+                           inline("add", "value = societal_value:traditionalist_vs_innovative multiply = 0.12"),
+                           when("current_age_or_later = { age = age_3_discovery }",
+                                inline("subtract", "value = societal_value:outward_vs_inward multiply = 0.08")),
+                           inline("add", "value = societal_value:spiritualist_vs_humanist multiply = 0.05")),
+                      "min = -25", "max = 25"))
     yield block(obs(f"ai_target_{good}"), "value = 0",
                 when(f"{score} < 35", "value = -1"),
                 when(f"{score} > 65", "value = 1", key="else_if"))
@@ -896,7 +943,7 @@ def outcome_track(good, goods_icon):
         tooltip_row("SOL_OBS_COUNTRY_STANCE", f'{display_text("stance", good, "+=0")} / {STANCE_THRESHOLD}'),
         *(tooltip_row(f"SOL_OBS_TT_STANCE_{label}", display_text(f"stance_{component}", good, "+=2"))
           for label, component in (("POLICY", "policy"), ("SPREAD", "spread"), ("MARKET", "market"),
-                                   (culture, "culture"), ("DECAY", "decay"))),
+                                   (culture, "culture"), ("VALUES", "values"), ("DECAY", "decay"))),
     )
     nodes = (
         (-1, "rejection", POLICIES[0].texture, 84, "#R"),
@@ -1114,6 +1161,7 @@ LABELS = {
     "SOL_OBS_TT_STANCE_MARKET": ("Capital [market|e]", "首都[market|e]供需"),
     "SOL_OBS_TT_STANCE_INCUMBENCY": ("Affinity & [sol_obs_incumbency|e]", "文化偏好与[sol_obs_incumbency|e]"),
     "SOL_OBS_TT_STANCE_AFFINITY": ("Local Affinity", "当地文化偏好"),
+    "SOL_OBS_TT_STANCE_VALUES": ("Societal Values", "社会价值观"),
     "SOL_OBS_TT_STANCE_DECAY": ("Center Decay (1%)", "自然回中衰退 (1%)"),
     "SOL_OBS_STANCE_SETTLEMENT_TT": (
         f"Each month, [sol_obs_stance|e] changes by the sum above. At −{STANCE_THRESHOLD} or +{STANCE_THRESHOLD}, "
@@ -1229,6 +1277,12 @@ def localization(language):
             key_tt = "SOL_OBS_COFFEE_WAVE_SUBSIDES_TT"
             strings[key_tt] += ("也门开始传播咖啡热潮已满20年。" if chinese else
                                 " At least 20 years have passed since the wave was seeded in Yemen.")
+        elif good == "tobacco":
+            strings["SOL_OBS_TOBACCO_WAVE_SUBSIDES_TT"] = (
+                "烟草[sol_obs_wave|e]已传入旧世界，且已持续至少20年，连续24个月全球没有热潮活跃地点。" if chinese else
+                "The [sol_obs_wave|e] has reached the Old World, lasted at least 20 years, "
+                "and no location worldwide has had active heat for 24 consecutive months."
+            )
         wave_age = display_text("sit_years", good)
         participation = display_text("wave_years", good, "1")
         drift = display_text("stance_drift", good, "+=2")

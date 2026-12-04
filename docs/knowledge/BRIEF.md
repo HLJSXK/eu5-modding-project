@@ -17,8 +17,9 @@
 - The three Fashion situation panels share nine bilingual native game concepts, full-column spread and market tooltips, and a monthly stance breakdown driven by the same script values as the simulation. Observers without a selected country see world totals and a country-selection prompt.
 - The coffee, tea, and tobacco situations in stable and standalone show global reach, domestic spread, capital-market supply and demand, and national stance with a monthly drift tooltip. Stance settles immediately at −100 or +100. A qualifying local wave that cools before either threshold settles as Tradition, and awareness can persist for 24 months after settlement independently of global visibility.
 - Fashion situation maps and standalone heat map modes share a stone-grey baseline and the vanilla peak color for each good. Gold stripes show national Obsession and crimson stripes show Rejection. Tradition and unsettled countries display the heat gradient alone.
-- Restrict, Ignore, and Promote each cost 20 Political Influence to switch. Policy affects spread, trade efficiency and monthly stance alongside local conditions, and can be changed while the situation is visible after settlement. AI weighs historical tendencies against a persistent country roll. Eligible coffee incumbents get a country event offering a tea trade pivot or support for their coffee tradition.
+- Restrict, Ignore, and Promote each cost 20 Political Influence to switch. Policy affects spread, trade efficiency and monthly stance, and can be changed while the situation is visible after settlement. Restrict and Promote nudge societal values each month toward Traditionalist and Innovative, respectively. Societal values contribute to the monthly stance breakdown and AI policy scores alongside local conditions, historical tendencies, and the persistent AI roll. Eligible coffee incumbents get a country event offering a tea trade pivot or support for their coffee tradition.
 - Each Fashion situation rolls monthly for eleven bilingual, estate-illustrated events for eligible player countries. Each good has an 18-month shared event cooldown and eight one-time events. Shortages and smuggling can recur after 15 years. Bulk orders can recur after 10 years and add 10 demand for the good to a market whose center the country owns for 10 years.
+- Selected generic and legacy Fashion event options shift societal values by five and two points, respectively. Options that interact with age-locked axes check the current age and use an available axis as a fallback where specified.
 - Independent observer trial: `src/sol_obsession_trial/` targets EU5 1.4 with no mod dependencies. It runs monthly coffee, tea, and tobacco diffusion with both Plan C C.1 guards, three native heat map modes, and a console P0 probe. Cross-market transmission uses unified territorial and foreign merchant contact with uncapped merchant share at 0.35 times the offline Plan C contact rate.
 
 ## Historical Branch Boundary (2026-08-09)
@@ -841,9 +842,9 @@ Fourth case, tv_academy_world_debate_monthly_effect (scripts/philosophy_debate_c
 | --- | --- | --- | --- |
 | GUI Icons (`@xxx!`) | 381 | `data/index/icons.txt` | Use `@name!` in raw_text/text fields and YAML values |
 | Scripted Triggers | 579 | `data/index/scripted_triggers.txt` | Verify name before using in `trigger = { ... }` |
-| Scripted Effects | 938 | `data/index/scripted_effects.txt` | Verify name before using in `effect = { ... }` |
+| Scripted Effects | 941 | `data/index/scripted_effects.txt` | Verify name before using in `effect = { ... }` |
 | Static Modifiers | 2659 | `data/index/static_modifiers.txt` | Modifier name whitelist; validate.py checks these |
-| English Loc Keys | 1289 | `data/index/loc_keys_en.txt` | All defined EN keys; cross-check before adding duplicates |
+| English Loc Keys | 1290 | `data/index/loc_keys_en.txt` | All defined EN keys; cross-check before adding duplicates |
 
 ## Codegen Script Map
 

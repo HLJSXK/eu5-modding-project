@@ -1,6 +1,7 @@
 """Check generated situation packages and execute their lifecycle and policy scripts."""
 
 import codecs
+from functools import cache
 import json
 import re
 import struct
@@ -54,6 +55,8 @@ PLAQUE_TEXTURES = {
 }
 MEDALLION_STATES = ("rejection", "tradition", "obsession")
 GLOW_TEXTURE = "gfx/interface/sol_obs/sol_obs_medal_glow.dds"
+VANILLA = trial.ROOT / ".eu5-base/reference_game_files/game"
+AGE_NUMBERS = {"age_3_discovery": 3, "age_4_reformation": 4, "age_5_absolutism": 5}
 
 
 def read(target, path):
@@ -75,8 +78,50 @@ def prose_key(body):
     return text["text"]
 
 
+@cache
+def vanilla_societal_values():
+    axes = fields(parse((VANILLA / COMMON / "societal_values/00_default.txt").read_text(encoding="utf-8-sig")))
+    values = (VANILLA / "main_menu/common/script_values/default_values.txt").read_text(encoding="utf-8-sig")
+    constants = dict(re.findall(r"^\s*(societal_value_(?:tiny_monthly_move|(?:minor|tiny)_move_to_\w+)) = (\S+)", values, re.M))
+    return {axis: fields(body).get("age") for axis, body in axes.items()}, constants
+
+
 class SituationMirror(Mirror):
+    def __init__(self, *, age=1, **kwargs):
+        super().__init__(**kwargs)
+        self.age = age
+        self.societal_value_ages, constants = vanilla_societal_values()
+        self.values.update(constants)
+        self.societal_value_changes = []
+
+    def resolve(self, token, scope, prev):
+        if token.startswith("societal_value:"):
+            axis = token.removeprefix("societal_value:")
+            unlock = self.societal_value_ages[axis]
+            assert scope is not None, f"Missing country for {axis}"
+            assert unlock is None or self.age >= AGE_NUMBERS[unlock], f"{axis} is locked in age {self.age}"
+            return scope.links.get(token, 0)
+        return super().resolve(token, scope, prev)
+
+    def condition(self, item, scope, prev):
+        key, op, rhs = item
+        if key == "current_age_or_later":
+            assert op == "="
+            ((parameter, assignment, age),) = rhs
+            assert (parameter, assignment) == ("age", "=")
+            return self.age >= AGE_NUMBERS[age]
+        return super().condition(item, scope, prev)
+
     def effect(self, name, scope, prev=None):
+        if name == "change_societal_value":
+            axis = self.parameters["$type$"]
+            constant = self.parameters["$value$"]
+            assert constant in vanilla_societal_values()[1]
+            token = f"societal_value:{axis}"
+            delta = self.resolve(constant, scope, prev)
+            scope.links[token] = self.resolve(token, scope, prev) + delta
+            self.societal_value_changes.append((axis, delta))
+            return
         body = self.effects[name]
         if len(body) == 1 and body[0][0] == "custom_description":
             effects = (node for node in body[0][2] if node[0] not in ("text", "value"))
@@ -89,11 +134,12 @@ def situation_mirror(target="stable", **kwargs):
     mirror = SituationMirror(**kwargs)
     mirror.effects = fields(parse(read(target, EFFECTS)))
     mirror.effects.update(fields(parse(read(target, SITUATION_EFFECTS))))
+    mirror.effects["change_societal_value"] = ()
     for path in (RUNTIME_VALUES, VALUES):
         mirror.values.update(fields(parse(read(target, path))))
     mirror.triggers.update(fields(parse(read(target, TRIGGERS))))
     mirror.static_modifiers = {
-        modifier: {field: float(value) for field, _, value in effects if field != "game_data"}
+        modifier: {field: mirror.value(value, None, None) for field, _, value in effects if field != "game_data"}
         for modifier, _, effects in parse(read(target, MODIFIERS))
     }
     return mirror
@@ -160,7 +206,7 @@ def test_native_game_concepts_and_links(target):
         if texture.startswith(("situations/", "generic_actions/")):
             assert (icons / f"{texture}.dds").read_bytes()[:4] == b"DDS "
 
-    reference = trial.ROOT / ".eu5-base/reference_game_files/game/main_menu/common/game_concepts/00_game_concepts.txt"
+    reference = VANILLA / "main_menu/common/game_concepts/00_game_concepts.txt"
     vanilla = {node.key for node in parse_script(reference.read_text(encoding="utf-8-sig"))}
     for index, language in enumerate(("english", "simp_chinese"), 1):
         strings = localized(target, language)
@@ -176,6 +222,11 @@ def test_native_game_concepts_and_links(target):
         assert "[sol_obs_heat|e]" in runtime["SOL_OBS_MAP_COFFEE_TT"]
         assert "[sol_obs_heat|e]" in strings["SOL_OBS_MAP_COFFEE_HEAT"]
         assert strings["SOL_OBS_MAP_OUTCOME_OBSESSION"] == "[sol_obs_obsession|e]"
+        assert "[societal_value|e]" in strings["game_concept_sol_obs_stance_desc"]
+        policy_desc = strings["game_concept_sol_obs_policy_desc"]
+        assert "[societal_value|e]" in policy_desc
+        terms = ("每月", "守旧", "创新") if language == "simp_chinese" else ("Each month", "Traditionalist", "Innovative")
+        assert all(term in policy_desc for term in terms)
         if language == "simp_chinese":
             assert "维稳效率降低10%" in strings["sol_obs_coffee_restrict_desc"]
 
@@ -394,6 +445,21 @@ def test_market_surge_goods_demands(target):
     assert parse(read(target, GOODS_DEMAND)) == parse(demands)
 
 
+def assert_option_societal_shifts(mirror, actual, original, changes):
+    assert actual[:2] == original[:2]
+    original_body = original[2]
+    assert actual[2][:len(original_body)] == original_body
+    effects = actual[2][len(original_body):]
+    assert bool(effects) == bool(changes)
+    for age in range(1, 7):
+        mirror.age = age
+        mirror.societal_value_changes.clear()
+        country = Scope()
+        mirror.run(effects, country, None)
+        expected = [(axis, delta) for ages, axis, delta in changes if age in ages]
+        assert mirror.societal_value_changes == expected
+
+
 @pytest.mark.parametrize("target", situations.TARGETS)
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_all_generic_event_triggers_illustrations_and_options(target, good):
@@ -447,7 +513,21 @@ def test_all_generic_event_triggers_illustrations_and_options(target, good):
     )
     estates = ("burghers", "nobles", "clergy", "burghers", "peasants", "burghers", "burghers", "clergy",
                "burghers", "burghers", "burghers")
+    all_ages = range(1, 7)
+    changes = {
+        (2, "a"): ((all_ages, "traditionalist_vs_innovative", 5),),
+        (2, "b"): ((all_ages, "traditionalist_vs_innovative", -5),),
+        (4, "a"): ((range(1, 4), "capital_economy_vs_traditional_economy", 5),
+                   (range(4, 7), "mercantilism_vs_free_trade", -5)),
+        (4, "c"): ((range(1, 4), "capital_economy_vs_traditional_economy", -5),
+                   (range(4, 7), "mercantilism_vs_free_trade", 5)),
+        (7, "a"): ((all_ages, "traditionalist_vs_innovative", 5),),
+        (7, "c"): ((all_ages, "traditionalist_vs_innovative", -5),),
+        (8, "a"): ((all_ages, "spiritualist_vs_humanist", -5),),
+        (8, "b"): ((all_ages, "spiritualist_vs_humanist", 5),),
+    }
     events = fields(parse(read(target, GENERIC_EVENTS)))
+    mirror = situation_mirror(target)
     for number, (extra, estate, choices) in enumerate(zip(triggers, estates, options), start=1):
         key = f"sol_obs_gen.{EVENT_OFFSETS[good] + number}"
         dedup = f"sol_obs_seen_{good}_{number}"
@@ -482,11 +562,10 @@ def test_all_generic_event_triggers_illustrations_and_options(target, good):
                 {select_market}
             }}
         """)
-        expected += tuple(
-            parse(f"option = {{ name = {key}.{letter} {effects} }}")[0]
-            for letter, effects in zip("abc", choices)
-        )
-        assert events[key] == expected, key
+        assert events[key][:-len(choices)] == expected, key
+        for letter, effects, option in zip("abc", choices, events[key][-len(choices):]):
+            original, = parse(f"option = {{ name = {key}.{letter} {effects} }}")
+            assert_option_societal_shifts(mirror, option, original, changes.get((number, letter), ()))
 
 
 @pytest.mark.parametrize("target", situations.TARGETS)
@@ -599,13 +678,27 @@ def test_legacy_event_types_illustrations_cooldowns_and_options(target):
         202: ("tobacco", "negative", "angry", "burghers", gold_cost,
               satisfaction("burghers", "estate_satisfaction_mild_penalty")),
     }
+    all_ages = range(1, 7)
+    changes = {
+        (1, "a"): ((all_ages, "traditionalist_vs_innovative", 2),),
+        (2, "a"): ((range(1, 5), "traditionalist_vs_innovative", -2),
+                   (range(5, 7), "absolutism_vs_liberalism", -2)),
+        (2, "b"): ((range(1, 5), "spiritualist_vs_humanist", 2),
+                   (range(5, 7), "absolutism_vs_liberalism", 2)),
+        (101, "a"): ((all_ages, "individualism_vs_communalism", 2),),
+        (101, "b"): ((range(3, 7), "outward_vs_inward", -2),),
+        (201, "b"): ((all_ages, "capital_economy_vs_traditional_economy", -2),),
+        (202, "b"): ((all_ages, "traditionalist_vs_innovative", -2),),
+    }
     namespace, *events = parse(read(target, LEGACY_EVENTS))
     assert namespace == ("namespace", "=", "sol_obs_legacy")
     assert [key for key, _, _ in events] == [f"sol_obs_legacy.{n}" for n in expected]
+    mirror = situation_mirror(target)
     for key, op, event in events:
-        good, outcome, mood, estate, option_a, option_b = expected[int(key.rsplit(".", 1)[1])]
+        number = int(key.rsplit(".", 1)[1])
+        good, outcome, mood, estate, option_a, option_b = expected[number]
         assert op == "="
-        assert tuple(node for node in event if node[0] != "trigger") == parse(f"""
+        original = parse(f"""
             type = country_event
             title = {key}.title
             desc = {key}.desc
@@ -621,6 +714,10 @@ def test_legacy_event_types_illustrations_cooldowns_and_options(target):
             option = {{ name = {key}.a {option_a} }}
             option = {{ name = {key}.b {option_b} }}
         """)
+        actual = tuple(node for node in event if node[0] != "trigger")
+        assert actual[:-2] == original[:-2]
+        for letter, option, original_option in zip("ab", actual[-2:], original[-2:]):
+            assert_option_societal_shifts(mirror, option, original_option, changes.get((number, letter), ()))
     assert all("sol_obs_legacy" not in name for name in fields(parse(read(target, MODIFIERS))))
 
 
@@ -824,6 +921,7 @@ def test_actions_have_complete_registrations_and_localization(target):
         for good in trial.GOODS for suffix, amount in (("wave_demand", "1"), ("rejection", "-0.5"), ("obsession", "1.0"))
     }
     assert modifiers.keys() == policy_modifiers | demand_modifiers.keys()
+    policy_drift = "societal_value_tiny_monthly_move"
     for key, definition in modifiers.items():
         props = fields(definition)
         assert fields(props.pop("game_data")) == {"category": "country"}
@@ -831,8 +929,9 @@ def test_actions_have_complete_registrations_and_localization(target):
             assert props == demand_modifiers[key]
         else:
             assert props == (
-                {"import_efficiency": "-0.05", "stability_cost_efficiency": "-0.10"} if key.endswith("_restrict_mod")
-                else {"import_efficiency": "0.05"}
+                {"import_efficiency": "-0.05", "stability_cost_efficiency": "-0.10",
+                 "monthly_towards_traditionalist": policy_drift} if key.endswith("_restrict_mod")
+                else {"import_efficiency": "0.05", "monthly_towards_innovative": policy_drift}
             )
     assert {key: fields(value) for key, value in prices.items()} == {
         "sol_obs_action_policy": {"political_influence": "20"},
@@ -914,7 +1013,7 @@ def test_panels_use_native_read_only_widgets(target, good):
             "hot20", "market_supply", "market_demand", "market_balance", "market_fulfillment",
             "market_price", "market_idle", "sub_multiplier",
                 "stance", "policy", "active_node", "track_left", "track_right",
-            "stance_policy", "stance_spread", "stance_market", "stance_culture", "stance_decay",
+            "stance_policy", "stance_spread", "stance_market", "stance_culture", "stance_values", "stance_decay",
         )
     } | {"sol_obs_display_total_locations"}
     assert player_bindings == expected
@@ -955,6 +1054,9 @@ def test_panels_use_native_read_only_widgets(target, good):
         policy_keys = ("CARD_TITLE", "RESTRICT", "IGNORE", "PROMOTE")
         assert tuple(strings[f"SOL_OBS_POLICY_{key}"] for key in policy_keys) == policy_labels
         assert "1%" in strings["SOL_OBS_TT_STANCE_DECAY"]
+        assert strings["SOL_OBS_TT_STANCE_VALUES"] == (
+            "社会价值观" if language == "simp_chinese" else "Societal Values"
+        )
         value_bindings = set(re.findall(r"\.ScriptValue\('(sol_obs_display_\w+)'\)", "\n".join((source, *strings.values()))))
         assert value_bindings <= fields(parse(read(target, VALUES))).keys()
     icon = trial.ROOT / "src" / target / f"main_menu/gfx/interface/icons/situations/sol_obs_{good}.dds"
@@ -1058,6 +1160,7 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
             ("SOL_OBS_TT_STANCE_MARKET", display("stance_market", "+=2")),
             ("SOL_OBS_TT_STANCE_INCUMBENCY" if good in trial.DRINKS else "SOL_OBS_TT_STANCE_AFFINITY",
              display("stance_culture", "+=2")),
+            ("SOL_OBS_TT_STANCE_VALUES", display("stance_values", "+=2")),
             ("SOL_OBS_TT_STANCE_DECAY", display("stance_decay", "+=2")),
         ), ("SOL_OBS_STANCE_SETTLEMENT_TT",)),
         **{f"SOL_OBS_OUTCOME_{state.upper()}": ("sol_obs_outcome", None, (), (f"SOL_OBS_NODE_TT_{state.upper()}",))
@@ -1127,6 +1230,10 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
             assert strings[setup] == strings[desc]
             assert policy == "ignore" or strings[modifier] == strings[desc]
             assert strings[desc].endswith(period) and "\\n" not in strings[desc]
+            chinese = language == "simp_chinese"
+            for direction, term in (("restrict", "每月略微向守旧" if chinese else "toward Traditionalist each month"),
+                                    ("promote", "每月略微向创新" if chinese else "toward Innovative each month")):
+                assert (term in strings[desc]) == (policy == direction)
         for key in prose_keys:
             assert strings[key].endswith(period) and "\\n" not in strings[key]
 
@@ -1484,6 +1591,9 @@ def test_global_wave_ends_after_consecutive_quiet_months_and_resolves_stragglers
     if good == "coffee":
         assert not mirror.conditions(outcome_trigger, world, None)
         mirror.globals["sol_obs_coffee_origin_done"] = 1
+    elif good == "tobacco":
+        assert not mirror.conditions(outcome_trigger, world, None)
+        mirror.globals["sol_obs_tobacco_old_world_reached"] = 1
     assert mirror.conditions(outcome_trigger, world, None)
     mirror.run(situation["on_ended"], world, None)
     assert country.variables[f"sol_obs_outcome_{good}"] == 0
@@ -1493,25 +1603,42 @@ def test_global_wave_ends_after_consecutive_quiet_months_and_resolves_stragglers
     assert not mirror.conditions(situation["can_start"], world, None)
 
 
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_tobacco_wave_subsides_tooltip_describes_the_old_world_gate(target):
+    key = "SOL_OBS_TOBACCO_WAVE_SUBSIDES_TT"
+    assert localized(target, "english")[key] == (
+        "The [sol_obs_wave|e] has reached the Old World, lasted at least 20 years, "
+        "and no location worldwide has had active heat for 24 consecutive months."
+    )
+    assert localized(target, "simp_chinese")[key] == (
+        "烟草[sol_obs_wave|e]已传入旧世界，且已持续至少20年，连续24个月全球没有热潮活跃地点。"
+    )
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
 @pytest.mark.parametrize("good", trial.GOODS)
-def test_policy_switches_apply_only_state_and_modifiers(good):
-    mirror = situation_mirror()
-    actions = fields(parse(read("stable", ACTIONS)))
+def test_policy_switches_apply_only_state_and_modifiers(target, good):
+    mirror = situation_mirror(target)
+    actions = fields(parse(read(target, ACTIONS)))
     actor, _ = mirror_country([0], [0])
     mirror.scopes["actor"] = actor
     stance, policy, hot, result, wave = [
         f"sol_obs_{field}_{good}" for field in ("stance", "policy", "hot20", "outcome", "wave_seen")
     ]
     actions = {key: fields(actions[f"sol_obs_{good}_{key}"]) for key in POLICIES}
-    target = Scope()
+    recipient = Scope()
 
     def available():
         return {key for key, action in actions.items()
-                if all(mirror.conditions(action[gate], target, None) for gate in ("potential", "allow"))}
+                if all(mirror.conditions(action[gate], recipient, None) for gate in ("potential", "allow"))}
 
     def perform(key):
         assert key in available()
-        mirror.run(actions[key]["effect"], target, None)
+        mirror.run(actions[key]["effect"], recipient, None)
+
+    def societal_drift():
+        return tuple(mirror.resolve(f"modifier:monthly_towards_{direction}", actor, None)
+                     for direction in ("traditionalist", "innovative"))
 
     assert not available()
     actor.variables[wave] = 1
@@ -1527,12 +1654,14 @@ def test_policy_switches_apply_only_state_and_modifiers(good):
     perform("promote")
     assert (actor.variables[stance], actor.variables[policy]) == (10, 1)
     assert actor.modifiers == {f"sol_obs_{good}_promote_mod": 1}
+    assert societal_drift() == (0, 0.025)
     assert available() == {"restrict", "ignore"}
     mirror.effect("sol_obs_update_country", actor)
     assert actor.variables[stance] == 11.5
     perform("restrict")
     assert (actor.variables[stance], actor.variables[policy]) == (11.5, -1)
     assert actor.modifiers == {f"sol_obs_{good}_restrict_mod": 1}
+    assert societal_drift() == (0.025, 0)
     assert available() == {"ignore", "promote"}
     actor.variables[result] = 0
     actor.variables[f"sol_obs_outcome_month_{good}"] = mirror.globals["sol_obs_month"]
@@ -1542,6 +1671,7 @@ def test_policy_switches_apply_only_state_and_modifiers(good):
     actor.variables[hot] = 1
     perform("ignore")
     assert policy not in actor.variables and not actor.modifiers
+    assert societal_drift() == (0, 0)
     assert available() == {"restrict", "promote"}
     assert actor.variables[stance] == 11.5
 
@@ -1655,15 +1785,20 @@ def test_policy_spread_multipliers_compose_with_tea_pivot_and_stay_out_of_trial(
         runtime.globals["sol_obs_month"] = 50
     for until, base in ((49, 1), (50, 1), (51, pivot)):
         owner.variables["sol_obs_tea_mult_until"] = until
+        policy_var = f"sol_obs_policy_{good}"
+        owner.variables.pop(policy_var, None)
+        assert mirror.resolve(mult, site, None) == pytest.approx(base)
         for policy, expected in ((-1, 0.65), (0, 1), (1, 1.35)):
-            owner.variables[f"sol_obs_policy_{good}"] = policy
+            owner.variables[policy_var] = policy
             assert mirror.resolve(mult, site, None) == pytest.approx(base * expected)
             assert observer.resolve(mult, site, None) == pytest.approx(base)
     assert mirror.resolve(mult, Scope(), None) == 1
     assert mult in repr(mirror.values[f"sol_obs_gain_{good}"])
     effects = read("stable", EFFECTS)
-    for channel in ("ignition", "adjacency"):
-        assert re.search(rf"name = sol_obs_{channel} value = \{{[^\n]+multiply = {mult}\b", effects)
+    assert re.search(rf"name = sol_obs_ignition value = \{{[^\n]+multiply = {mult}\b", effects)
+    service = repr(mirror.effects[f"sol_obs_service_node_{good}"])
+    assert service.count(f"('value', '=', '{mult}')") == 1
+    assert "('multiply', '=', 'local_var:sol_obs_mult')" in service
 
 
 @pytest.mark.parametrize("hot,deep,stance,policy,supply,demand,affinity,wine,incumbent,expected", [
@@ -1697,7 +1832,7 @@ def test_natural_stance_and_displayed_drift_use_same_monthly_inputs(
                              sol_obs_incumbent=incumbent, sol_obs_wave_seen_coffee=1)
     if policy is not None:
         country.variables["sol_obs_policy_coffee"] = policy
-    components = ("spread", "market", "culture", "decay")
+    components = ("spread", "market", "culture", "values", "decay")
     natural = [mirror.resolve(f"sol_obs_stance_{part}_coffee", country, None) for part in components]
     displayed = [mirror.resolve(f"sol_obs_display_stance_{part}_coffee", country, None) for part in components]
     assert displayed == natural
@@ -1709,27 +1844,33 @@ def test_natural_stance_and_displayed_drift_use_same_monthly_inputs(
     assert mirror.resolve("sol_obs_display_stance_drift_coffee", country, None) == pytest.approx(drift)
     mirror.effect("sol_obs_update_country", country)
     assert country.variables["sol_obs_stance_coffee"] == pytest.approx(stance + drift)
+    country.variables["sol_obs_stance_coffee"] = stance
+    country.links["societal_value:traditionalist_vs_innovative"] = 100
+    assert mirror.resolve("sol_obs_display_stance_drift_coffee", country, None) == pytest.approx(drift + 0.3)
+    mirror.effect("sol_obs_update_country", country)
+    assert country.variables["sol_obs_stance_coffee"] == pytest.approx(stance + drift + 0.3)
     country.variables["sol_obs_outcome_coffee"] = 0
     assert mirror.resolve("sol_obs_display_stance_drift_coffee", country, None) == 0
 
 
+@pytest.mark.parametrize("target", situations.TARGETS)
 @pytest.mark.parametrize("good", trial.GOODS)
-def test_stance_components_and_participation_guards(good):
-    mirror = situation_mirror(fixed_point=True)
+def test_stance_components_and_participation_guards(target, good):
+    mirror = situation_mirror(target, fixed_point=True, age=3)
     country = Scope(num_locations=100, capital=Scope(
         test_affinity=0.8, market=Scope(**{
             f'"goods_supply_in_market(goods:{good})"': 0,
             f'"goods_demand_in_market(goods:{good})"': 10,
         }),
-    ))
+    ), **{"societal_value:traditionalist_vs_innovative": 50, "societal_value:outward_vs_inward": -75})
     mirror.values[f"sol_obs_affinity_{good}"] = "test_affinity"
     country.variables.update({
         f"sol_obs_hot20_{good}": 35, f"sol_obs_hot45_{good}": 19,
         f"sol_obs_stance_{good}": -22, f"sol_obs_policy_{good}": 1,
         "sol_obs_incumbent": 2 if good == "coffee" else 1,
     })
-    parts = ("spread", "market", "culture", "decay")
-    expected = (0.25, -0.3, -0.75 if good in trial.DRINKS else -0.25, 0.22)
+    parts = ("spread", "market", "culture", "values", "decay")
+    expected = (0.25, -0.3, -0.75 if good in trial.DRINKS else -0.25, 0.3, 0.22)
     for part, value in zip(parts, expected):
         assert mirror.resolve(f"sol_obs_stance_{part}_{good}", country, None) == pytest.approx(value)
         assert mirror.resolve(f"sol_obs_display_stance_{part}_{good}", country, None) == pytest.approx(value)
@@ -1745,6 +1886,50 @@ def test_stance_components_and_participation_guards(good):
     country.variables[f"sol_obs_outcome_{good}"] = 0
     for part in (*parts, "policy", "drift"):
         assert mirror.resolve(f"sol_obs_display_stance_{part}_{good}", country, None) == 0
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_societal_value_stance_and_ai_score(target, good):
+    mirror = situation_mirror(target, fixed_point=True)
+    country = Scope(culture=Scope(), religion=Scope(group="religion_group:christian"))
+    stance = f"sol_obs_stance_values_{good}"
+    score = f"sol_obs_ai_score_{good}"
+    roll = f"sol_obs_ai_roll_{good}"
+    ai_target = f"sol_obs_ai_target_{good}"
+    base, historical, societal = mirror.values[score]
+    assert base == ("value", "=", roll)
+    assert all(term[:2] == ("add", "=") for term in (historical, societal))
+    for body, bound in ((historical[2], 35), (societal[2], 25), (mirror.values[stance], 0.5)):
+        assert body[-2:] == (("min", "=", str(-bound)), ("max", "=", str(bound)))
+    assert mirror.resolve(stance, None, None) == 0
+    assert mirror.value(societal[2], None, None) == 0
+    country.variables[roll] = 50
+    for age, tradition, outward, spirituality, expected_stance, expected_bias in (
+        (1, 0, 0, 0, 0, 0),
+        (2, 100, -100, 0, 0.3, 12),
+        (2, -100, 100, 0, -0.3, -12),
+        (2, 0, 0, 100, 0, 5),
+        (3, 0, -100, 0, 0.2, 8),
+        (3, 0, 100, 0, -0.2, -8),
+        (3, 0, 0, -100, 0, -5),
+        (3, 100, -100, 100, 0.5, 25),
+        (4, -100, 100, -100, -0.5, -25),
+        (5, 40, 60, 25, 0, 1.25),
+        # Deliberately exceed vanilla's axes to exercise both clamps.
+        (6, 200, -200, 200, 0.5, 25),
+        (6, -200, 200, -200, -0.5, -25),
+    ):
+        mirror.age = age
+        country.links.update({
+            "societal_value:traditionalist_vs_innovative": tradition,
+            "societal_value:outward_vs_inward": outward,
+            "societal_value:spiritualist_vs_humanist": spirituality,
+        })
+        assert mirror.resolve(stance, country, None) == pytest.approx(expected_stance)
+        assert mirror.resolve(score, country, None) == pytest.approx(50 + expected_bias)
+        expected_policy = {-25: -1, 25: 1}.get(expected_bias, 0)
+        assert mirror.resolve(ai_target, country, None) == expected_policy
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
@@ -1800,6 +1985,13 @@ def test_ai_score_uses_historical_bias_and_persistent_roll(good, tag, culture, i
     assert mirror.resolve(f"sol_obs_ai_score_{good}", country, None) == 50 + bias
     country.variables[f"sol_obs_ai_roll_{good}"] = 15
     assert mirror.resolve(f"sol_obs_ai_score_{good}", country, None) == 15 + bias
+    mirror.age = 3
+    country.links.update({
+        "societal_value:traditionalist_vs_innovative": 100,
+        "societal_value:outward_vs_inward": -100,
+        "societal_value:spiritualist_vs_humanist": 100,
+    })
+    assert mirror.resolve(f"sol_obs_ai_score_{good}", country, None) == 15 + bias + 25
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
