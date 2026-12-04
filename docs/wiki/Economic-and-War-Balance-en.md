@@ -47,7 +47,7 @@ Always-on static balance adjustments in `Standard of Living`:
 - **Difficulty Tax Nerf**: Halves vanilla tax-efficiency bonuses on non-normal difficulties — AI Hard `+5% → +2.5%`, AI Very Hard `+20% → +10%`, Player Easy `+5% → +2.5%`, Player Very Easy `+25% → +12.5%`.
 - **Diplomatic Spending Adjustment**: Scales `diplomatic_spending_cost` by `ds_coeff × (1 − used_diplomatic_capacity / 10)` (at default `−5%`: `−5%` at `0` capacity, `0%` at `10` capacity, `+5%` at `20` capacity; CMF slider `−20%..0%`).
 - **Stability Investment Discount**: Cultural tradition grants up to `c` stability-cost efficiency (`c − c / (cultural_tradition / 500 + 1)`; default cap `5%`, CMF slider `−20%..0%`).
-- **GDP-to-Development**: Yearly pulse adds `local_monthly_development = 0.00002 × local_gdp` per location.
+- **GDP-to-Development**: Each year, owned land locations with a positive potential tax base gain `0.00002 × location_potential_tax_base` monthly development for one year.
 - **AI Prosperity Recovery**: Grants AI countries **`+0.5%`** `global_devastation_recovery` by default (CMF slider `0%..2.0%`, set `0%` to disable) to help devastated AI provinces recover.
 
 ### Rebalanced Action & Diplomatic Prices

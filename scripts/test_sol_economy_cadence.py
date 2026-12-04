@@ -249,6 +249,27 @@ class LifecycleRuntime(Runtime):
 
 
 class CadenceTests(unittest.TestCase):
+    def test_yearly_gdp_development_uses_one_owned_location_pass(self):
+        actions = read_nodes(ROOT / 'src/stable/in_game/common/on_action/SOL_economy_on_actions.txt')
+        yearly = block(block(actions, 'yearly_country_pulse'), 'on_actions')
+        self.assertEqual([n.key for n in yearly].count('gdp_to_development_pulse'), 1)
+        pulse = block(actions, 'gdp_to_development_pulse')
+        self.assertCountEqual([(n.key, n.op, n.value) for n in block(pulse, 'trigger')], [
+            ('num_locations', '>', '0'), ('sol_as_is_on', '=', 'yes'), ('sol_gdp_dev_is_on', '=', 'yes'),
+        ])
+        effect = block(pulse, 'effect')
+        self.assertEqual([n.key for n in effect], ['every_owned_location'])
+        locations = block(effect, 'every_owned_location')
+        self.assertCountEqual([n.key for n in locations], ['limit', 'add_location_modifier'])
+        self.assertCountEqual([(n.key, n.op, n.value) for n in block(locations, 'limit')], [
+            ('is_land', '=', 'yes'), ('location_potential_tax_base', '>', '0'),
+        ])
+        modifier = block(locations, 'add_location_modifier')
+        self.assertCountEqual([(n.key, n.value) for n in modifier], [
+            ('modifier', 'gdp_to_development_modifier'), ('size', 'location_potential_tax_base'),
+            ('years', '1'), ('mode', 'replace'),
+        ])
+
     def test_recolonization_coalesces_monthly_repair(self):
         for target in TARGETS:
             rt, c = CadenceRuntime(target), country()
