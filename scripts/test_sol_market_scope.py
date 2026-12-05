@@ -133,7 +133,7 @@ class MarketScopeTests(unittest.TestCase):
             with self.subTest(target=target):
                 path = root / target / 'in_game/common/scripted_effects' / filename
                 effects = {n.key.removeprefix('REPLACE:'): n.value for n in parse(path.read_text(encoding='utf-8-sig'))}
-                refresh = effects['sol_refresh_country_substitution']
+                refresh = effects['sol_refresh_full_country_substitution']
                 paths = next(n.value for n in refresh if n.key == 'if' and
                              any(x.key == 'else_if' and 'local_var:sol_sub_market_count' in tokens(x.value) for x in n.value))
                 for kind, op in [('if', 'change_local_variable'), ('else_if', 'add_to_global_variable_map')]:
@@ -192,6 +192,7 @@ class MarketScopeTests(unittest.TestCase):
         original = {key: val for key, val in rt.maps.items() if key[0].startswith('sol_market_sub_') and key[1] == id(second)}
         self.assertTrue(all(v > 0 for v in original.values()))
         for stale in (None, 1, 4202, 4203, 4204):
+            country.human = stale is None
             second.supply = {} if stale is None else dict.fromkeys(CORE, 1)
             if stale is None:
                 rt.maps.pop(marker)

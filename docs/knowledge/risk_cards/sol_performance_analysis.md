@@ -79,6 +79,16 @@ Confidence ordering and capacity assignment run in separate location passes. A r
 
 The 2026-11-30 17:37:37 local autosave (723,584,944 bytes) held 436,983 affected location entries totaling 46,780,321 serialized bytes. These counts describe the old location section. The matrix, classifier and fixed-five economic comparisons run in `scripts/test_sol_solver_replay.py` and `scripts/test_sol_trade_income.py`. The five-target refresh and migration assertions run in `scripts/test_sol_engel_runtime.py`.
 
+## Controller-specific demand refresh (2026-12-06)
+
+Round 6.3 keeps the 209-case order for humans and selects one of those helpers per row/zero-column subset for AI. Match intersecting row and free-column indices in their corresponding slots, then fill the unclaimed slots in ascending row order. The 1352.4.1 fixed-five replay counts arithmetic inside the selector only. Join the matrix and population data by country ID and tag. Run each matrix under both controllers for the counterfactual comparison.
+
+AI countries with fewer than five locations retire their substitution and Engel state. During a solve they use six neutral market spending totals and zero for tribesmen. The outer market-and-owner check also applies to the single-market cache. Funds, purchasing power and living standard still update for owned land. A player taking over an OPM and an AI country growing to five locations re-enter full substitution on their next refresh.
+
+Clear an acquired location's Engel snapshot and prepared-funds marker on transfer, for every new owner. A clean four-location AI can acquire a fifth location and lose a different one before refresh, leaving no country marker to trigger cleanup. The ownership callback preserves purchasing-power readiness and any trade weight awaiting distribution, including during legacy scratch migration. PP also retires a removed good's multiplier and effective demand during stale country cleanup. Five-target ownership replay and the PP lumber regression are in `scripts/test_sol_engel_runtime.py`.
+
+A transfer saved under `8954f364` has already passed its ownership callback. A landed AI microstate therefore checks each location for an Engel snapshot in its existing demand pass, before reusing prepared funds. Keep the current solve's trade weights available until funds preparation consumes them. A clean standalone refresh still performs zero owned-location walks. If a location becomes unowned, any one of the five Engel sentinel variables triggers location cleanup. The five-target upgrade and isolated-marker cases run in `scripts/test_sol_engel_runtime.py` and `scripts/test_sol_state_gc.py`.
+
 ## Country save footprint (2026-11-30)
 
 Capture every external goods multiplier before replacing any cached auto-modifier size. One local per good preserves both phases and the disabled path. Keep the three per-good publications (multiplier, size and effective demand) and the save-report tool's human flag and refresh counter.

@@ -7259,7 +7259,6 @@ REPLACE:sol_clear_country_substitution = {
 		remove_variable = sol_country_trade_pool
 		remove_variable = sol_country_trade_weight
 	}
-	sol_engel_clear_country = yes
 	if = { limit = { sol_sol_is_on = no }
 		remove_variable = sol_needs_monthly_recalc
 		if = { limit = { OR = { has_variable = sol_pp_locations_prepared has_variable = sol_pp_ready has_variable = sol_pp_ui_schema } }
@@ -7269,8 +7268,8 @@ REPLACE:sol_clear_country_substitution = {
 		}
 	}
 	# Empty/inactive countries without SOL state need no repeated cleanup.
-	if = { limit = { OR = { has_variable = sol_substitute_initialized has_variable = sol_good_effective_amber has_variable = sol_sub_hud_good_1 } }
-	if = { limit = { has_variable = sol_sub_hud_good_1 } sol_clear_substitution_hud_goods = yes }
+	if = { limit = { OR = { has_variable = sol_substitute_initialized has_variable = sol_good_effective_amber has_variable = sol_sub_hud_good_1 has_variable = sol_substitute_goods_count has_variable = sol_engel_locations_prepared } }
+	sol_clear_substitution_hud_goods = yes
 	remove_variable = sol_sub_multiplier_amber
 	remove_variable = sol_sub_size_amber
 	remove_variable = sol_good_effective_amber
@@ -7447,13 +7446,24 @@ REPLACE:sol_clear_country_substitution = {
 	remove_variable = sol_sub_perf_human
 	every_market_present_in_country = { save_scope_as = sol_spending_clear_market remove_from_global_variable_map = { name = sol_country_market_spending_owner key = scope:sol_spending_clear_market } remove_from_global_variable_map = { name = sol_country_market_spending_nobles key = scope:sol_spending_clear_market } remove_from_global_variable_map = { name = sol_country_market_spending_clergy key = scope:sol_spending_clear_market } remove_from_global_variable_map = { name = sol_country_market_spending_burghers key = scope:sol_spending_clear_market } remove_from_global_variable_map = { name = sol_country_market_spending_laborers key = scope:sol_spending_clear_market } remove_from_global_variable_map = { name = sol_country_market_spending_peasants key = scope:sol_spending_clear_market } remove_from_global_variable_map = { name = sol_country_market_spending_soldiers key = scope:sol_spending_clear_market } remove_from_global_variable_map = { name = sol_country_market_spending_tribesmen key = scope:sol_spending_clear_market } }
 	}
+	sol_engel_clear_country = yes
 }
 
 REPLACE:sol_refresh_country_substitution = {
 	# @validate_local_variable_cleanup
 	sol_retire_country_scratch = yes
-	# Scheduled pulse: subtract the cached auto-modifier contribution before solving.
-	save_scope_as = sol_sub_country
+	if = { limit = { is_human = no num_locations < 5 }
+		if = { limit = { OR = { has_variable = sol_substitute_initialized has_variable = sol_good_effective_amber has_variable = sol_sub_hud_good_1 has_variable = sol_substitute_goods_count has_variable = sol_engel_locations_prepared } } sol_clear_country_substitution = yes }
+		if = { limit = { num_locations > 0 }
+			sol_probe_substitution_markets = yes
+			if = { limit = { has_local_variable = sol_ctx_funds_ready } sol_prepare_microstate_market_spending = yes }
+		}
+	}
+	else = { sol_refresh_full_country_substitution = yes }
+	remove_local_variable = sol_sub_market_count
+}
+
+REPLACE:sol_probe_substitution_markets = {
 	if = { limit = { NOT = { AND = { has_global_variable = sol_market_substitution_initialized global_var:sol_market_substitution_initialized = 1 } } } sol_refresh_market_pop_demand_maps = yes }
 	set_local_variable = { name = sol_sub_market_missing value = 0 }
 	set_local_variable = { name = sol_sub_market_count value = 0 }
@@ -7465,6 +7475,11 @@ REPLACE:sol_refresh_country_substitution = {
 	}
 	if = { limit = { local_var:sol_sub_market_missing = 1 } sol_refresh_market_pop_demand_maps = yes }
 	remove_local_variable = sol_sub_market_missing
+}
+
+REPLACE:sol_refresh_full_country_substitution = {
+	save_scope_as = sol_sub_country
+	sol_probe_substitution_markets = yes
 	set_variable = { name = sol_substitute_goods_count value = 0 }
 	set_variable = { name = sol_substitute_max_size value = 0 }
 	if = { limit = { sol_substitution_is_on = yes }
@@ -9139,7 +9154,6 @@ REPLACE:sol_refresh_country_substitution = {
 	if = { limit = { has_local_variable = sol_ctx_funds_ready local_var:sol_sub_market_count = 1 any_owned_location = { is_land = yes exists = market } }
 		sol_prepare_single_market_spending = yes
 	}
-	remove_local_variable = sol_sub_market_count
 }
 REPLACE:sol_pp_prepare_location = {
 	remove_variable = sol_engel_ui_schema

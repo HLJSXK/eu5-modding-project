@@ -1,4 +1,5 @@
 """Differential execution of the packaged solvers on saved and adversarial matrices."""
+import csv
 import json
 import operator
 import re
@@ -18,6 +19,7 @@ from pdx import Node
 
 BASELINE = "48aa4c8484223138305c474b0e1d70347e039a22"
 ROUND_61 = "85c786c5"
+ROUND_62 = "8954f364"
 EFFECTS = Path("src/stable/in_game/common/scripted_effects")
 WORLD = Path("tmp/tooltip-world-cost-audit-20261116/solver_world.json")
 UNIT = 100000
@@ -59,6 +61,7 @@ class SolverRuntime(Runtime):
         self.operations = Counter()
         self.arithmetic = 0
         self.scoring_arithmetic = 0
+        self.selector_arithmetic = 0
         self.in_metrics = False
         self.cases = 0
         self.found = None
@@ -143,7 +146,11 @@ class SolverRuntime(Runtime):
         if effect.startswith("sol_vertex_case_"):
             self.cases += 1
             self.visited.append(int(effect.removeprefix("sol_vertex_case_")))
-        if effect.startswith("sol_vertex_metrics"):
+        if effect == "sol_country_demand_run_vertex_selector":
+            before = self.arithmetic
+            super().run(effect, scope)
+            self.selector_arithmetic += self.arithmetic - before
+        elif effect.startswith("sol_vertex_metrics"):
             self.in_metrics = True
             try:
                 super().run(effect, scope)
@@ -351,6 +358,17 @@ class SolverReplayTests(unittest.TestCase):
             self.assertEqual(result, before.replay(record, True))
             self.assertGreater(result[0][1], after.one)
 
+    def test_full_human_and_ai_sweeps_release_local_variables(self):
+        # Identical rows cannot meet four different targets. Nonzero entries
+        # keep every first pivot eligible and prevent an exact-zero early exit.
+        record = dict(L=5, matrix=[[1] * 4 for _ in range(4)], target=[1, 2, 3, 4])
+        for human, count in ((False, 70), (True, 209)):
+            with self.subTest(human=human):
+                self.after.replay(dict(record, human=human), force_vertex=True)
+                self.assertEqual(self.after.cases, count)
+                self.assertEqual(len(set(self.after.visited)), count)
+                self.assertFalse(self.after.local_context)
+
     def test_ordered_subsystems_and_local_cleanup(self):
         def walk(nodes):
             for node in nodes:
@@ -359,12 +377,23 @@ class SolverReplayTests(unittest.TestCase):
                     yield from walk(node.value)
         driver = "sol_country_demand_run_vertex_selector"
         drivers = [rt.source[driver] for rt in (self.before, self.after)]
+        dispatch = self.after.source
+        sweeps = [drivers[0], dispatch["sol_vertex_sweep_human"], dispatch["sol_vertex_sweep_ai"]]
         visits = [[n.key if n.key != "sol_vertex_try" else
                    "sol_vertex_case_" + next(a.value for a in n.value if a.key == "case")
                    for n in walk(body) if n.key.startswith("sol_vertex_case_") or n.key == "sol_vertex_try"]
-                  for body in drivers]
+                  for body in sweeps]
         self.assertEqual(visits[0], visits[1])
         self.assertEqual(len(set(visits[0])), 209)
+        from sol_vertex_selector_source import _vertex_cases
+        cases = _vertex_cases()
+        ai = [cases[int(name.removeprefix("sol_vertex_case_")) - 1] for name in visits[2]]
+        self.assertEqual(len(ai), 70)
+        self.assertEqual([(tuple(sorted(rows)), free) for rows, free in ai],
+                         list(dict.fromkeys((tuple(sorted(rows)), free) for rows, free in cases)))
+        for rows, free in ai:
+            self.assertTrue(all(rows[i] == col for i, col in enumerate(free) if col in rows))
+            self.assertEqual([r for r in rows if r not in free], sorted(set(rows) - set(free)))
         for case in visits[0]:
             inputs = [[n.value for n in walk(rt.source[case]) if n.key == "value" and
                        isinstance(n.value, str) and n.value.startswith(("var:sol_original_m_", "var:sol_country_demand_target_"))]
@@ -414,6 +443,7 @@ class SolverReplayTests(unittest.TestCase):
             factor_differences = residual_differences = 0
             skipped = 0
             for record in records:
+                record = dict(record, human=True)
                 with self.subTest(mode=mode, country=record["id"], tag=record["tag"]):
                     expected = before.replay(record)
                     actual = after.replay(record)
@@ -436,6 +466,41 @@ class SolverReplayTests(unittest.TestCase):
                 self.assertLess(after.arithmetic, round_61.arithmetic)
                 print(f"R6.1 -> R6.2 fixed-5 scoring arithmetic {round_61.scoring_arithmetic} -> "
                       f"{after.scoring_arithmetic}; matrix replay arithmetic {round_61.arithmetic} -> {after.arithmetic}")
+
+    def test_ai_saved_country_matrices(self):
+        world = ROOT / WORLD
+        if not world.is_file():
+            self.skipTest(f"Missing replay input {WORLD}")
+        records = json.loads(world.read_bytes())["countries"]
+        # Five-decimal pop_size from the same 1352.4.1 audit's country_inputs.json.
+        with (ROOT / "scripts/fixtures/solver_population_1352.csv").open(encoding="utf-8", newline="") as stream:
+            populations = {(int(r["id"]), r["tag"]): float(r["pop_size"]) for r in csv.DictReader(stream)}
+        self.assertEqual(len(records), 1395)
+        self.assertEqual(populations.keys(), {(r["id"], r["tag"]) for r in records})
+        older, baseline, ai = (SolverRuntime(rev) for rev in (ROUND_61, ROUND_62, None))
+        total_pop = baseline_sum = ai_sum = 0.
+        for row in records:
+            record = dict(row, human=False)
+            older.replay(record)
+            reference = baseline.replay(record)
+            result = ai.replay(record)
+            # Reuse the fixed-point residual calculation with the raw factors.
+            raw = ai.replay(dict(record, L=1))
+            self.assertLessEqual(result[3], raw[3], row["id"])
+            self.assertLessEqual(result[4], raw[4], row["id"])
+            weight = populations[row["id"], row["tag"]]
+            total_pop += weight
+            baseline_sum += weight * reference[3]
+            ai_sum += weight * result[3]
+        l1 = [100 * value / (UNIT * total_pop) for value in (baseline_sum, ai_sum)]
+        print(f"AI fixed-5 selector arithmetic R6.1/R6.2/R6.3: "
+              f"{older.selector_arithmetic}/{baseline.selector_arithmetic}/{ai.selector_arithmetic}; "
+              f"population-weighted scaled L1: {l1[0]:.6f}% -> {l1[1]:.6f}%", flush=True)
+        self.assertLess(abs(l1[1] - l1[0]), .05)
+        self.assertAlmostEqual(l1[0], 14.435107, delta=.00001)
+        self.assertAlmostEqual(l1[1], 14.437675, delta=.00001)
+        self.assertLess(ai.selector_arithmetic, .45 * baseline.selector_arithmetic)
+        self.assertLess(ai.selector_arithmetic, .35 * older.selector_arithmetic)
 
 
 if __name__ == "__main__":

@@ -87,7 +87,8 @@ class PurchasingPowerTests(unittest.TestCase):
         rt.run('sol_solve_country_pop_demand', country)
         self.assertNotIn('sol_pp_total_balance', country.variables)
         self.assertNotIn('sol_engel_total_sum', country.variables)
-        self.assertEqual(rt.value('sol_engel_ready_display', loc), 1)
+        self.assertEqual(rt.value('sol_engel_ready_display', loc), 0)
+        self.assertEqual(rt.value('sol_pp_ready_display', loc), 1)
         calls = rt.calls.copy()
         rt.run('sol_solve_country_pop_demand', country)
         for helper in ('sol_pp_clear', 'sol_engel_clear_budget', 'sol_engel_finalize_country'):

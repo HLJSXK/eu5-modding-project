@@ -13,8 +13,9 @@ four conditions are active: a residual row pinned to zero, or a factor pinned
 to zero. Enumerating every (exact-row set, zero-factor set) pair with
 |E| + |Z| = 4 therefore reaches the optimum exactly.
 
-The runtime primitives eliminate without row swaps, so every ordering of the
-exact-row set is enumerated as well. Offline replay over 2,618 exact-failed
+The runtime primitives eliminate without row swaps. Humans enumerate every
+row ordering. AI uses one diagonal-preferred ordering for each of the 70
+subsets. Offline replay of the full sweep over 2,618 exact-failed
 countries showed this recovers the partial-pivoting result in 100% of cases,
 while fixed-order-only lost up to 13.9 percentage points of scaled L1 on 3.7%
 of them.
@@ -197,6 +198,20 @@ def _vertex_cases() -> list[tuple[tuple[int, ...], tuple[int, ...]]]:
     return cases
 
 
+def _diagonal_cases(cases):
+    """Look up one existing helper per unordered row/zero-column subset."""
+    indices = {case: index for index, case in enumerate(cases, 1)}
+    diagonal = []
+    for free, _ in itertools.groupby(cases, key=lambda case: case[1]):
+        for rows in itertools.combinations(range(4), len(free)):
+            remaining = iter(row for row in rows if row not in free)
+            ordered = tuple(col if col in rows else next(remaining) for col in free)
+            case = (ordered, free)
+            diagonal.append((indices[case], case))
+    assert len(indices) == 209 and len(diagonal) == 70
+    return diagonal
+
+
 def _emit_solve(size):
     """One local kernel per dimension; only the active submatrix is read."""
     lines = [f"sol_vertex_solve_{size} = {{", "\t" + _set("sol_v_ok", "1")]
@@ -284,9 +299,7 @@ def emit_vertex_selector() -> list[str]:
         "\t}",
         "}",
         "",
-        "# Strict no-worsen vertex enumeration. Replaces the four L2 variants and",
-        "# the minimax pass: the scaled-L1 optimum is attained at one of these",
-        "# vertices, so a single sweep is both cheaper and exactly optimal.",
+        "# Humans retain the full sweep. AI tries one diagonal-preferred ordering per subset.",
         "sol_country_demand_run_vertex_selector = {",
     ])
     for row, target in enumerate(TARGET_VARS, 1):
@@ -304,7 +317,22 @@ def emit_vertex_selector() -> list[str]:
         lines += ["\t" + _set(flag, "0"),
                   f"\tif = {{ limit = {{ OR = {{ {cells} }} }} " + _set(flag, "1") + " }"]
 
-    for free, group in itertools.groupby(enumerate(cases, 1), key=lambda item: item[1][1]):
+    lines += ["\tif = { limit = { is_human = yes } sol_vertex_sweep_human = yes }",
+              "\telse = { sol_vertex_sweep_ai = yes }"]
+    sweeps = []
+    for name, indexed in [("human", enumerate(cases, 1)), ("ai", _diagonal_cases(cases))]:
+        sweeps += [f"sol_vertex_sweep_{name} = {{", *_emit_groups(indexed), "}", ""]
+    lines.extend(_emit_result())
+    # Every scratch name is literal after generation and owned by this driver.
+    scratch = set(re.findall(r"set_local_variable = \{ name = (\w+)", "\n".join(lines)))
+    for name in sorted(scratch):
+        lines.append(f"\tremove_local_variable = {name}")
+    return lines + ["}", ""] + sweeps
+
+
+def _emit_groups(indexed):
+    lines = []
+    for free, group in itertools.groupby(indexed, key=lambda item: item[1][1]):
         limits = ["local_var:sol_v_exact_zero = 0"]
         limits.extend(f"local_var:sol_v_col_active_{col + 1} = 1" for col in free)
         if len(free) == 4:
@@ -323,10 +351,14 @@ def emit_vertex_selector() -> list[str]:
             else:
                 lines.append(f"\t\tsol_vertex_case_{index} = yes")
         lines.append("\t}")
-    lines.extend([
+    return lines
+
+
+def _emit_result():
+    lines = [
         "\tif = {",
         "\t\tlimit = { local_var:sol_vertex_found = 1 }",
-    ])
+    ]
     for column in range(1, 5):
         lines.append(
             f"\t\tset_variable = {{ name = sol_country_class_coefficient_{column} "
@@ -347,11 +379,6 @@ def emit_vertex_selector() -> list[str]:
         "\t\tset_variable = { name = sol_country_demand_solve_status value = -1 }",
         "\t}",
     ])
-    # Every scratch name is literal after generation and owned by this driver.
-    scratch = set(re.findall(r"set_local_variable = \{ name = (\w+)", "\n".join(lines)))
-    for name in sorted(scratch):
-        lines.append(f"\tremove_local_variable = {name}")
-    lines.extend(["}", ""])
     return lines
 
 

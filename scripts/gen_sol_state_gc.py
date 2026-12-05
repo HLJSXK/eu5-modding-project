@@ -29,6 +29,22 @@ HOOKS = """on_location_changed_owner = {
 sol_gc_owner_change = {
 	effect = {
 		if = { limit = { NOT = { exists = owner } } sol_gc_unowned_location = yes }
+		else_if = { limit = { OR = {
+			has_variable = sol_engel_factor_nobles_need
+			has_variable = sol_engel_funds_prepared
+			has_variable = sol_engel_ready
+			has_variable = sol_engel_budget_v2_ready
+			has_variable = sol_engel_ui_schema
+		} }
+			# Engel cleanup also migrates old location scratch. Preserve any
+			# trade weight awaiting distribution, including an outer solve's guard.
+			if = { limit = { has_variable = sol_location_trade_weight NOT = { has_local_variable = sol_trade_weights_pending } }
+				set_local_variable = { name = sol_trade_weights_pending value = 1 }
+				sol_engel_clear_location = yes
+				remove_local_variable = sol_trade_weights_pending
+			}
+			else = { sol_engel_clear_location = yes }
+		}
 		if = { limit = { exists = scope:loser }
 			scope:loser = { sol_gc_if_landless = yes }
 		}
@@ -140,7 +156,8 @@ def effects(target):
         "\tif = { limit = { OR = {",
         *(f"\t\thas_variable = {n}" for n in ("sol_location_final_demand_scale", "sol_trade_cache_owner",
           "sol_location_sol", "sol_engel_local_goods_retired_v2", "sol_location_estate_building_maintenance_nobles",
-          "sol_pp_ready")),
+          "sol_pp_ready", "sol_engel_factor_nobles_need", "sol_engel_funds_prepared", "sol_engel_ready",
+          "sol_engel_budget_v2_ready", "sol_engel_ui_schema")),
         "\t} } sol_clear_location_all_sol_state = yes }"]
     sentinel = " ".join(f"has_variable = {n}" for n in SENTINELS)
     content["sol_sweep_landless_country_state"] = [

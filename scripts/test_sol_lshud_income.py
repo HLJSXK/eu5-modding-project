@@ -246,9 +246,9 @@ class SolYoyTests(unittest.TestCase):
         for target in ("stable", "sol_standalone"):
             nodes = parse((ROOT / "src" / target / "in_game/common/scripted_effects/A_SOL_economy_effects.txt").read_text(encoding="utf-8-sig"))
             effects = {node.key: node.value for node in nodes}
-            # Optional OOS instrumentation wraps, but does not reorder, the economic hooks.
+            # The annual comparison is the final economic hook, before scratch cleanup.
             wrapper = [node.key for node in effects["sol_solve_country_pop_demand"]
-                       if node.key != "sol_oos_trace_country"]
+                       if node.key not in ("sol_oos_trace_country", "remove_local_variable")]
             self.assertEqual(wrapper[0], "sol_ls_reset_country_living_standard")
             self.assertEqual(wrapper[-1], "sol_ls_finalize_country_living_standard_yoy")
             for effect in ("sol_solve_country_pop_demand_raw_only", "sol_solve_country_pop_demand_solver"):

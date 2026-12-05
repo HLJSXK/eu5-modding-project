@@ -3924,6 +3924,16 @@ sol_compute_location_pop_demand = {
 			set_local_variable = { name = sol_unit_spending_soldiers value = local_var:sol_ctx_unit_spending_soldiers }
 			set_local_variable = { name = sol_unit_spending_tribesmen value = local_var:sol_ctx_unit_spending_tribesmen }
 		}
+		else_if = { limit = { has_local_variable = sol_ctx_use_market_base_spending }
+			market = { save_scope_as = sol_location_market }
+			set_local_variable = { name = sol_unit_spending_nobles value = "global_variable_map(sol_market_base_spending_nobles|scope:sol_location_market)" }
+			set_local_variable = { name = sol_unit_spending_clergy value = "global_variable_map(sol_market_base_spending_clergy|scope:sol_location_market)" }
+			set_local_variable = { name = sol_unit_spending_burghers value = "global_variable_map(sol_market_base_spending_burghers|scope:sol_location_market)" }
+			set_local_variable = { name = sol_unit_spending_laborers value = "global_variable_map(sol_market_base_spending_laborers|scope:sol_location_market)" }
+			set_local_variable = { name = sol_unit_spending_peasants value = "global_variable_map(sol_market_base_spending_peasants|scope:sol_location_market)" }
+			set_local_variable = { name = sol_unit_spending_soldiers value = "global_variable_map(sol_market_base_spending_soldiers|scope:sol_location_market)" }
+			set_local_variable = { name = sol_unit_spending_tribesmen value = 0 }
+		}
 		else = {
 			sol_compute_substitute_unit_spending = yes
 			set_local_variable = { name = sol_unit_spending_nobles value = "global_variable_map(sol_country_market_spending_nobles|scope:sol_location_market)" }
@@ -3944,6 +3954,7 @@ sol_compute_location_pop_demand = {
 		set_local_variable = { name = sol_unit_spending_soldiers value = 0 }
 		set_local_variable = { name = sol_unit_spending_tribesmen value = 0 }
 	}
+	if = { limit = { has_local_variable = sol_ctx_ai_microstate OR = { has_variable = sol_engel_factor_nobles_need has_variable = sol_engel_funds_prepared has_variable = sol_engel_ready has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_ui_schema } } sol_engel_clear_location = yes }
 	if = { limit = { OR = { NOT = { has_variable = sol_engel_funds_prepared } NOT = { exists = market } } } sol_prepare_location_funds = yes }
 	else_if = { limit = { NOT = { AND = { has_variable = sol_engel_local_goods_retired_v2 var:sol_engel_local_goods_retired_v2 = 2 } } } sol_retire_location_scratch = yes }
 	remove_variable = sol_engel_funds_prepared
@@ -4273,7 +4284,6 @@ sol_solve_country_pop_demand = {
 	set_local_variable = { name = sol_ctx_funds_ready value = 1 }
 	set_local_variable = { name = sol_trade_weights_pending value = 1 }
 	sol_refresh_country_substitution = yes
-	remove_local_variable = sol_trade_weights_pending
 	if = { limit = { is_human = yes sol_substitution_is_on = yes num_locations > 0 } sol_engel_begin_country_budget = yes }
 	# Size prefilter, checked before anything else because num_locations is
 	# known up front while the non-empty class count only exists after the
@@ -4312,6 +4322,7 @@ sol_solve_country_pop_demand = {
 		sol_solve_country_pop_demand_solver = yes
 	}
 	else = { sol_solve_country_pop_demand_raw_only = yes }
+	remove_local_variable = sol_trade_weights_pending
 	if = { limit = { is_human = yes } sol_pp_finalize_display = yes sol_engel_finalize_country = yes }
 	else_if = { limit = { OR = { has_variable = sol_engel_ui_schema has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_country_budget_prepared num_locations <= 0 } } sol_engel_finalize_country = yes }
 	sol_ls_finalize_country_living_standard = yes
@@ -4324,6 +4335,7 @@ sol_solve_country_pop_demand = {
 	remove_local_variable = sol_ctx_global_enfranchisment
 	remove_local_variable = sol_ctx_liquid_funds_multiplier
 	remove_local_variable = sol_ctx_funds_ready
+	remove_local_variable = sol_ctx_ai_microstate
 	remove_local_variable = sol_ctx_unit_spending_nobles
 	remove_local_variable = sol_ctx_unit_spending_clergy
 	remove_local_variable = sol_ctx_unit_spending_burghers
@@ -4332,7 +4344,23 @@ sol_solve_country_pop_demand = {
 	remove_local_variable = sol_ctx_unit_spending_soldiers
 	remove_local_variable = sol_ctx_unit_spending_tribesmen
 	remove_local_variable = sol_ctx_single_market_spending_ready
+	remove_local_variable = sol_ctx_use_market_base_spending
 	sol_oos_trace_country = { stage = solve_end }
+}
+
+sol_prepare_microstate_market_spending = {
+	set_local_variable = { name = sol_ctx_ai_microstate value = 1 }
+	if = { limit = { local_var:sol_sub_market_count = 1 any_owned_location = { is_land = yes exists = market } }
+		set_local_variable = { name = sol_ctx_unit_spending_nobles value = "global_variable_map(sol_market_base_spending_nobles|scope:sol_sub_single_market)" }
+		set_local_variable = { name = sol_ctx_unit_spending_clergy value = "global_variable_map(sol_market_base_spending_clergy|scope:sol_sub_single_market)" }
+		set_local_variable = { name = sol_ctx_unit_spending_burghers value = "global_variable_map(sol_market_base_spending_burghers|scope:sol_sub_single_market)" }
+		set_local_variable = { name = sol_ctx_unit_spending_laborers value = "global_variable_map(sol_market_base_spending_laborers|scope:sol_sub_single_market)" }
+		set_local_variable = { name = sol_ctx_unit_spending_peasants value = "global_variable_map(sol_market_base_spending_peasants|scope:sol_sub_single_market)" }
+		set_local_variable = { name = sol_ctx_unit_spending_soldiers value = "global_variable_map(sol_market_base_spending_soldiers|scope:sol_sub_single_market)" }
+		set_local_variable = { name = sol_ctx_unit_spending_tribesmen value = 0 }
+		set_local_variable = { name = sol_ctx_single_market_spending_ready value = 1 }
+	}
+	else_if = { limit = { local_var:sol_sub_market_count > 1 } set_local_variable = { name = sol_ctx_use_market_base_spending value = 1 } }
 }
 
 # Country scope, after substitution invalidates the previous owner's market cache.

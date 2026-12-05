@@ -47,6 +47,12 @@ class ScriptWriter:
 SOLVER_MIN_LOCATIONS = 5
 
 
+def _market_base_spending(pop, market):
+    if pop == "tribesmen":
+        return "0"
+    return f'"global_variable_map(sol_market_base_spending_{pop}|scope:{market})"'
+
+
 def _emit_country_approximation_runtime_lines() -> list[str]:
     """Generate the raw-error prefilter and the exact/vertex dispatch."""
     lines = [
@@ -405,6 +411,10 @@ def emit_section_20_location_pop_demand(writer: ScriptWriter) -> None:
         "\t\tif = { limit = { has_local_variable = sol_ctx_single_market_spending_ready }",
         *(f"\t\t\tset_local_variable = {{ name = sol_unit_spending_{pop} value = local_var:sol_ctx_unit_spending_{pop} }}" for pop in POPS),
         "\t\t}",
+        "\t\telse_if = { limit = { has_local_variable = sol_ctx_use_market_base_spending }",
+        "\t\t\tmarket = { save_scope_as = sol_location_market }",
+        *(f"\t\t\tset_local_variable = {{ name = sol_unit_spending_{pop} value = {_market_base_spending(pop, 'sol_location_market')} }}" for pop in POPS),
+        "\t\t}",
         "\t\telse = {",
         "\t\t\tsol_compute_substitute_unit_spending = yes",
         # Back in the location scope. The market helper publishes its cache by market key.
@@ -415,6 +425,8 @@ def emit_section_20_location_pop_demand(writer: ScriptWriter) -> None:
         "\telse = {",
         *(f"\t\tset_local_variable = {{ name = sol_unit_spending_{pop} value = 0 }}" for pop in POPS),
         "\t}",
+        # A pre-R6.3 transfer may leave a prepared location in an otherwise clean microstate.
+        "\tif = { limit = { has_local_variable = sol_ctx_ai_microstate OR = { has_variable = sol_engel_factor_nobles_need has_variable = sol_engel_funds_prepared has_variable = sol_engel_ready has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_ui_schema } } sol_engel_clear_location = yes }",
         "\tif = { limit = { OR = { NOT = { has_variable = sol_engel_funds_prepared } NOT = { exists = market } } } sol_prepare_location_funds = yes }",
         # A partial old save can already carry the funds-prepared flag and skip
         # PP preparation. Honor that snapshot and finish its migration here.
@@ -907,11 +919,10 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "\t\tset_local_variable = { name = sol_ctx_liquid_funds_multiplier value = { value = 1 add = var:gls_savings_pressure_adjustment min = 0 } }",
         "\t}",
         "\tset_local_variable = { name = sol_ctx_funds_ready value = 1 }",
-        # Switch-off cleanup can migrate locations between trade weighing and
-        # distribution. Protect unconsumed weights only during that nested call.
+        # Both refresh and the microstate demand pass can migrate location scratch
+        # before funds preparation has consumed the current solve's trade weights.
         "\tset_local_variable = { name = sol_trade_weights_pending value = 1 }",
         "\tsol_refresh_country_substitution = yes",
-        "\tremove_local_variable = sol_trade_weights_pending",
         "\tif = { limit = { is_human = yes sol_substitution_is_on = yes num_locations > 0 } sol_engel_begin_country_budget = yes }",
         "\t# Size prefilter, checked before anything else because num_locations is",
         "\t# known up front while the non-empty class count only exists after the",
@@ -950,6 +961,7 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "\t\tsol_solve_country_pop_demand_solver = yes",
         "\t}",
         "\telse = { sol_solve_country_pop_demand_raw_only = yes }",
+        "\tremove_local_variable = sol_trade_weights_pending",
         "\tif = { limit = { is_human = yes } sol_pp_finalize_display = yes sol_engel_finalize_country = yes }",
         "\telse_if = { limit = { OR = { has_variable = sol_engel_ui_schema has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_country_budget_prepared num_locations <= 0 } } sol_engel_finalize_country = yes }",
         "\tsol_ls_finalize_country_living_standard = yes",
@@ -958,8 +970,19 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "\tremove_local_variable = sol_ctx_global_enfranchisment",
         "\tremove_local_variable = sol_ctx_liquid_funds_multiplier",
         "\tremove_local_variable = sol_ctx_funds_ready",
+        "\tremove_local_variable = sol_ctx_ai_microstate",
         *(f"\tremove_local_variable = sol_ctx_unit_spending_{pop}" for pop in POPS),
         "\tremove_local_variable = sol_ctx_single_market_spending_ready",
+        "\tremove_local_variable = sol_ctx_use_market_base_spending",
+        "}",
+        "",
+        "sol_prepare_microstate_market_spending = {",
+        "\tset_local_variable = { name = sol_ctx_ai_microstate value = 1 }",
+        "\tif = { limit = { local_var:sol_sub_market_count = 1 any_owned_location = { is_land = yes exists = market } }",
+        *(f"\t\tset_local_variable = {{ name = sol_ctx_unit_spending_{pop} value = {_market_base_spending(pop, 'sol_sub_single_market')} }}" for pop in POPS),
+        "\t\tset_local_variable = { name = sol_ctx_single_market_spending_ready value = 1 }",
+        "\t}",
+        "\telse_if = { limit = { local_var:sol_sub_market_count > 1 } set_local_variable = { name = sol_ctx_use_market_base_spending value = 1 } }",
         "}",
         "",
         "# Country scope, after substitution invalidates the previous owner's market cache.",
