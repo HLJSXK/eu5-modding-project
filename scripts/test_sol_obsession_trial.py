@@ -285,7 +285,7 @@ class Mirror:
                     targets.append(target)
                 if key.startswith("remove_") and target in targets:
                     targets.remove(target)
-            elif key == "clear_local_variable_list":
+            elif key in ("clear_local_variable_list", "clear_global_variable_list"):
                 del self.lists[rhs]
             elif key == "save_temporary_scope_as":
                 self.scopes[rhs] = scope
@@ -377,8 +377,7 @@ def test_encoding_and_generated_contract():
     registered = set(re.findall(r"set_local_variable\s*=\s*\{\s*name\s*=\s*(\w+)", text))
     cleaned = set(re.findall(r"remove_local_variable\s*=\s*(\w+)", text))
     used = set(re.findall(r"local_var:(\w+)", text))
-    # The standalone substep's capacity is supplied by its caller.
-    assert used - {"sol_obs_capacity"} <= registered == cleaned
+    assert used <= registered == cleaned
     assert set(re.findall(r"^\s*variable = (sol_obs_active_\w+)", text, re.M)) == {
         f"sol_obs_active_{good}" for good in trial.GOODS
     }
@@ -387,7 +386,17 @@ def test_encoding_and_generated_contract():
         service = repr(effects[f"sol_obs_service_node_{good}"])
         substep = "tobacco" if good == "tobacco" else "capped"
         assert service.count(f"'sol_obs_node_substep_{substep}'") == 2
-        assert "'sol_obs_node_substep'" not in service
+
+
+@pytest.mark.parametrize("target", trial.TARGETS)
+def test_generated_effects_have_no_unused_capacity_helper(target):
+    source = (trial.ROOT / "src" / target / COMMON / "scripted_effects/SOL_obs_effects.txt").read_text(
+        encoding="utf-8-sig",
+    )
+    assert "sol_obs_capacity" not in source
+    assert {name for name, _, _ in parse(source) if name.startswith("sol_obs_node_substep")} == {
+        "sol_obs_node_substep_capped", "sol_obs_node_substep_tobacco",
+    }
 
 
 def test_global_variable_list_size_uses_value_key():
@@ -438,7 +447,7 @@ def test_merchant_contact_uses_uncapped_share_and_scaled_rate_in_both_directions
     assert trial.MERCHANT_CONTACT_RATE_SCALE == 0.35
     effects = definitions(f"{COMMON}/scripted_effects/SOL_obs_effects.txt")
     effect = f"sol_obs_merchant_contact_{good}"
-    assert effects["sol_obs_month_step"].count((effect, "=", "yes")) == 1
+    assert repr(effects["sol_obs_month_step"]).count(repr((effect, "=", "yes"))) == 1
     assert "any_market_present_in_country" not in repr(effects[effect])
 
     market = "scope:sol_obs_trade_market"
@@ -469,13 +478,21 @@ def test_merchant_contact_uses_uncapped_share_and_scaled_rate_in_both_directions
             ("name", "=", "sol_obs_effort"),
             ("value", "=", (
                 ("value", "=", "local_var:sol_obs_merchant_share"),
-                ("multiply", "=", "0.65756"),
+                ("multiply", "=", "1.97268"),
                 ("multiply", "=", f"sol_obs_remote_affinity_{good}"),
                 ("divide", "=", f"sol_obs_denominator_{good}"),
             )),
         ))
         assert branch[2][:2] == ("random", "=")
-        assert (f"sol_obs_pulse_{good}", "=", "yes") in branch[2][2]
+        pulse = branch[2][2]
+        assert ("set_local_variable", "=", (
+            ("name", "=", "sol_obs_dose"), ("value", "=", "1.6"),
+        )) in pulse
+        assert (f"sol_obs_pulse_{good}", "=", "yes") in pulse
+        pending = f"sol_obs_mkt_pending_{good}"
+        assert ("market.location", "=", (("set_variable", "=", (
+            ("name", "=", pending), ("value", "=", (("value", "=", pending), ("add", "=", "0.35"))),
+        )),)) in pulse
 
 
 def test_economy_map_mode_columns():
@@ -599,6 +616,9 @@ def test_service_retires_after_iteration_and_preserves_reignited_members(good):
     stale = Scope()
     for node in (retired, reignited, sender, stale):
         node.variables[heat] = 55
+    spread_done = f"sol_obs_spread_done_{good}"
+    for node in (retired, reignited, stale):
+        node.variables[spread_done] = 1
     retired.variables["retire_for_test"] = reignited.variables["retire_for_test"] = 1
     sender.links["every_neighbor_location"] = [reignited, tail]
     mirror.lists[active] = [retired, reignited, stale, sender]
@@ -613,6 +633,7 @@ def test_service_retires_after_iteration_and_preserves_reignited_members(good):
     mirror.effect(f"sol_obs_service_{good}", Scope())
 
     assert heat not in retired.variables and heat not in stale.variables
+    assert all(spread_done not in node.variables for node in (retired, reignited, stale))
     assert float(trial.EPS) <= reignited.variables[heat] < 20
     assert tail.variables[heat] == reignited.variables[heat]
     assert sender.variables[heat] == pytest.approx(55)
@@ -652,8 +673,10 @@ def test_heat_commit_updates_only_crossed_thresholds(monkeypatch, good, deferred
         owner = Scope()
         owner.variables.update(dict.fromkeys(counts, 2))
         node = Scope(owner=owner)
+        spread_done = trial.obs(f"spread_done_{good}")
         if old_heat is not None:
             node.variables[heat] = float(old_heat)
+            node.variables[spread_done] = 1
         mirror.lists = {active: [node] if old_heat is not None else []}
         owner_visits.clear()
         arguments = f"heat = {new_heat}" + (f" old_heat = {old_heat or 0}" if deferred else "")
@@ -662,11 +685,12 @@ def test_heat_commit_updates_only_crossed_thresholds(monkeypatch, good, deferred
         assert [owner.variables[count] for count in counts] == [2 + change for change in crossed]
         assert len(owner_visits) == sum(map(abs, crossed))
         if Decimal(new_heat) < Decimal(trial.EPS):
-            assert heat not in node.variables
+            assert heat not in node.variables and spread_done not in node.variables
             assert (node in mirror.lists.get(retire, [])) == (deferred and old_heat is not None)
             assert (node in mirror.lists[active]) == (deferred and old_heat is not None)
         else:
             assert node.variables[heat] == float(new_heat)
+            assert (spread_done in node.variables) == (old_heat is not None)
         assert not mirror.local
 
 
@@ -679,6 +703,7 @@ def test_tobacco_service_records_old_world_reach_at_committed_heat_threshold(con
     node = Scope(owner=Scope(), continent=f"continent:{continent}")
     heat = "sol_obs_x_tobacco"
     reached = "sol_obs_tobacco_old_world_reached"
+    clocks = {"sol_obs_sit_quiet_months_tobacco": 24, "sol_obs_sit_age_tobacco": 240}
     for old_heat, new_heat in ((20, 19.99999), (19, 20)):
         node.variables[heat] = old_heat
         mirror.effects["sol_obs_node_substep_tobacco"] = parse(f"""
@@ -687,19 +712,95 @@ def test_tobacco_service_records_old_world_reach_at_committed_heat_threshold(con
         mirror.effect("sol_obs_service_node_tobacco", node)
         assert node.variables[heat] == new_heat
         assert mirror.globals.get(reached) == (1 if old_world and new_heat >= 20 else None)
+        assert clocks.keys().isdisjoint(mirror.globals)
 
     mirror.globals[reached] = 2
+    mirror.globals.update(clocks)
     mirror.effect("sol_obs_service_node_tobacco", node)
     assert mirror.globals[reached] == 2
+    assert {name: mirror.globals[name] for name in clocks} == clocks
 
 
-def test_reset_clears_global_origin_milestones():
+def test_reset_clears_cycle_origin_milestones_and_caches():
     mirror = Mirror()
-    mirror.globals.update(sol_obs_coffee_origin_done=1, sol_obs_tobacco_old_world_reached=1)
+    owner = Scope()
+    node = Scope(owner=owner)
+    world = Scope(every_country=[owner])
+    mirror.globals.update(sol_obs_cycle=2, sol_obs_coffee_origin_done=1, sol_obs_tobacco_old_world_reached=1)
+    for good in trial.GOODS:
+        mirror.lists[f"sol_obs_active_{good}"] = [node]
+        node.variables.update({f"sol_obs_x_{good}": 45, f"sol_obs_spread_done_{good}": 1})
+        owner.variables.update({f"sol_obs_{field}_{good}": 1 for field in ("mult_cached", "hot20", "hot45")})
+        if good in trial.DRINKS:
+            owner.variables[f"sol_obs_cap_x_{good}"] = 100
     for _ in range(2):
-        mirror.effect("sol_obs_reset", Scope())
+        mirror.effect("sol_obs_reset", world)
+        assert "sol_obs_cycle" not in mirror.globals
         assert "sol_obs_coffee_origin_done" not in mirror.globals
         assert "sol_obs_tobacco_old_world_reached" not in mirror.globals
+        assert not node.variables and not owner.variables and not mirror.lists
+
+
+@pytest.mark.parametrize("old_save", (False, True))
+def test_month_step_staggers_good_phases_and_preserves_monthly_work(monkeypatch, old_save):
+    mirror = Mirror()
+    country = Scope(num_locations=100)
+    market = Scope(location=Scope())
+    world = Scope(every_country=[country], every_market_in_world=[market])
+    start = 338 if old_save else 0
+    mirror.globals["sol_obs_month"] = start
+    if not old_save:
+        mirror.globals["sol_obs_cycle"] = 0
+    for good in trial.GOODS:
+        country.variables[f"sol_obs_hot20_{good}"] = 20
+        country.variables[f"sol_obs_owns_hot_mkt_{good}"] = 1
+        country.variables[f"sol_obs_wave_seen_{good}"] = 1
+        mirror.globals[f"sol_obs_world_hot20_{good}"] = 99
+    phases = ("update_country", "update_market", "merchant_contact", "service")
+    trace = []
+    original = mirror.effect
+
+    def trace_effect(name, scope, prev=None):
+        symbol = name.removeprefix(trial.PREFIX)
+        if symbol == "month_step":
+            return original(name, scope, prev)
+        trace.append((symbol, mirror.globals["sol_obs_month"]))
+        if symbol.startswith("update_country_"):
+            original(name, scope, prev)
+        if symbol.startswith("service_"):
+            assert f"sol_obs_mult_cached_{symbol.removeprefix('service_')}" in country.variables
+
+    monkeypatch.setattr(mirror, "effect", trace_effect)
+    totals = dict.fromkeys(trial.GOODS, 99)
+    months = dict.fromkeys(trial.GOODS, 0)
+    for offset, good in enumerate((*trial.GOODS, "coffee"), 1):
+        # January can fall on a non-coffee pass.
+        world.links["current_month"] = 1 if offset == 2 else 2
+        expected = ["sync_centers", *(f"{phase}_{good}" for phase in phases)]
+        if good == "coffee":
+            expected.insert(3, "coffee_origin")
+        if offset == 2:
+            expected.append("annual_telemetry")
+        trace.clear()
+        mirror.effect("sol_obs_month_step", world)
+        assert trace == [(phase, start + offset) for phase in expected]
+        assert mirror.globals["sol_obs_cycle"] == offset % 3
+        assert mirror.globals["sol_obs_month"] == start + offset
+        totals[good] = 20
+        months[good] += 3
+        for checked in trial.GOODS:
+            assert mirror.globals[f"sol_obs_world_hot20_{checked}"] == totals[checked]
+            assert country.variables.get(f"sol_obs_wave_months_{checked}", 0) == months[checked]
+            assert (f"sol_obs_owns_hot_mkt_{checked}" in country.variables) == (months[checked] == 0)
+
+
+def test_coffee_origin_uses_quarterly_dose():
+    mirror = Mirror(fixed_point=True)
+    origin = Scope(raw_material="goods:coffee", owner=Scope(religion=Scope(group="religion_group:muslim")))
+    mirror.globals.update(sol_obs_coffee_origin_loc=origin, sol_obs_coffee_origin_month=100, sol_obs_month=103)
+    mirror.effect("sol_obs_coffee_origin", Scope())
+    assert origin.variables["sol_obs_x_coffee"] == 4.8
+    assert not mirror.local
 
 
 def test_neighbor_heat_uses_direct_variable_access():
@@ -709,6 +810,7 @@ def test_neighbor_heat_uses_direct_variable_access():
     effects = definitions(f"{COMMON}/scripted_effects/SOL_obs_effects.txt")
     for good in trial.GOODS:
         adjacency_limit = (
+            ("local_var:sol_obs_node_old", "<", "20"),
             ("local_var:sol_obs_f", "<", "100"),
             ("any_neighbor_location", "=", (
                 ("has_owner", "=", "yes"),
@@ -719,6 +821,62 @@ def test_neighbor_heat_uses_direct_variable_access():
         service = effects[f"sol_obs_service_node_{good}"][0][2]
         limits = [body[0][2] for key, _, body in service if key == "if"]
         assert adjacency_limit in limits
+
+
+@pytest.mark.parametrize("heat,fatigue,scan", ((19, 99, True), (20, 99, False), (19, 100, False)))
+def test_adjacency_scan_only_visits_cold_receivers(monkeypatch, heat, fatigue, scan):
+    mirror = Mirror(fixed_point=True)
+    owner = Scope()
+    source = Scope(owner=owner)
+    source.variables["sol_obs_x_tobacco"] = 20
+    node = Scope(owner=owner, any_neighbor_location=[source])
+    node.variables.update(sol_obs_x_tobacco=heat, sol_obs_f_tobacco=fatigue)
+    mirror.effects["sol_obs_node_substep_tobacco"] = ()
+    original = mirror.condition
+    scans = []
+
+    def record(condition, scope, prev):
+        if condition[0] == "any_neighbor_location":
+            scans.append(scope)
+        return original(condition, scope, prev)
+
+    monkeypatch.setattr(mirror, "condition", record)
+    mirror.effect("sol_obs_service_node_tobacco", node)
+    assert scans == ([node] if scan else [])
+    affinity = mirror.resolve("sol_obs_affinity_tobacco", node, None)
+    assert node.variables["sol_obs_x_tobacco"] == pytest.approx(heat + (.36408 * affinity if scan else 0))
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_frontier_marks_first_empty_pass_and_never_rescans(good):
+    mirror = Mirror(fixed_point=True)
+    heat, fatigue, active, done = (f"sol_obs_{field}_{good}" for field in ("x", "f", "active", "spread_done"))
+    cached = Scope()
+    cached.variables[f"sol_obs_mult_cached_{good}"] = 2
+    if good in trial.DRINKS:
+        cached.variables.update({f"sol_obs_cap_x_{good}": 100, f"sol_obs_fscale_{good}": 1,
+                                 f"sol_obs_sub_{good}": 0})
+    source, uncached_neighbor, exhausted = (Scope(owner=Scope()) for _ in range(3))
+    cached_neighbor = Scope(owner=cached)
+    source.links["every_neighbor_location"] = [cached_neighbor, uncached_neighbor, exhausted]
+    source.variables[heat] = 20
+    exhausted.variables[fatigue] = 100
+    mirror.lists[active] = [source]
+    mirror.effects["sol_obs_node_substep_capped"] = mirror.effects["sol_obs_node_substep_tobacco"] = ()
+
+    mirror.effect(f"sol_obs_service_{good}", Scope())
+    assert done not in source.variables
+    affinity = mirror.resolve(f"sol_obs_affinity_{good}", uncached_neighbor, None)
+    assert uncached_neighbor.variables[heat] == mirror.arithmetic("multiply", .36408, affinity)
+    assert cached_neighbor.variables[heat] == mirror.arithmetic("multiply", uncached_neighbor.variables[heat], 2)
+    assert mirror.lists[active] == [source, cached_neighbor, uncached_neighbor]
+
+    mirror.effect(f"sol_obs_service_{good}", Scope())
+    assert source.variables[done] == 1
+    exhausted.variables.pop(fatigue)
+    mirror.effect(f"sol_obs_service_{good}", Scope())
+    assert heat not in exhausted.variables
+    assert not mirror.local
 
 
 def test_drink_barriers_use_guarded_owner_script_values():
@@ -783,19 +941,25 @@ def test_pulse_only_activates_new_heat_at_epsilon(good):
     (.20, .15, 1, 0, .8, .28),
     (.30, .05, .3, .56, 2 / 1.56, .06),
     (.45, .10, .3, .56, .8 / 1.56, .0168),
-    (.78, 1., 1, 0, 1.3, 1),
+    (.65, 1., 1, 0, 2.6, 1),
     (1., 0., .3, 0, 1, 1),
+    (.09, 0, None, 0, 1, None),
+    (.78, .8, None, 0, 1.3, None),
 ])
-def test_emitted_two_substeps(z, f, capacity, barrier, gain, scale):
+def test_emitted_two_quarterly_substeps(z, f, capacity, barrier, gain, scale):
     mirror = Mirror()
     node = Scope()
-    mirror.local.update(sol_obs_x=z * 100, sol_obs_f=f * 100, sol_obs_capacity=capacity,
-                        sol_obs_barrier=barrier, sol_obs_gain=gain, sol_obs_fatigue_scale=scale)
+    mirror.local.update(sol_obs_x=z * 100, sol_obs_f=f * 100, sol_obs_gain=gain)
+    if capacity is None:
+        effect = "sol_obs_node_substep_tobacco"
+    else:
+        effect = "sol_obs_node_substep_capped"
+        mirror.local.update(sol_obs_cap_x=capacity * 100, sol_obs_barrier=barrier, sol_obs_fatigue_scale=scale)
     fixed = trial.baseline()["fixed"]
-    dt = fixed["local_excitable_h"] * fixed["endogenous_time_scale"]
+    dt = fixed["local_excitable_h"] * fixed["endogenous_time_scale"] * trial.QUARTER_MONTHS
     reference_z, reference_f = np.array([z]), np.array([f])
     for _ in range(2):
-        mirror.effect("sol_obs_node_substep", node)
+        mirror.effect(effect, node)
         reference_z, reference_f, _ = excitable_substep(
             reference_z, reference_f, h=dt, heps=dt * fixed["local_excitable_eps"],
             T=fixed["local_excitable_T"], A=gain, barrier=barrier, capacity=capacity,
@@ -803,7 +967,6 @@ def test_emitted_two_substeps(z, f, capacity, barrier, gain, scale):
         )
         assert mirror.local["sol_obs_x"] == pytest.approx(reference_z[0] * 100, abs=1e-12, rel=0)
         assert mirror.local["sol_obs_f"] == pytest.approx(reference_f[0] * 100, abs=1e-12, rel=0)
-    assert set(mirror.local) == {trial.obs(key) for key in ("x", "f", "capacity", "barrier", "gain", "fatigue_scale")}
 
 
 def fixed5(value):
@@ -832,6 +995,118 @@ def legacy_node_substep(x, f, capacity, barrier, gain, fatigue_scale, threshold,
     return Decimal(next_x), Decimal(next_f)
 
 
+@pytest.mark.parametrize("good,initial,capacity,sub,scale", [
+    ("coffee", "9", "1", "0", "1"),
+    ("tea", "9", "1", "0", "1"),
+    ("tea", "15", ".3", ".2", ".06"),
+    ("tobacco", "9", "1", "0", "1"),
+])
+def test_quarterly_node_ode_tracks_monthly_baseline_for_thirty_years(good, initial, capacity, sub, scale):
+    mirror = Mirror(fixed_point=True)
+    owner = Scope()
+    religion = Scope(group="religion_group:christian")
+    node = Scope(owner=owner, dominant_religion=religion)
+    heat, fatigue = f"sol_obs_x_{good}", f"sol_obs_f_{good}"
+    node.variables[heat] = float(initial)
+    x, cap, barrier, base_scale = map(Decimal, (initial, capacity, sub, scale))
+    for field, value in (("cap", cap), ("sub", barrier), ("fscale", base_scale)):
+        owner.variables[f"sol_obs_{field}_{good}"] = float(value)
+    affinity = Decimal(str(mirror.resolve(f"sol_obs_affinity_{good}", node, None)))
+    gain = fixed5(affinity / (1 + barrier))
+    f = Decimal(0)
+    monthly, quarterly = [float(x)], [float(x)]
+    for month in range(1, 361):
+        fatigue_scale = base_scale
+        if good == "coffee":
+            faith_norm = fixed5(affinity / 2)
+            fatigue_scale = fixed_product(fatigue_scale, faith_norm)
+            if x >= 20 and faith_norm < 1:
+                fatigue_scale = fixed_product(fatigue_scale, Decimal(".7"))
+        for _ in range(2):
+            x, f = legacy_node_substep(x, f, cap, barrier, gain, fatigue_scale,
+                                       Decimal(6), Decimal(".4"), Decimal(".0007"))
+        if x < Decimal(trial.EPS):
+            x = Decimal(0)
+        monthly.append(float(x))
+        if month % 3 == 0:
+            mirror.effect(f"sol_obs_service_node_{good}", node)
+            quarterly.append(node.variables.get(heat, 0))
+    assert max(quarterly) == pytest.approx(max(monthly), abs=1.5)
+    assert quarterly[-1] == pytest.approx(monthly[-1], abs=.5)
+    assert node.variables.get(fatigue, 0) == pytest.approx(float(f), abs=.5)
+    for threshold in (20, 45):
+        arrival = next((month for month, value in enumerate(monthly) if value >= threshold), None)
+        quarterly_arrival = next((3 * step for step, value in enumerate(quarterly) if value >= threshold), None)
+        if arrival is None:
+            assert quarterly_arrival is None
+        else:
+            assert quarterly_arrival == pytest.approx(arrival, abs=6)
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_node_reads_country_cache_and_evaluates_fatigue_once(monkeypatch, good):
+    mirror = Mirror(fixed_point=True)
+    country, (node,) = mirror_country([0], [0], incumbent="coffee")
+    country.variables["sol_obs_tea_mult_until"] = 20
+    mirror.globals["sol_obs_month"] = 19
+    mirror.effect(f"sol_obs_update_country_{good}", country)
+    key = f"sol_obs_mult_cached_{good}"
+    assert country.variables[key] == mirror.resolve(f"sol_obs_mult_{good}", node, None)
+    if good in trial.DRINKS:
+        for field in ("sub", "fscale"):
+            assert country.variables[f"sol_obs_{field}_{good}"] == mirror.resolve(f"sol_obs_{field}_{good}", country, None)
+        cap = mirror.resolve(f"sol_obs_cap_{good}", country, None)
+        assert country.variables[f"sol_obs_cap_x_{good}"] == cap * 100
+        assert cap == (.3 if good == "tea" else 1)
+
+    heat = f"sol_obs_x_{good}"
+    fatigue = f"sol_obs_f_{good}"
+    fallback = Scope(**node.links)
+    fallback.variables[heat] = node.variables[heat] = 9
+    resolve = mirror.resolve
+    reads = []
+
+    def trace_values(token, scope, prev):
+        if token.startswith("sol_obs_") or token.startswith("owner."):
+            reads.append(token)
+        return resolve(token, scope, prev)
+
+    monkeypatch.setattr(mirror, "resolve", trace_values)
+    mirror.effect(f"sol_obs_service_node_{good}", node)
+    assert reads.count(fatigue) == 1
+    assert f"owner.var:{key}" in reads
+    assert f"sol_obs_mult_{good}" not in reads
+    if good in trial.DRINKS:
+        for field in ("cap_x", "fscale", "sub"):
+            assert f"owner.var:sol_obs_{field}_{good}" in reads
+        assert f"sol_obs_barrier_{good}" not in reads
+
+    country.variables.pop(key)
+    reads.clear()
+    mirror.effect(f"sol_obs_service_node_{good}", fallback)
+    assert reads.count(fatigue) == 1 and f"sol_obs_mult_{good}" in reads
+    assert fallback.variables == node.variables
+    assert not mirror.local
+
+    mirror.effect(f"sol_obs_update_country_{good}", country)
+    country.links["num_locations"] = 0
+    mirror.effect(f"sol_obs_update_country_{good}", country)
+    assert key not in country.variables
+    assert f"sol_obs_cap_x_{good}" not in country.variables
+    assert "sol_obs_incumbent" not in country.variables
+    assert "sol_obs_tea_mult_until" not in country.variables
+
+
+def test_standalone_tea_service_can_precede_calendar_initialization():
+    mirror = Mirror(fixed_point=True)
+    del mirror.globals["sol_obs_month"]
+    node = Scope(owner=Scope())
+    node.variables["sol_obs_x_tea"] = 9
+    mirror.effect("sol_obs_service_node_tea", node)
+    assert node.variables["sol_obs_x_tea"] > 9
+    assert not mirror.local
+
+
 @pytest.mark.parametrize("include_policy", (False, True), ids=("trial", "stable"))
 @pytest.mark.parametrize("good,religion,wine,policy,pivot,cap,sub,scale,heat,fatigue", [
     pytest.param("coffee", "muslim", False, None, False, 1, 0, 1, "5.99999", "0.23567", id="muslim-below-cubic"),
@@ -851,7 +1126,7 @@ def legacy_node_substep(x, f, capacity, barrier, gain, fatigue_scale, threshold,
     pytest.param("tobacco", "other", False, None, False, 1, 0, 1, "78.98765", "100", id="tobacco-full-fatigue"),
     pytest.param("tobacco", "other", False, 0, False, 1, 0, 1, "100", "99.99999", id="tobacco-near-full-fatigue"),
 ])
-def test_fixed_point_node_service_matches_legacy_math(
+def test_fixed_point_quarterly_node_service_preserves_operator_order(
         monkeypatch, include_policy, good, religion, wine, policy, pivot, cap, sub, scale, heat, fatigue):
     mirror = Mirror(fixed_point=True)
     if include_policy:
@@ -901,11 +1176,9 @@ def test_fixed_point_node_service_matches_legacy_math(
         scale = fixed_product(scale, faith_norm)
         if x >= 20 and faith_norm < 1:
             scale = fixed_product(scale, number(fixed["coffee_hot_fatigue_multiplier"]))
-    strength = fixed5(number(fixed["any_hot_J"]) * number(fixed["endogenous_time_scale"]))
-    adjacency = fixed_product(strength, affinity, mult) if f < 100 else Decimal(0)
+    adjacency = fixed_product(Decimal(".36408"), affinity, mult) if old_x < 20 and f < 100 else Decimal(0)
     threshold = number(fixed["local_excitable_T"]) * 100
-    dt = number(fixed["local_excitable_h"]) * number(fixed["endogenous_time_scale"])
-    heps = fixed5(dt * number(fixed["local_excitable_eps"]))
+    dt, heps = Decimal("1.2"), Decimal(".0021")
     expected_substeps = []
     for _ in range(2):
         x, f = legacy_node_substep(x, f, cap, barrier, gain, scale, threshold, dt, heps)
@@ -964,7 +1237,7 @@ def test_fixed_point_capped_christian_coffee_gains_fatigue_and_retires():
         scale = .06 * .4 * (.7 if reference_z[0] >= .20 else 1.)
         for _ in range(2):
             reference_z, reference_f, _ = excitable_substep(
-                reference_z, reference_f, h=.4, heps=.0007, T=.06, A=.8,
+                reference_z, reference_f, h=1.2, heps=.0021, T=.06, A=.8,
                 capacity=.30, fatigue_scale=scale, subthreshold_only_barrier=True,
             )
         mirror.effect("sol_obs_service_coffee", world)
@@ -973,7 +1246,7 @@ def test_fixed_point_capped_christian_coffee_gains_fatigue_and_retires():
         assert float_node.variables[heat] == pytest.approx(reference_z[0] * 100, abs=1e-12, rel=0)
         assert fixed_node.variables[fatigue] > previous_fatigue
         assert fixed_node.variables[fatigue] == pytest.approx(float_node.variables[fatigue], abs=.025)
-        assert fixed_node.variables[heat] == pytest.approx(float_node.variables[heat], abs=.025)
+        assert fixed_node.variables[heat] == pytest.approx(float_node.variables[heat], abs=.03)
         assert not mirror.local and not float_mirror.local
     assert fixed_node.variables[fatigue] > .5
 
@@ -1076,7 +1349,11 @@ def test_emitted_phase_late_blend(old_x, fatigue, stages, capacity, pending, ori
     sim.market_x[0], sim.market_fatigue[0] = old_x, fatigue
     sim.origin_market_mask[0] = origin
     run.country_cap["tea"][0] = capacity
-    sim.snapshot_market_strength()
+    # Integrate three monthly ODE steps before applying the bundled quarterly inputs.
+    sim.market_count_per_location = 0
+    for month in range(3):
+        sim.t = month
+        sim.snapshot_market_strength()
     mirror = Mirror()
     owner = Scope()
     owner.variables["sol_obs_cap_tea"] = capacity
@@ -1087,14 +1364,52 @@ def test_emitted_phase_late_blend(old_x, fatigue, stages, capacity, pending, ori
                             sol_obs_mkt_hot45_tea=sum(x >= 45 for x in stages),
                             sol_obs_mkt_pending_tea=pending, sol_obs_mkt_origin_tea=int(origin))
     mirror.effect("sol_obs_update_market_tea", center, market)
-    native = sim.market_x[0]
+    native = min(100, sim.market_x[0] + (.003 * sum(x >= 20 for x in stages) if sim.market_fatigue[0] < 1 else 0))
     accepted = min(pending, 100 - native) if sim.market_fatigue[0] < 1 else 0
+    fixed = trial.baseline()["fixed"]
+    stage = native / 100
+    early = fixed["market_cooling_coefficient"] * stage**2 * (1 - stage)
+    late = fixed["market_cooling_coefficient"] * (19683 / 64) * stage**4 * (1 - stage)**8
+    blend = min(1, max(0, (stage - .2) / .1))
+    blend = blend**2 * (3 - 2 * blend)
+    cooling_speed = min(1, max(0, (old_x - native) / (.2 * fixed["market_cooling_delta_scale"])))
+    neg = -.6 * cooling_speed * ((1 - blend) * min(early, late) + blend * late)
+    progress = min(1, max(0, (native - 20) / 80))
+    net = .72 * progress**2 * (3 - 2 * progress) + neg + .008 * accepted
     for field, expected in (("native", native), ("x", native + accepted),
-                            ("f", sim.market_fatigue[0] * 100), ("neg", sim.market_native_cooling[0]),
-                            ("net", sim.market_strength[0] + sim.merchant_market_receipt_gain * accepted),
+                            ("f", sim.market_fatigue[0] * 100), ("neg", neg), ("net", net),
                             ("contact", 20 if origin else native), ("pending", 0)):
         assert center.variables[f"sol_obs_mkt_{field}_tea"] == pytest.approx(expected, abs=1e-12, rel=0), field
     assert not mirror.local
+
+
+@pytest.mark.parametrize("cap", (.3, 1))
+def test_quarterly_market_ode_tracks_monthly_baseline_for_thirty_years(cap):
+    run = reference_run(1)
+    sim = run.sims["tea"]
+    run.country_cap["tea"][0] = cap
+    sim.market_x[0] = 18
+    owner = Scope()
+    owner.variables["sol_obs_cap_tea"] = cap
+    center = Scope(owner=owner)
+    center.variables["sol_obs_mkt_x_tea"] = 18
+    market = Scope(location=center, market_location_count=1)
+    mirror = Mirror(fixed_point=True)
+    monthly, quarterly = [18], [18]
+    for month in range(1, 361):
+        sim.t = month
+        sim.snapshot_market_strength()
+        monthly.append(sim.market_x[0])
+        if month % 3 == 0:
+            mirror.effect("sol_obs_update_market_tea", center, market)
+            quarterly.append(center.variables["sol_obs_mkt_x_tea"])
+    assert max(quarterly) == pytest.approx(max(monthly), abs=.05)
+    assert quarterly[-1] == pytest.approx(monthly[-1], abs=.05)
+    assert center.variables["sol_obs_mkt_f_tea"] == pytest.approx(sim.market_fatigue[0] * 100, abs=.05)
+    for threshold in (20, 45):
+        arrival = next(month for month, value in enumerate(monthly) if value >= threshold)
+        quarterly_arrival = next(3 * step for step, value in enumerate(quarterly) if value >= threshold)
+        assert arrival <= quarterly_arrival <= arrival + 3
 
 
 def mirror_country(coffee_heat, tea_heat, incumbent=None, since=0):
@@ -1165,6 +1480,7 @@ def test_initialize_grants_incumbency_to_countries_in_tea_origin_markets():
 
     mirror.effect("sol_obs_initialize", world)
 
+    assert mirror.globals["sol_obs_cycle"] == mirror.globals["sol_obs_month"] == 0
     assert "sol_obs_tobacco_old_world_reached" not in mirror.globals
     assert tea_center.variables["sol_obs_mkt_origin_tea"] == 1
     assert "sol_obs_mkt_origin_tea" not in secondary_capital.variables
@@ -1222,10 +1538,11 @@ def test_wave_latches_at_twenty_percent_and_settles_as_tradition_after_minimum_w
 
     country.variables[hot] = 0
     months = f"sol_obs_wave_months_{good}"
-    while country.variables[months] < 23:
+    while country.variables[months] < 21:
         mirror.effect("sol_obs_update_country", country)
         assert result not in country.variables
         assert mirror.random_rolls == 0
+    assert country.variables[months] == 21
     mirror.globals["sol_obs_month"] = 100
     mirror.effect("sol_obs_update_country", country)
     stamped = f"sol_obs_outcome_month_{good}"

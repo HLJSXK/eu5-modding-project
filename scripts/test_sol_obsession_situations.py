@@ -1604,6 +1604,35 @@ def test_global_wave_ends_after_consecutive_quiet_months_and_resolves_stragglers
 
 
 @pytest.mark.parametrize("target", situations.TARGETS)
+def test_tobacco_old_world_arrival_restarts_the_situation_clocks(target):
+    mirror = situation_mirror(target)
+    situation = fields(fields(parse(read(target, SITUATIONS)))["sol_obs_tobacco"])
+    outcome_trigger = fields(fields(situation["outcome"])["trigger"])["custom_tooltip"][1:]
+    age = "sol_obs_sit_age_tobacco"
+    quiet = "sol_obs_sit_quiet_months_tobacco"
+    reached = "sol_obs_tobacco_old_world_reached"
+    mirror.globals.update({age: 2088, quiet: 2088, "sol_obs_world_hot_countries_tobacco": 0})
+    country = Scope(is_human=False)
+    world = Scope(every_country=[country])
+    node = Scope(owner=country, continent="continent:europe")
+    node.variables["sol_obs_x_tobacco"] = 19
+
+    assert not mirror.conditions(outcome_trigger, world, None)
+    mirror.effect("sol_obs_service_node_tobacco", node)
+    assert node.variables["sol_obs_x_tobacco"] >= 20
+    assert mirror.globals[reached] == 1
+    assert mirror.globals[age] == mirror.globals[quiet] == 0
+    assert not mirror.conditions(outcome_trigger, world, None)
+
+    for _ in range(239):
+        mirror.run(situation["on_monthly"], world, None)
+    assert mirror.globals[age] == mirror.globals[quiet] == 239
+    assert not mirror.conditions(outcome_trigger, world, None)
+    mirror.run(situation["on_monthly"], world, None)
+    assert mirror.conditions(outcome_trigger, world, None)
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
 def test_tobacco_wave_subsides_tooltip_describes_the_old_world_gate(target):
     key = "SOL_OBS_TOBACCO_WAVE_SUBSIDES_TT"
     assert localized(target, "english")[key] == (
@@ -1657,9 +1686,9 @@ def test_policy_switches_apply_only_state_and_modifiers(target, good):
     assert societal_drift() == (0, 0.025)
     assert available() == {"restrict", "ignore"}
     mirror.effect("sol_obs_update_country", actor)
-    assert actor.variables[stance] == 11.5
+    assert actor.variables[stance] == 14.5
     perform("restrict")
-    assert (actor.variables[stance], actor.variables[policy]) == (11.5, -1)
+    assert (actor.variables[stance], actor.variables[policy]) == (14.5, -1)
     assert actor.modifiers == {f"sol_obs_{good}_restrict_mod": 1}
     assert societal_drift() == (0.025, 0)
     assert available() == {"ignore", "promote"}
@@ -1667,13 +1696,13 @@ def test_policy_switches_apply_only_state_and_modifiers(target, good):
     actor.variables[f"sol_obs_outcome_month_{good}"] = mirror.globals["sol_obs_month"]
     assert available() == {"ignore", "promote"}
     mirror.effect("sol_obs_update_country", actor)
-    assert actor.variables[stance] == 11.5
+    assert actor.variables[stance] == 14.5
     actor.variables[hot] = 1
     perform("ignore")
     assert policy not in actor.variables and not actor.modifiers
     assert societal_drift() == (0, 0)
     assert available() == {"restrict", "promote"}
-    assert actor.variables[stance] == 11.5
+    assert actor.variables[stance] == 14.5
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
@@ -1777,8 +1806,9 @@ def test_country_visibility_and_action_potential_use_same_local_window(good):
 def test_policy_spread_multipliers_compose_with_tea_pivot_and_stay_out_of_trial(good):
     mirror = situation_mirror()
     observer = Mirror()
-    owner = Scope()
+    owner = Scope(num_locations=100)
     site = Scope(owner=owner)
+    owner.variables.update({f"sol_obs_outcome_{good}": 0, f"sol_obs_hot20_{good}": 1})
     mult = f"sol_obs_mult_{good}"
     pivot = trial.baseline()["fixed"]["tea_pivot_multiplier"] if good == "tea" else 1
     for runtime in (mirror, observer):
@@ -1792,12 +1822,14 @@ def test_policy_spread_multipliers_compose_with_tea_pivot_and_stay_out_of_trial(
             owner.variables[policy_var] = policy
             assert mirror.resolve(mult, site, None) == pytest.approx(base * expected)
             assert observer.resolve(mult, site, None) == pytest.approx(base)
+            mirror.effect(f"sol_obs_update_country_{good}", owner)
+            assert owner.variables[f"sol_obs_mult_cached_{good}"] == pytest.approx(base * expected)
     assert mirror.resolve(mult, Scope(), None) == 1
     assert mult in repr(mirror.values[f"sol_obs_gain_{good}"])
-    effects = read("stable", EFFECTS)
-    assert re.search(rf"name = sol_obs_ignition value = \{{[^\n]+multiply = {mult}\b", effects)
     service = repr(mirror.effects[f"sol_obs_service_node_{good}"])
-    assert service.count(f"('value', '=', '{mult}')") == 1
+    assert f"('value', '=', 'owner.var:sol_obs_mult_cached_{good}')" in service
+    assert f"('value', '=', '{mult}')" in service
+    assert "('multiply', '=', 'local_var:sol_obs_ignition_mult')" in service
     assert "('multiply', '=', 'local_var:sol_obs_mult')" in service
 
 
@@ -1843,12 +1875,12 @@ def test_natural_stance_and_displayed_drift_use_same_monthly_inputs(
     assert sum(displayed) + display_policy == pytest.approx(drift)
     assert mirror.resolve("sol_obs_display_stance_drift_coffee", country, None) == pytest.approx(drift)
     mirror.effect("sol_obs_update_country", country)
-    assert country.variables["sol_obs_stance_coffee"] == pytest.approx(stance + drift)
+    assert country.variables["sol_obs_stance_coffee"] == pytest.approx(stance + 3 * drift)
     country.variables["sol_obs_stance_coffee"] = stance
     country.links["societal_value:traditionalist_vs_innovative"] = 100
     assert mirror.resolve("sol_obs_display_stance_drift_coffee", country, None) == pytest.approx(drift + 0.3)
     mirror.effect("sol_obs_update_country", country)
-    assert country.variables["sol_obs_stance_coffee"] == pytest.approx(stance + drift + 0.3)
+    assert country.variables["sol_obs_stance_coffee"] == pytest.approx(stance + 3 * (drift + 0.3))
     country.variables["sol_obs_outcome_coffee"] = 0
     assert mirror.resolve("sol_obs_display_stance_drift_coffee", country, None) == 0
 
@@ -1948,7 +1980,7 @@ def test_ai_roll_uses_ten_equal_buckets_and_persists_after_visibility_gap(good):
     capital.variables[heat] = 0.1
     mirror.effect("sol_obs_update_country", country)
     assert country.variables[roll] == 75 and mirror.random_rolls == 1
-    update = mirror.effects["sol_obs_update_country"]
+    update = mirror.effects[f"sol_obs_update_country_{good}"]
     land_update = update[-1][2]
     for _, _, body in (entry for entry in land_update if entry[0] == "if"):
         for key, _, buckets in body:
@@ -2097,27 +2129,28 @@ def test_observer_package_has_no_situation_symbols_or_event_dependency():
     assert "sol_obs_tea_trade_pivot = yes" in observer_code
 
 
-def test_monthly_totals_reset_and_coffee_origin_flag_uses_its_clock():
+def test_quarterly_totals_reset_and_coffee_origin_flag_uses_its_clock():
     mirror = Mirror()
     for effect in (
-        "sync_centers", "update_country", "coffee_origin",
-        *(f"{phase}_{good}" for good in trial.GOODS for phase in ("merchant_contact", "service")),
+        "sync_centers", "coffee_origin",
+        *(f"{phase}_{good}" for good in trial.GOODS for phase in ("update_country", "merchant_contact", "service")),
     ):
         mirror.effects[f"sol_obs_{effect}"] = ()
     first, second = Scope(), Scope()
     world = Scope(every_country=[first, second])
-    mirror.globals.update(sol_obs_month=338, sol_obs_coffee_origin_month=100)
+    mirror.globals.update(sol_obs_month=336, sol_obs_coffee_origin_month=100)
     for good in trial.GOODS:
         first.variables[f"sol_obs_hot20_{good}"] = 3
         second.variables.update({f"sol_obs_hot20_{good}": 2, f"sol_obs_outcome_{good}": 0})
-    mirror.effect("sol_obs_month_step", world)
-    assert "sol_obs_coffee_origin_done" not in mirror.globals
     for good in trial.GOODS:
+        mirror.effect("sol_obs_month_step", world)
         assert [mirror.globals[f"sol_obs_{field}_{good}"] for field in trial.WORLD_COUNTERS] == [5, 2, 1]
-        first.variables[f"sol_obs_hot20_{good}"] = 0
-    mirror.effect("sol_obs_month_step", world)
-    assert mirror.globals["sol_obs_coffee_origin_done"] == 1
+        assert "sol_obs_coffee_origin_done" not in mirror.globals
     for good in trial.GOODS:
+        first.variables[f"sol_obs_hot20_{good}"] = 0
+    for good in trial.GOODS:
+        mirror.effect("sol_obs_month_step", world)
+        assert mirror.globals["sol_obs_coffee_origin_done"] == 1
         assert [mirror.globals[f"sol_obs_{field}_{good}"] for field in trial.WORLD_COUNTERS] == [2, 1, 1]
 
 
