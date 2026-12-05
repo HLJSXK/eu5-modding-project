@@ -148,7 +148,13 @@ class MarketScopeTests(unittest.TestCase):
                     self.assertEqual(guards, {'num_pop_type:nobles': 4, 'num_pop_type:clergy': 4,
                                      'num_pop_type:burghers': 4, 'num_pop_type:laborers': 1,
                                      'num_pop_type:peasants': 1, 'num_pop_type:soldiers': 1,
-                                     'local_commoner_population': 4})
+                                     'local_var:sol_sub_loc_commoners': 4})
+                    reads = list(tokens(locations))
+                    self.assertEqual(reads.count('local_commoner_population'), 1)
+                    self.assertEqual(reads.count('local_var:sol_sub_loc_commoners'), 5)
+                    loop = next(i for i, n in enumerate(path) if n.key == 'every_owned_location')
+                    self.assertEqual((path[loop+1].key, path[loop+1].value),
+                                     ('remove_local_variable', 'sol_sub_loc_commoners'))
                     if kind == 'if':
                         self.assertNotIn('global_variable_map', ' '.join(tokens(path)))
                         self.assertIn('scope:sol_sub_single_market', ' '.join(tokens(path)))

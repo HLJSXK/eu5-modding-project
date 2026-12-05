@@ -72,14 +72,20 @@ def _subtract_product(dest, left, right):
     ]
 
 
-def _emit_metric_helpers() -> list[str]:
-    lines = ["", "sol_vertex_metrics = {"]
-    # Inline four rows in one shared scorer. A negligible target contributes zero.
+def _metric_name(columns):
+    if len(columns) == 4:
+        return "sol_vertex_metrics"
+    return "sol_vertex_metrics_" + ("".join(map(str, columns)) or "0")
+
+
+def _emit_metric_helpers(columns) -> list[str]:
+    lines = ["", _metric_name(columns) + " = {"]
+    # Even pinned rows can retain a fixed-point residual. Only omit f=0 terms.
     for row, target in enumerate(TARGET_VARS, 1):
         rel = f"sol_vertex_rel_{row}"
         lines += ["\t" + _set(rel, "0"), "\tif = {", f"\t\tlimit = {{ local_var:sol_v_use_target_{row} = 1 }}",
                   "\t\t" + _set("sol_vertex_pred", "0")]
-        for col in range(1, 5):
+        for col in columns:
             term = _calc(f"var:sol_original_m_{row}_{col}", "multiply", f"local_var:sol_vertex_f_{col}")
             lines += ["\t\t" + _set("sol_vertex_term", term),
                       "\t\tchange_local_variable = { name = sol_vertex_pred add = local_var:sol_vertex_term }"]
@@ -126,6 +132,10 @@ def _emit_baseline_and_accept() -> list[str]:
         "# decided on scaled L-infinity instead.",
         "sol_vertex_consider = {",
         "\tsol_vertex_metrics = yes",
+        "\tsol_vertex_accept = yes",
+        "}",
+        "",
+        "sol_vertex_accept = {",
         "\tset_local_variable = { name = sol_vertex_ok value = 1 }",
         "\tif = { limit = { local_var:sol_vertex_l1 > local_var:sol_vertex_raw_l1 } set_local_variable = { name = sol_vertex_ok value = 0 } }",
         "\tif = { limit = { local_var:sol_vertex_linf > local_var:sol_vertex_raw_linf } set_local_variable = { name = sol_vertex_ok value = 0 } }",
@@ -241,7 +251,11 @@ def _emit_one_vertex(index, rows, free):
     for col in range(4):
         value = f"local_var:sol_v_delta_{free.index(col) + 1}" if col in free else "0"
         lines.append(indent + _set(f"sol_vertex_f_{col + 1}", value))
-    lines.append(indent + "sol_vertex_consider = yes")
+    if size == 4:
+        lines.append(indent + "sol_vertex_consider = yes")
+    else:
+        columns = tuple(c + 1 for c in free)
+        lines.extend([indent + _metric_name(columns) + " = yes", indent + "sol_vertex_accept = yes"])
     if size:
         lines.append("\t}")
     return lines + ["}", ""]
@@ -252,7 +266,9 @@ def emit_vertex_selector() -> list[str]:
 
     cases = _vertex_cases()
     lines: list[str] = []
-    lines.extend(_emit_metric_helpers())
+    for size in range(5):
+        for columns in itertools.combinations(range(1, 5), size):
+            lines.extend(_emit_metric_helpers(columns))
     lines.extend(_emit_baseline_and_accept())
     for size in range(1, 5):
         lines.extend(_emit_solve(size))

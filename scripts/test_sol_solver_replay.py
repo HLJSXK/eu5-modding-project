@@ -17,6 +17,7 @@ from test_sol_substitution import ROOT, Runtime, Scope, parse
 from pdx import Node
 
 BASELINE = "48aa4c8484223138305c474b0e1d70347e039a22"
+ROUND_61 = "85c786c5"
 EFFECTS = Path("src/stable/in_game/common/scripted_effects")
 WORLD = Path("tmp/tooltip-world-cost-audit-20261116/solver_world.json")
 UNIT = 100000
@@ -56,6 +57,9 @@ class SolverRuntime(Runtime):
         self.maps = {} if exact else {("cmm", 0): 1}
         self.exact = exact
         self.operations = Counter()
+        self.arithmetic = 0
+        self.scoring_arithmetic = 0
+        self.in_metrics = False
         self.cases = 0
         self.found = None
         # Start at the matrix boundary. The data contains no individual locations.
@@ -122,6 +126,9 @@ class SolverRuntime(Runtime):
         value = initial
         for op in node:
             rhs = self.value(op.value, scope)
+            if op.key in ("add", "subtract", "multiply", "divide"):
+                self.arithmetic += 1
+                self.scoring_arithmetic += self.in_metrics
             if op.key == "value": value = rhs
             elif op.key == "add": value += rhs
             elif op.key == "subtract": value -= rhs
@@ -136,7 +143,14 @@ class SolverRuntime(Runtime):
         if effect.startswith("sol_vertex_case_"):
             self.cases += 1
             self.visited.append(int(effect.removeprefix("sol_vertex_case_")))
-        super().run(effect, scope)
+        if effect.startswith("sol_vertex_metrics"):
+            self.in_metrics = True
+            try:
+                super().run(effect, scope)
+            finally:
+                self.in_metrics = False
+        else:
+            super().run(effect, scope)
 
     def test(self, node, scope):
         if node.key == "has_global_variable" and node.value.endswith("_exact_enabled"):
@@ -260,6 +274,32 @@ class SolverReplayTests(unittest.TestCase):
             self.assertEqual(self.before.cases, 209)
             self.assertEqual(self.after.cases, expected_cases)
 
+    def test_sparse_metrics_skip_only_zero_columns_at_five_decimals(self):
+        from sol_vertex_selector_source import TARGET_VARS, _vertex_cases
+        before, after = SolverRuntime(ROUND_61), SolverRuntime(None)
+        scope = Scope("country")
+        for r, target in enumerate(TARGET_VARS, 1):
+            scope.variables[target] = units("0.33333") * r
+            for c in range(1, 5):
+                scope.variables[f"sol_original_m_{r}_{c}"] = units("0.33334") * (r + c)
+        for columns in sorted({cols for _, cols in _vertex_cases()}):
+            suffix = "".join(str(c + 1) for c in columns) or "0"
+            actual = "sol_vertex_metrics" if len(columns) == 4 else "sol_vertex_metrics_" + suffix
+            scores = []
+            costs = []
+            for rt, name in ((before, "sol_vertex_metrics"), (after, actual)):
+                for r, target in enumerate(TARGET_VARS, 1):
+                    rt.local_context[f"sol_v_abs_target_{r}"] = scope.variables[target]
+                    rt.local_context[f"sol_v_use_target_{r}"] = UNIT
+                    rt.local_context[f"sol_vertex_f_{r}"] = units("0.77777") if r-1 in columns else 0
+                rt.scoring_arithmetic = 0
+                rt.run(rt.bind(name, ()), scope)
+                scores.append([rt.local_context["sol_vertex_" + k] for k in
+                               ("rel_1", "rel_2", "rel_3", "rel_4", "l1", "linf")])
+                costs.append(rt.scoring_arithmetic)
+            self.assertEqual(*scores, msg=columns)
+            self.assertEqual(costs[0] - costs[1], 2 * 4 * (4 - len(columns)), columns)
+
     def test_rounded_l1_zero_alone_runs_all_cases(self):
         record = dict(L=5, matrix=[[1,0,0,0], [0,1,0,0], [0,0,1,0], [1,0,0,0]],
                       target=[2, 2, 2, 2.00004])
@@ -368,6 +408,8 @@ class SolverReplayTests(unittest.TestCase):
             ("binary64", SolverRuntime(BASELINE, fixed=False), SolverRuntime(None, fixed=False)),
         ]:
             round_52 = SolverRuntime("d9835ae6", fixed=mode == "fixed-5")
+            round_61 = SolverRuntime(ROUND_61) if mode == "fixed-5" else None
+            after.arithmetic = after.scoring_arithmetic = 0
             strategies = Counter()
             factor_differences = residual_differences = 0
             skipped = 0
@@ -375,6 +417,9 @@ class SolverReplayTests(unittest.TestCase):
                 with self.subTest(mode=mode, country=record["id"], tag=record["tag"]):
                     expected = before.replay(record)
                     actual = after.replay(record)
+                    if round_61:
+                        self.assertEqual(round_61.replay(record), actual)
+                        self.assertEqual(round_61.visited, after.visited)
                     self.assertEqual(json.dumps(round_52.replay(record)), json.dumps(actual))
                     factor_differences += json.dumps(expected[0]) != json.dumps(actual[0])
                     residual_differences += json.dumps(expected[-1]) != json.dumps(actual[-1])
@@ -386,6 +431,11 @@ class SolverReplayTests(unittest.TestCase):
                     strategies[int(actual[1][0] / after.one)] += 1
             print(f"{mode}: {len(records)} countries; factor differences {factor_differences}; "
                   f"residual differences {residual_differences}; strategies {dict(strategies)}; skipped cases {skipped}")
+            if round_61:
+                self.assertLess(after.scoring_arithmetic, round_61.scoring_arithmetic)
+                self.assertLess(after.arithmetic, round_61.arithmetic)
+                print(f"R6.1 -> R6.2 fixed-5 scoring arithmetic {round_61.scoring_arithmetic} -> "
+                      f"{after.scoring_arithmetic}; matrix replay arithmetic {round_61.arithmetic} -> {after.arithmetic}")
 
 
 if __name__ == "__main__":

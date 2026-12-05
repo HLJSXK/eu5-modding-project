@@ -31,7 +31,8 @@ class EngelRuntime(Runtime):
         self.effects['sol_prepare_location_funds']=economy['sol_prepare_location_funds']
         self.effects['sol_compute_location_pop_demand']=economy['sol_compute_location_pop_demand']
         self.effects['sol_compute_location_living_standard']=[]
-        for name in ('sol_solve_country_pop_demand','sol_solve_country_pop_demand_raw_only','sol_solve_country_pop_demand_solver'):
+        for name in ('sol_solve_country_pop_demand','sol_solve_country_pop_demand_raw_only','sol_solve_country_pop_demand_solver',
+                     'sol_prepare_single_market_spending'):
             self.effects[name]=economy[name]
         # This fixture supplies total income explicitly; trade accounting has its own suite.
         for name in ('sol_ls_reset_country_living_standard','sol_ls_accumulate_country_living_standard','sol_ls_finalize_country_living_standard','sol_ls_finalize_country_living_standard_yoy','gls_compute_savings_pressure','sol_oos_trace_country','sol_prepare_country_trade_income'):
@@ -51,7 +52,7 @@ class EngelRuntime(Runtime):
         if isinstance(node,str):
             # Inject the fixture income through trade with a zero wealth/tax base.
             if node in ('location_potential_tax_base', 'location_tax_base', 'modifier:local_peasant_enfranchisment',
-                        'owner.modifier:global_peasant_enfranchisment') or node.startswith('owner.estate_tax_percentage:'):
+                        'owner.modifier:global_peasant_enfranchisment', 'modifier:global_peasant_enfranchisment') or node.startswith(('owner.estate_tax_percentage:', 'estate_tax_percentage:')):
                 return 0.
             if node.startswith('owner.'):
                 return self.value(node[6:],scope.owner)
@@ -138,6 +139,11 @@ class EngelTests(unittest.TestCase):
                 self.assertEqual(path.parent.name, 'scripted_effects', path)
                 for effect in parse(source):
                     name = effect.key.removeprefix('REPLACE:')
+                    if name == 'sol_engel_prepare_location':
+                        self.assertNotRegex(str(effect.value), r'sol_engel_\w+_segment\b')
+                    if name == 'sol_retire_location_scratch':
+                        for estate in POOLS:
+                            self.assertIn(f'remove_variable = sol_engel_{estate}_segment', source)
                     local_writes, local_reads = set(), set()
                     def audit(nodes, parents=()):
                         for node in nodes:
@@ -298,9 +304,9 @@ class EngelTests(unittest.TestCase):
                 probes[node.key] += 1
             return test(node, scope)
         rt.test = count
-        cases = [(x, i+1, 0) for i, x in enumerate(POINTS[:-1])]
-        cases += [(0.25, 5, 0.5), (10, 16, 1), (12.4, 16, 2)]
-        for y, segment, fraction in cases:
+        cases = [(x, 0) for x in POINTS[:-1]]
+        cases += [(0.25, 0.5), (10, 1), (12.4, 2)]
+        for y, fraction in cases:
             with self.subTest(y=y):
                 for estate in POOLS:
                     loc.variables[f'sol_location_{estate}_liquid_funds'] = y
@@ -313,9 +319,8 @@ class EngelTests(unittest.TestCase):
                             self.assertEqual(loc.variables[f'sol_engel_factor_{e}_{c}'], 1)
                 self.assertFalse(rt.local_context)
                 self.assertFalse(set(RETIRED_LOCATION_VARS).intersection(loc.variables))
-                self.assertEqual(observed['sol_engel_tribesmen_segment'], 0)
+                self.assertFalse(any(key.endswith('_segment') for key in observed))
                 for estate in ACTIVE_POOLS:
-                    self.assertEqual(observed[f'sol_engel_{estate}_segment'], segment)
                     self.assertAlmostEqual(observed[f'sol_engel_{estate}_fraction'], fraction)
 
     def test_emitted_fixed_point_endpoints_are_continuous(self):
@@ -839,6 +844,8 @@ class EngelTests(unittest.TestCase):
                 base = 'sol_standalone' if target == 'sol_standalone' else 'stable'
                 paths=[ROOT/'src'/base/'in_game/common/scripted_effects/C_SOL_substitution.txt']
                 if extra: paths.append(extra)
+                if target == 'sol_jtg_compatibility_submod':
+                    paths.append(jtg.EFFECTS_OUTPUT)
                 for path in paths:
                     nodes=parse(read(path))
                     rt.effects.update({n.key.removeprefix('REPLACE:'):n.value for n in nodes})

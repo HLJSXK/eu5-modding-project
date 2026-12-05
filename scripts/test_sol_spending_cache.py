@@ -21,6 +21,8 @@ class CountingRuntime(Runtime):
         self.input_map_probes = 0
 
     def test(self, node, scope):
+        if node.key == 'is_land' and getattr(scope, 'water', False):
+            return node.value == 'no'
         if node.key in ('has_global_variable_map', 'is_key_in_global_variable_map'):
             name = node.value if isinstance(node.value, str) else node.value[0].value
             if name.startswith(('sol_market_base_spending_', 'sol_market_consumes_', 'sol_market_good_spending_')):
@@ -79,6 +81,54 @@ class SpendingCacheTests(unittest.TestCase):
             self.assertFalse(market.local)
             self.assertFalse(market.variables)
             self.assertIs(rt.maps[('sol_country_market_spending_owner', id(market))], country)
+
+    def test_solve_reads_seven_values_once_only_for_a_verified_single_market(self):
+        source = ROOT / 'src/stable/in_game/common/scripted_effects/A_SOL_economy_effects.txt'
+        effects = {n.key: n.value for n in parse(source.read_text(encoding='utf-8-sig'))}
+        cleanup = [n for n in effects['sol_solve_country_pop_demand'] if n.key == 'remove_local_variable']
+        for enabled in (True, False):
+            rows, rt, country, markets = self.fixture(markets=2, locations=6)
+            rt.effects['sol_prepare_single_market_spending'] = effects['sol_prepare_single_market_spending']
+            rt.enabled = enabled
+            for market in markets:
+                rt.refresh_factors(market)
+                rt.sum_base_spending(market)
+            for count in (1, 2, 0, 1):
+                with self.subTest(enabled=enabled, markets=count):
+                    for i, site in enumerate(country.locations):
+                        site.market = markets[i % count] if count and i else None
+                    rt.local_context['sol_ctx_funds_ready'] = 1
+                    rt.cached_spending_reads = 0
+                    rt.run('sol_refresh_country_substitution', country)
+                    self.assertEqual('sol_ctx_single_market_spending_ready' in rt.local_context, count == 1)
+                    self.assertEqual(rt.cached_spending_reads, 7 if count == 1 else 0)
+                    baseline_calls = rt.operations['sol_compute_substitute_unit_spending']
+                    results = [rt.measure_unit_spending(site) for site in country.locations]
+                    expected_calls = 5 if count == 2 else 0
+                    self.assertEqual(rt.operations['sol_compute_substitute_unit_spending'] - baseline_calls, expected_calls)
+                    self.assertEqual(rt.cached_spending_reads, 7 if count == 1 else expected_calls * 7)
+                    self.assertEqual(results[0], dict.fromkeys(POPS, 0))
+                    orphan = Scope('location', market=markets[0])
+                    self.assertEqual(rt.measure_unit_spending(orphan), dict.fromkeys(POPS, 0))
+                    maps = rt.maps.copy()
+                    rt.execute(cleanup, country)
+                    self.assertFalse(rt.local_context)
+                    self.assertEqual(results, [rt.measure_unit_spending(site) for site in country.locations])
+                    self.assertEqual(rt.maps, maps)
+                    for market in markets[:count]:
+                        self.assertIs(rt.maps['sol_country_market_spending_owner', id(market)], country)
+
+            for site in country.locations:
+                site.market = markets[0]
+                site.water = True
+            rt.local_context['sol_ctx_funds_ready'] = 1
+            rt.cached_spending_reads = 0
+            rt.run('sol_refresh_country_substitution', country)
+            self.assertNotIn('sol_ctx_single_market_spending_ready', rt.local_context)
+            self.assertNotIn(('sol_country_market_spending_owner', id(markets[0])), rt.maps)
+            self.assertEqual(rt.cached_spending_reads, 0)
+            rt.execute(cleanup, country)
+            self.assertFalse(rt.local_context)
 
     def test_shared_market_rebuilds_when_country_changes(self):
         rows, rt, country, markets = self.fixture()

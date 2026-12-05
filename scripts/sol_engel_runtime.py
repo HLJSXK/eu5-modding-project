@@ -29,10 +29,10 @@ DEMAND_SCRATCH = (
     *(f'sol_unit_spending_{pop}' for pop in POPS),
     *(f'sol_location_{pop}_base_spending' for pop in ('laborers', 'peasants', 'soldiers')),
 )
-ENGEL_FIELDS = ('basket', 'y', 'segment', 'fraction')
-ENGEL_SCRATCH = (*(f'sol_engel_{estate}_{field}' for estate in ACTIVE_POOLS for field in ENGEL_FIELDS),
-                 'sol_engel_tribesmen_segment')
-R51_LOCATION_VARS = (*FUNDS_SCRATCH, *DEMAND_SCRATCH, 'sol_location_lower_base_spending', *ENGEL_SCRATCH,
+LEGACY_ENGEL_SCRATCH = (*(f'sol_engel_{estate}_{field}' for estate in ACTIVE_POOLS
+                          for field in ('basket', 'y', 'segment', 'fraction')), 'sol_engel_tribesmen_segment')
+ENGEL_SCRATCH = tuple(name for name in LEGACY_ENGEL_SCRATCH if not name.endswith('_segment'))
+R51_LOCATION_VARS = (*FUNDS_SCRATCH, *DEMAND_SCRATCH, 'sol_location_lower_base_spending', *LEGACY_ENGEL_SCRATCH,
                          *(f'sol_engel_tribesmen_{field}' for field in ('basket', 'y', 'fraction')))
 
 CLASS_BASES = ('nobles', 'clergy', 'burghers', 'lower')
@@ -415,8 +415,7 @@ def segment_lookup(estate, segments, lo, hi):
                 *segment_lookup(estate, segments, lo, mid), '}', 'else = {',
                 *segment_lookup(estate, segments, mid, hi), '}']
     x0, x1 = BREAKPOINTS[lo:lo+2]
-    out = [set_local(prefix+'_segment', str(lo+1)),
-           set_local(prefix+'_fraction', calc(f'value = local_var:{prefix}_y subtract = {fmt(x0)} divide = {fmt(x1-x0)}'))]
+    out = [set_local(prefix+'_fraction', calc(f'value = local_var:{prefix}_y subtract = {fmt(x0)} divide = {fmt(x1-x0)}'))]
     # Quantize shared endpoints. The last leaf also handles extrapolation.
     for category, (a, b) in zip(CLASSES, segments[lo]):
         start, end = (Decimal(fmt(a*float(x)+b)) for x in (x0, x1))
@@ -438,7 +437,6 @@ def render_runtime(rows, groups, subscriptions, *, diet=None, profile=None, targ
          'if = { limit = { NOT = { has_local_variable = sol_trade_weights_pending } } remove_variable = sol_location_trade_weight }', '}', '}',
          'sol_engel_prepare_location = {', '# @validate_local_variable_cleanup',
          'sol_prepare_location_funds = yes',setv('sol_engel_funds_prepared','1')]
-    out.append(set_local('sol_engel_tribesmen_segment', '0'))
     for estate, segments in tables.items():
         prefix = f'sol_engel_{estate}'
         out += [set_local(prefix+'_basket', f'var:sol_pp_{estate}_basket'),
@@ -446,7 +444,7 @@ def render_runtime(rows, groups, subscriptions, *, diet=None, profile=None, targ
                 set_local(prefix+'_y', calc(f'value = var:sol_location_{estate}_liquid_funds divide = local_var:{prefix}_basket min = 0'))]
         out.extend(segment_lookup(estate, segments, 0, len(segments)))
         out += ['}', 'else = {']
-        out.extend(set_local(prefix+'_'+field, '0') for field in ('y', 'segment', 'fraction'))
+        out.extend(set_local(prefix+'_'+field, '0') for field in ('y', 'fraction'))
         out.extend(setv(f'sol_engel_factor_{estate}_{c}', '1') for c in CLASSES)
         out.append('}')
     if ENGEL_DISPLAY_STATS:
