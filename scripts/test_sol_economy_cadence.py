@@ -490,6 +490,37 @@ class CadenceTests(unittest.TestCase):
                 self.assertEqual(MARKER in c.variables, not human)
             self.assertFalse(rt.pulse(MONTHLY, c))
 
+    def test_owner_change_resets_country_multiplier_before_applying_modifier(self):
+        raw = 'sol_location_raw_demand_scale'
+        final = 'sol_location_final_demand_scale'
+        modifier = 'sol_local_pop_demand_modifier'
+        for target in TARGETS:
+            rt = CadenceRuntime(target)
+            hook = block(rt.actions['on_location_changed_owner'], 'on_actions')
+            for cache, expected_size in [
+                ({raw: 0.78135, final: 7.21451, SIZE: 6.21451}, -0.21865),
+                ({final: 7.21451, SIZE: 6.21451}, 6.21451),
+                ({}, 0),
+            ]:
+                with self.subTest(target=target, cache=cache):
+                    owner = country()
+                    site = Scope('location', owner=owner, variables=cache.copy(),
+                                 modifiers={modifier: 6.21451})
+                    owner.locations.append(site)
+                    site.buildings = ['estate_type:clergy_estate'] * 2
+                    for action in hook:
+                        rt.pulse(action.key, site)
+                    self.assertAlmostEqual(site.variables[SIZE], expected_size)
+                    self.assertAlmostEqual(site.modifiers[modifier], expected_size)
+                    if final in cache:
+                        self.assertEqual(site.variables[final], cache.get(raw, cache[final]))
+                        self.assertNotIn('sol_needs_monthly_recalc', owner.variables)
+                        self.assertNotIn('sol_location_estate_building_maintenance_clergy', site.variables)
+                    else:
+                        self.assertEqual(site.variables['sol_location_estate_building_maintenance_clergy'], 2)
+                        self.assertEqual(owner.variables['sol_needs_monthly_recalc'], 1)
+                    self.assertFalse(rt.local_context)
+
     def test_owner_change_only_repairs_transferred_land(self):
         for target in TARGETS:
             rt = CadenceRuntime(target)

@@ -907,6 +907,31 @@ class EngelTests(unittest.TestCase):
                                      site.variables['input_nobles'])
                 self.assertFalse(rt.local_context)
 
+    def test_shrinking_to_four_retires_country_class_coefficients(self):
+        coefficients = {f'sol_country_class_coefficient_{i}': i for i in range(1, 5)}
+        for target in TARGET_NAMES:
+            with self.subTest(target=target):
+                rt, *_ = self.packaged_fixture(target)
+                country = Scope('country', human=False, variables=coefficients.copy())
+                country.variables.update(sol_country_demand_solve_status=1,
+                                         sol_country_demand_exact_status=1,
+                                         sol_country_demand_selected_strategy=7)
+                market = rt.market(dict.fromkeys(rt.prices, 1.))
+                country.locations = [
+                    Scope('location', owner=country, market=market, pops={'nobles': 1},
+                          variables={'input_nobles': i, 'sol_location_final_demand_scale': 9})
+                    for i in range(1, 6)]
+                country.locations.pop().owner = None
+                rt.run('sol_solve_country_pop_demand', country)
+                self.assertTrue(coefficients.keys().isdisjoint(country.variables))
+                self.assertEqual(country.variables['sol_country_demand_solve_status'], -9)
+                self.assertEqual(country.variables['sol_country_demand_exact_status'], -9)
+                self.assertEqual(country.variables['sol_country_demand_selected_strategy'], 0)
+                for site in country.locations:
+                    self.assertEqual(site.variables['sol_location_final_demand_scale'],
+                                     site.variables['sol_location_raw_demand_scale'])
+                self.assertFalse(rt.local_context)
+
     def test_pre_r63_transferred_location_is_repaired_during_microstate_solve(self):
         snapshot = {f'sol_engel_factor_{estate}_{tier}' for estate in ACTIVE_POOLS for tier in CLASSES}
         snapshot.update(('sol_engel_ready', 'sol_engel_budget_v2_ready', 'sol_engel_ui_schema',

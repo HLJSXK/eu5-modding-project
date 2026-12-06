@@ -865,9 +865,16 @@ def emit_section_31_country_demand_diagnostics(writer: ScriptWriter) -> None:
     ])
 
 def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
+    class_coefficients = [f"sol_country_class_coefficient_{i}" for i in range(1, 5)]
     writer.extend([
         "sol_solve_country_pop_demand_raw_only = {",
         "\t# Baseline path: compute raw location scales and write only the caches needed by SOL UI/modifiers.",
+        "\tif = {",
+        "\t\tlimit = { OR = {",
+        *(f"\t\t\thas_variable = {name}" for name in class_coefficients),
+        "\t\t} }",
+        *(f"\t\tremove_variable = {name}" for name in class_coefficients),
+        "\t}",
         "\tset_variable = { name = sol_country_demand_solve_status value = -9 }",
         "\tset_variable = { name = sol_country_demand_exact_status value = -9 }",
         "\tset_variable = { name = sol_country_demand_selected_strategy value = 0 }",
