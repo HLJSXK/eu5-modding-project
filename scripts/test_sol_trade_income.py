@@ -43,7 +43,7 @@ class TradeRuntime(WealthRuntime):
 
     def run(self, effect, scope):
         if effect == "sol_pp_prepare_location" and "sol_location_total_income" in self.local_context:
-            self.funds_inputs[scope] = {key: self.local_context[key] for key in FUNDS_SCRATCH}
+            self.funds_inputs[scope] = {key: self.local_context[key] for key in FUNDS_SCRATCH if key in self.local_context}
         super().run(effect, scope)
 
     def value(self, node, scope, initial=0.):
@@ -76,6 +76,8 @@ class TradeRuntime(WealthRuntime):
             if node == "monthly_trade_income" or node.startswith("local_relative_estate_power("):
                 self.reads[node] += 1
                 return scope.external.get(node, 0)
+            if node.startswith(("estate_tax_percentage:", "owner.estate_tax_percentage:")):
+                self.reads[node] += 1
             if node.startswith("modifier:"):
                 self.reads[node] += 1
         return super().value(node, scope, initial)
@@ -84,6 +86,16 @@ class TradeRuntime(WealthRuntime):
         self.run("sol_prepare_country_trade_income", country)
         for location in country.locations:
             self.run("sol_compute_location_pop_demand", location)
+
+    def prepare_solve_context(self, country):
+        driver = self.effects["sol_solve_country_pop_demand"]
+        start = next(i for i, n in enumerate(driver) if n.key == "gls_compute_savings_pressure") + 1
+        stop = next(i for i, n in enumerate(driver) if n.key == "sol_refresh_country_substitution")
+        self.execute(driver[start:stop], country)
+
+    def clear_solve_context(self, country):
+        driver = self.effects["sol_solve_country_pop_demand"]
+        self.execute([n for n in driver if n.key == "remove_local_variable"], country)
 
 
 def fixture():
@@ -106,6 +118,41 @@ def shares(c):
 
 
 class TradeTests(unittest.TestCase):
+    def test_country_funds_context_matches_standalone_at_five_decimals(self):
+        for target in ("stable", "sol_standalone"):
+            rt = TradeRuntime(target, fixed=True)
+            for pressure in (None, -.54321, -1.00001, .12345):
+                country = fixture()
+                country.external.update(zip(TAX_KEYS, (.00001, .98765, .45678, .12345, .57777)))
+                country.modifiers["global_peasant_enfranchisment"] = .43219
+                if pressure is None:
+                    del country.variables["gls_savings_pressure_adjustment"]
+                else:
+                    country.variables["gls_savings_pressure_adjustment"] = pressure
+                for site, rights in zip(country.locations, (-.43218, .99999)):
+                    site.modifiers["local_peasant_enfranchisment"] = rights
+                    site.external.update(location_potential_tax_base=123.45678, location_tax_base=86.54321)
+                    site.pops.update(laborers=.23456, soldiers=.34567, tribesmen=.56789)
+                initial = [dict(site.variables) for site in country.locations]
+                states = []
+                for hoist in (False, True):
+                    for site, original in zip(country.locations, initial):
+                        site.variables = original.copy()
+                    rt.reads.clear()
+                    rt.run("sol_prepare_country_trade_income", country)
+                    if hoist:
+                        rt.prepare_solve_context(country)
+                    for site in country.locations:
+                        rt.run("sol_prepare_location_funds", site)
+                    states.append([dict(site.variables) for site in country.locations])
+                    for key in TAX_KEYS:
+                        self.assertEqual(rt.reads["estate_tax_percentage:" + key], int(hoist))
+                        self.assertEqual(rt.reads["owner.estate_tax_percentage:" + key], 0 if hoist else 2)
+                    if hoist:
+                        rt.clear_solve_context(country)
+                    self.assertFalse(rt.local_context)
+                self.assertEqual(*states)
+
     def test_standalone_panel_repairs_trade_without_leaving_weights(self):
         path = ROOT / "src/sol_standalone/in_game/common/scripted_effects/A_SOL_economy_effects.txt"
         shipped = {n.key: n.value for n in parse(path.read_text(encoding="utf-8-sig"))}
@@ -237,7 +284,8 @@ class TradeTests(unittest.TestCase):
             values = [Path("src")/base/values_dir/name for name in ("SOL_living_standard_values.txt", "SOL_country_substitute_values.txt")]
             if overrides:
                 values.extend(sorted((Path("src")/target/values_dir).glob("zz_SOL*values.txt")))
-            for revision in ("346c3f0f1cc77517e36baa38f2eb31cbf813eb77", "7e4bafdb", None):
+            for revision, hoist in (("346c3f0f1cc77517e36baa38f2eb31cbf813eb77", False),
+                                    ("7e4bafdb", False), (None, False), (None, True)):
                 rt = DecimalRuntime(base, fixed=True)
                 rt.neutral_engel = False
                 for path in (*paths, *values):
@@ -249,7 +297,7 @@ class TradeTests(unittest.TestCase):
                             rt.script_values[name] = node.value
                         elif name.startswith(("sol_pp_", "sol_engel_")) or name in (
                             "sol_prepare_location_funds", "sol_compute_location_pop_demand",
-                            "sol_compute_substitute_unit_spending", "sol_retire_location_scratch",
+                            "sol_compute_substitute_unit_spending", "sol_compute_market_substitute_unit_spending", "sol_retire_location_scratch",
                             "sol_prepare_country_trade_income", "sol_compute_location_trade_income",
                             "sol_compute_location_living_standard", "sol_ls_clear_location_totals",
                             "sol_ls_accumulate_country_living_standard", "sol_ls_reset_country_living_standard",
@@ -268,9 +316,16 @@ class TradeTests(unittest.TestCase):
                 for current_market in (market, market, None):
                     rt.run("sol_prepare_country_trade_income", country)
                     loc.market = current_market
+                    if hoist:
+                        rt.prepare_solve_context(country)
+                        if current_market:
+                            rt.saved["sol_sub_single_market"] = current_market
+                            rt.run("sol_prepare_single_market_spending", country)
                     if current_market:
                         rt.run("sol_engel_prepare_location", loc)
                     rt.run("sol_compute_location_pop_demand", loc)
+                    if hoist:
+                        rt.clear_solve_context(country)
                     rt.run("sol_ls_reset_country_living_standard", country)
                     rt.run("sol_ls_accumulate_country_living_standard", loc)
                     rt.run("sol_ls_finalize_country_living_standard", country)

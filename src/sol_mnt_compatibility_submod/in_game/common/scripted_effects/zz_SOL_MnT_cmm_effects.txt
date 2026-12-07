@@ -275,6 +275,22 @@ REPLACE:sol_register_cmf_mod = {
 
 	cmm_register_global_bool_setting = {
 		mod_id = sol
+		setting_id = ai_microstate_substitution
+		tab_id = perf
+		group_id = ai_substitution
+		default_value = 0
+	}
+	cmm_sync_bool_alias = {
+		setting = sol__ai_microstate_substitution
+		alias = sol_ai_microstate_substitution_enabled
+	}
+	cmm_add_scripted_gui = {
+		mod_id = sol
+		setting_id = ai_microstate_substitution
+	}
+
+	cmm_register_global_bool_setting = {
+		mod_id = sol
 		setting_id = solver_human_exact
 		tab_id = perf
 		group_id = country_solver
@@ -319,6 +335,22 @@ REPLACE:sol_register_cmf_mod = {
 	cmm_sync_bool_alias = {
 		setting = sol__solver_ai_approx
 		alias = sol_solver_ai_approx_enabled
+	}
+
+	cmm_register_global_bool_setting = {
+		mod_id = sol
+		setting_id = solver_ai_full_sweep
+		tab_id = perf
+		group_id = country_solver
+		default_value = 0
+	}
+	cmm_sync_bool_alias = {
+		setting = sol__solver_ai_full_sweep
+		alias = sol_solver_ai_full_sweep_enabled
+	}
+	cmm_add_scripted_gui = {
+		mod_id = sol
+		setting_id = solver_ai_full_sweep
 	}
 }
 
@@ -429,6 +461,31 @@ REPLACE:sol_handle_cmf_callback = {
 			}
 			sol_invalidate_reduced_ai_modifier_markers = yes
 		}
+		flag:sol__ai_microstate_substitution = {
+			cmm_sync_bool_alias = {
+				setting = sol__ai_microstate_substitution
+				alias = sol_ai_microstate_substitution_enabled
+			}
+			if = {
+				limit = {
+					NOT = { has_global_variable = sol_ai_microstate_substitution_enabled }
+					sol_sol_is_on = yes
+					sol_substitution_is_on = yes
+				}
+				every_country = {
+					limit = { is_human = no num_locations > 0 num_locations < 5 total_population > 0 }
+					sol_update_local_pop_demand_modifiers = yes
+				}
+				every_country = {
+					limit = { is_human = no num_locations < 5 NOT = { AND = { num_locations > 0 total_population > 0 } } }
+					sol_clear_country_substitution = yes
+					every_owned_location = {
+						limit = { OR = { has_variable = sol_engel_factor_nobles_need has_variable = sol_engel_funds_prepared has_variable = sol_engel_ready has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_ui_schema } }
+						sol_engel_clear_location = yes
+					}
+				}
+			}
+		}
 		flag:sol__solver_human_exact = {
 			cmm_sync_bool_alias = {
 				setting = sol__solver_human_exact
@@ -451,6 +508,12 @@ REPLACE:sol_handle_cmf_callback = {
 			cmm_sync_bool_alias = {
 				setting = sol__solver_ai_approx
 				alias = sol_solver_ai_approx_enabled
+			}
+		}
+		flag:sol__solver_ai_full_sweep = {
+			cmm_sync_bool_alias = {
+				setting = sol__solver_ai_full_sweep
+				alias = sol_solver_ai_full_sweep_enabled
 			}
 		}
 	}

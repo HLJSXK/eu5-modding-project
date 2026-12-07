@@ -1,6 +1,7 @@
 """Exercise the shipped lifecycle and compare active market tables with Round 5.3."""
 from functools import lru_cache
 from pathlib import Path
+from itertools import product
 import re
 import subprocess
 import sys
@@ -52,6 +53,21 @@ def fixture(target, source, live_markets):
     rt.countries = []
     rt.world_locations = []
     return rt
+
+
+def gc_dispatcher(rt, base):
+    hooks = ROOT / "src" / base / COMMON / "on_action/SOL_state_gc_on_actions.txt"
+    actions = {n.key: n.value for n in parse(hooks.read_text(encoding="utf-8-sig"))}
+
+    def dispatch(name, scope):
+        for section in actions[name]:
+            if section.key == "effect":
+                rt.execute(section.value, scope)
+            elif section.key == "on_actions":
+                for child in section.value:
+                    dispatch(child.key, scope)
+
+    return dispatch
 
 
 class StateGCTests(unittest.TestCase):
@@ -253,20 +269,29 @@ class StateGCTests(unittest.TestCase):
             self.assertRegex(path.read_text(encoding="utf-8-sig"),
                              r"limit = \{ total_population > 0 \}\s+gls_full_refresh_country = yes")
 
+    def test_unowned_location_with_isolated_engel_marker(self):
+        for target, opt_in in product(TARGET_NAMES, (False, True)):
+            base = target if target in ("stable", "sol_standalone") else "stable"
+            rt = fixture(target, "", [])
+            rt.target = target
+            rt.maps['cmm', 0] = 1
+            if opt_in:
+                rt.globals['sol_ai_microstate_substitution_enabled'] = 1
+            dispatch = gc_dispatcher(rt, base)
+            for marker in ("sol_engel_factor_nobles_need", "sol_engel_funds_prepared", "sol_engel_ready",
+                           "sol_engel_budget_v2_ready", "sol_engel_ui_schema"):
+                with self.subTest(target=target, marker=marker, opt_in=opt_in):
+                    loc = Scope("location", owner=None, variables={marker: 1, "keep": 1})
+                    dispatch("on_location_changed_owner", loc)
+                    self.assertEqual(loc.variables, {"keep": 1})
+                    self.assertFalse(rt.local_context)
+
     def test_owner_change_and_annexation_dispatch(self):
         for target in TARGET_NAMES:
             with self.subTest(target=target):
                 base = target if target in ("stable", "sol_standalone") else "stable"
-                hooks = ROOT / "src" / base / COMMON / "on_action/SOL_state_gc_on_actions.txt"
-                actions = {n.key: n.value for n in parse(hooks.read_text(encoding="utf-8-sig"))}
                 rt = fixture(target, baseline(target)[2], [])
-                def dispatch(name, scope):
-                    for section in actions[name]:
-                        if section.key == "effect":
-                            rt.execute(section.value, scope)
-                        elif section.key == "on_actions":
-                            for child in section.value:
-                                dispatch(child.key, scope)
+                dispatch = gc_dispatcher(rt, base)
 
                 old = Scope("country", human=False)
                 owner = Scope("country")
@@ -285,6 +310,14 @@ class StateGCTests(unittest.TestCase):
                 dispatch("on_location_changed_owner", loc)
                 self.assertIn("sol_location_trade_weight", loc.variables)
                 self.assertIn("sol_ls_rank", old.variables)
+                # The receiving microstate can be clean while its new location
+                # still has the previous owner's Engel snapshot.
+                owner.human = False
+                loc.variables.update(sol_engel_factor_nobles_need=2, sol_engel_funds_prepared=1)
+                dispatch("on_location_changed_owner", loc)
+                self.assertNotIn("sol_engel_factor_nobles_need", loc.variables)
+                self.assertNotIn("sol_engel_funds_prepared", loc.variables)
+                self.assertIn("sol_pp_ready", loc.variables)
                 old.locations = []
                 dispatch("on_location_changed_owner", loc)
                 self.assertEqual(old.variables, {"keep": 1})

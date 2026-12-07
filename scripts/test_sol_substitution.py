@@ -36,6 +36,12 @@ def shipped_market_refresh(target):
     return parse(source[start:end])[0].value
 
 
+@lru_cache(maxsize=2)
+def performance_triggers(base):
+    path = ROOT / 'src' / base / 'in_game/common/scripted_triggers/SOL_substitution_triggers.txt'
+    return {n.key: n.value for n in parse(path.read_text(encoding='utf-8-sig'))}
+
+
 @lru_cache(maxsize=1)
 def spending_reader():
     path = ROOT / 'src/stable/in_game/common/scripted_effects/A_SOL_economy_effects.txt'
@@ -253,7 +259,13 @@ class Runtime:
         if key == 'has_variable': return val in scope.variables
         if key == 'has_local_variable': return val in self.local_context
         if key == 'has_country_modifier': return val in scope.modifiers
+        if key in ('sol_ai_microstate_substitution_is_on', 'sol_ai_microstate_skips_substitution',
+                   'sol_solver_ai_full_sweep_is_on'):
+            base = 'sol_standalone' if getattr(self, 'target', 'stable') == 'sol_standalone' else 'stable'
+            return self.condition(performance_triggers(base)[key], scope) == (val == 'yes')
         if key == 'has_global_variable':
+            if val in ('sol_ai_microstate_substitution_enabled', 'sol_solver_ai_full_sweep_enabled'):
+                return val in getattr(self, 'globals', {})
             # Legacy economy fixtures assume preinitialized world caches; new goods
             # metadata/schema must use real presence and fail on undefined reads.
             return val in getattr(self,'globals',{}) if val.startswith(('sol_engel_goods_tier', 'sol_sparse_maps_')) or val in ('sol_market_pop_demand_maps_initialized', 'sol_state_gc_year') else True
@@ -264,7 +276,7 @@ class Runtime:
             size = sum(k[0] == name.value for k in self.maps)
             assert comparison.op == '>'
             return size > self.value(comparison.value, scope)
-        if key == 'sol_substitution_is_on': return self.enabled == (val == 'yes')
+        if key == 'sol_substitution_is_on': return (self.enabled and getattr(self, 'master', True)) == (val == 'yes')
         if key == 'is_land': return scope.kind == 'location'
         if key == 'is_human': return scope.human == (val == 'yes')
         if key == 'is_ai': return scope.human == (val == 'no')
@@ -529,7 +541,73 @@ class Runtime:
                 self.maps.get((f'sol_market_good_spending_{pop}_{g}', id(market)), 0) for g in self.prices)
 
 
+def assert_performance_registration(test, effects, gui):
+    blocks = {n.key.removeprefix('REPLACE:'): n.value for n in parse(effects)}
+    register = blocks['sol_register_cmf_mod']
+    settings = [dict((f.key, f.value) for f in n.value) for n in register
+                if n.key == 'cmm_register_global_bool_setting']
+    perf = [s for s in settings if s['tab_id'] == 'perf']
+    test.assertEqual([s['setting_id'] for s in perf], [
+        'ai_reduced_freq', 'ai_microstate_substitution', 'solver_human_exact', 'solver_human_approx',
+        'solver_ai_exact', 'solver_ai_approx', 'solver_ai_full_sweep'])
+    defaults = [f.value for n in blocks['sol_initialize_cmm_bool_alias_defaults']
+                if n.key == 'set_global_variable' for f in n.value if f.key == 'name']
+    switch = next(n.value for n in blocks['sol_handle_cmf_callback'] if n.key == 'switch')
+    callbacks = {n.key: n.value for n in switch if n.key.startswith('flag:')}
+    guis = {n.key: n.value for n in parse(gui)}
+    for setting, group, dependency in (
+        ('ai_microstate_substitution', 'ai_substitution', 'sol_substitution_is_on = yes'),
+        ('solver_ai_full_sweep', 'country_solver', 'has_global_variable = sol_solver_ai_approx_enabled'),
+    ):
+        alias = f'sol_{setting}_enabled'
+        test.assertIn(dict(mod_id='sol', setting_id=setting, tab_id='perf', group_id=group, default_value='0'), perf)
+        test.assertNotIn(alias, defaults)
+        for key, fields in [
+            ('cmm_add_scripted_gui', dict(mod_id='sol', setting_id=setting)),
+            ('cmm_sync_bool_alias', dict(setting='sol__'+setting, alias=alias)),
+        ]:
+            test.assertEqual(sum({f.key: f.value for f in n.value} == fields
+                                 for n in register if n.key == key), 1)
+        callback = callbacks['flag:sol__' + setting]
+        test.assertEqual(callback[0].key, 'cmm_sync_bool_alias')
+        test.assertEqual({f.key: f.value for f in callback[0].value},
+                         dict(setting='sol__' + setting, alias=alias))
+        if setting == 'solver_ai_full_sweep':
+            test.assertEqual(len(callback), 1)
+        on_changed = {f.key: f.value for f in guis[f'sol__{setting}_on_changed']}
+        test.assertEqual(on_changed['scope'], 'country')
+        test.assertEqual(on_changed['effect'], [])
+        test.assertEqual([(n.key, n.value) for n in on_changed['is_valid']],
+                         [(n.key, n.value) for n in parse('sol_sol_is_on = yes ' + dependency)])
+
+
 class SubstitutionTests(unittest.TestCase):
+    def test_performance_settings_and_effective_gates(self):
+        common = ROOT / 'src/stable/in_game/common'
+        assert_performance_registration(self,
+            (common / 'scripted_effects/SOL_cmm_effects.txt').read_text(encoding='utf-8-sig'),
+            (common / 'scripted_guis/SOL_cmm_scripted_gui.txt').read_text(encoding='utf-8-sig'))
+        rt = Runtime(_load_good_rows())
+        country = Scope('country', human=False, locations=[Scope('location')])
+        for setting in ('ai_microstate_substitution', 'solver_ai_full_sweep'):
+            alias = f'sol_{setting}_enabled'
+            trigger = parse(f'sol_{setting}_is_on = yes')
+            standalone = performance_triggers('sol_standalone')[trigger[0].key]
+            self.assertEqual([(n.key, n.op, n.value) for n in standalone], [('always', '=', 'no')])
+            for target in ('stable', 'sol_standalone'):
+                rt.target = target
+                for cmm in (False, True):
+                    rt.maps = {('cmm', 0): 1} if cmm else {}
+                    for enabled in (False, True):
+                        rt.globals = {alias: 1} if enabled else {}
+                        self.assertEqual(rt.condition(parse(f'has_global_variable = {alias}'), country), enabled)
+                        for rt.enabled in (False, True):
+                            for rt.master in (False, True):
+                                expected = target == 'stable' and cmm and enabled
+                                if setting == 'ai_microstate_substitution':
+                                    expected = expected and rt.enabled and rt.master
+                                self.assertEqual(rt.condition(trigger, country), expected)
+
     def test_packaged_external_scratch_has_only_refresh_local_readers(self):
         targets = ('stable', 'sol_standalone', 'sol_pp_compatibility_submod',
                    'sol_mnt_compatibility_submod', 'sol_jtg_compatibility_submod')
@@ -548,13 +626,13 @@ class SubstitutionTests(unittest.TestCase):
                         cleaned = re.sub(r'(?:has_variable|remove_variable) = sol_sub_external_\w+', '', body)
                         self.assertNotIn('sol_sub_external_', cleaned, path)
                         continue
-                    if block == 'sol_refresh_country_substitution':
+                    if block == 'sol_refresh_full_country_substitution':
                         active = set(re.findall(r'set_local_variable = \{ name = sol_sub_external_(\w+) ', body))
                         self.assertEqual(active, set(re.findall(r'remove_local_variable = sol_sub_external_(\w+)', body)))
                         goods.update(active - {'read'})
                         self.assertNotRegex(body, r'\b(?:var:|set_variable = \{ name = )sol_sub_external_')
                 # Any other reference (including a GUI getter or script value) is a new consumer.
-                for block in ('sol_retire_country_scratch', 'sol_refresh_country_substitution'):
+                for block in ('sol_retire_country_scratch', 'sol_refresh_full_country_substitution'):
                     source = re.sub(r'(?ms)^(?:REPLACE:)?' + block + r' = \{.*?^\}', '', source)
                 source = re.sub(r'(?m)^\s*remove_variable = sol_sub_external_\w+\s*$', '', source)
                 self.assertNotIn('sol_sub_external_', source, path)
@@ -776,7 +854,7 @@ class SubstitutionTests(unittest.TestCase):
         rt, country, loc = self.fixture({'cloth': 1})
         # Execute the emitted per-good publication block on exact signed boundary
         # inputs, independent of floating-point group allocations in this fixture.
-        refresh = rt.effects['sol_refresh_country_substitution']
+        refresh = rt.effects['sol_refresh_full_country_substitution']
         def writes(node, name):
             return node.key == 'set_variable' and any(n.key == 'name' and n.value == name for n in node.value)
         start = next(i for i, n in enumerate(refresh) if writes(n, 'sol_sub_size_cloth'))
@@ -989,7 +1067,7 @@ class SubstitutionTests(unittest.TestCase):
                 for line in localization.splitlines()[1:]:
                     self.assertRegex(line, r'^ [A-Za-z0-9_]+: "[^"\r\n]+"$')
         pp = (ROOT / 'src/sol_pp_compatibility_submod/in_game/common/scripted_effects/zz_A_SOL_economy_effects.txt').read_text(encoding='utf-8-sig')
-        refresh = next(n for n in parse(pp) if n.key == 'REPLACE:sol_refresh_country_substitution')
+        refresh = next(n for n in parse(pp) if n.key == 'REPLACE:sol_refresh_full_country_substitution')
         body = repr(refresh.value)
         self.assertNotIn('sol_sub_neutral_lumber', body)
         self.assertNotIn('sol_sub_multiplier_victuals', pp)

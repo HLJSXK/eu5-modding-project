@@ -106,6 +106,8 @@ class PPCompatibilityTests(unittest.TestCase):
         for effect in ("sol_refresh_country_substitution", "sol_clear_country_substitution"):
             body = pp._find_named_block_in_text(effects, "REPLACE:" + effect, str(pp.EFFECTS_OUTPUT))
             self.assertIn("remove_variable = sol_sub_size_lumber", body)
+        for effect in ("sol_refresh_full_country_substitution", "sol_clear_country_substitution"):
+            body = pp._find_named_block_in_text(effects, "REPLACE:" + effect, str(pp.EFFECTS_OUTPUT))
             self.assertIn("remove_variable = sol_sub_size_silk", body)
         self.assertNotIn("silk", (ROOT / "data/goods_weights.csv").read_text(encoding="utf-8"))
         for target in ("stable", "sol_standalone"):
@@ -211,6 +213,12 @@ class PPCompatibilityTests(unittest.TestCase):
         outputs = pp._render_outputs()
         for path in (pp.EFFECTS_OUTPUT, pp.LOCATION_GUI_OUTPUT, pp.SITUATION_GUI_OUTPUT):
             text = outputs[path]
+            if path == pp.EFFECTS_OUTPUT:
+                # The retired good is referenced once to clear old save data.
+                cleanup = pp._find_named_block_in_text(text, "REPLACE:sol_clear_country_substitution", str(path))
+                removal = "remove_variable = sol_good_effective_lumber"
+                self.assertEqual(cleanup.count(removal), 1)
+                text = text.replace(cleanup, cleanup.replace(removal, ""), 1)
             self.assertNotIn("sol_substitute_lumber", text)
             self.assertNotIn("sol_good_effective_lumber", text)
         self.assertNotIn("@lumber!", outputs[pp.LOCATION_GUI_OUTPUT])
@@ -227,6 +235,14 @@ class PPCompatibilityTests(unittest.TestCase):
         migration_at = window.find("using = MigrationAttraction_tooltip", button_at)
         self.assertGreaterEqual(average_at, 0)
         self.assertGreater(migration_at, button_at)
+
+    def test_performance_settings_inherit_stable_gui(self):
+        from test_sol_substitution import assert_performance_registration
+        gui = (pp.STABLE_ROOT / 'in_game/common/scripted_guis/SOL_cmm_scripted_gui.txt').read_text(encoding='utf-8-sig')
+        assert_performance_registration(self, pp.CMM_EFFECTS_OUTPUT.read_text(encoding='utf-8-sig'), gui)
+        for setting in ('ai_microstate_substitution', 'solver_ai_full_sweep'):
+            self.assertIn(setting, pp.VISIBLE_CMM_SETTINGS)
+            self.assertNotIn(f'sol__{setting}_on_changed', pp.CMM_SCRIPTED_GUI_OUTPUT.read_text(encoding='utf-8-sig'))
 
     def test_economic_balance_is_cmf_opt_in_and_default_off(self) -> None:
         outputs = pp._render_outputs()

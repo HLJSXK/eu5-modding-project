@@ -31,6 +31,8 @@ class WealthRuntime(Runtime):
                 return scope.external[node]
             if node.startswith("owner.estate_tax_percentage:"):
                 return scope.owner.external[node.split(":", 1)[1]]
+            if node.startswith("estate_tax_percentage:"):
+                return scope.external[node.split(":", 1)[1]]
             if node.startswith("modifier:"):
                 return scope.modifiers.get(node[9:], 0.)
         return super().value(node, scope, initial)

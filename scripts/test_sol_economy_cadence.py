@@ -31,6 +31,15 @@ def read_nodes(path):
     return parse(path.read_text(encoding='utf-8-sig'))
 
 
+def dispatch_cmf_callback(rt, actions, setting, enabled):
+    flag = sys.intern('sol__' + setting)
+    actor = Scope('country', variables={'cmf_callback': flag})
+    rt.scoped_maps[id(actor), 'cmm_is_global'] = {flag: 1}
+    rt.maps['cmm', id(flag)] = int(enabled)
+    for action in block(block(actions, 'cmf_on_callback'), 'on_actions'):
+        rt.execute(block(block(actions, action.key), 'effect'), actor)
+
+
 class CadenceRuntime(Runtime):
     def __init__(self, target, reduced=True, enabled=True):
         super().__init__(_load_good_rows(), enabled=enabled)
@@ -38,6 +47,7 @@ class CadenceRuntime(Runtime):
         # in this economy fixture; its generated bodies are checked in test_sol_oos.
         self.effects['sol_oos_trace_country'] = []
         self.effects['sol_oos_trace_global'] = []
+        self.target = target
         self.reduced = reduced
         self.master = True
         self.calls = Counter()
@@ -96,8 +106,8 @@ class CadenceRuntime(Runtime):
             return 0
         if isinstance(node, str) and node.startswith('owner.'):
             return self.value(node[6:], scope.owner)
-        if node == 'total_population':
-            return sum(scope.pops.values()) or int(bool(scope.locations))
+        if node == 'total_population' and not scope.pops and not any(loc.pops for loc in scope.locations):
+            return int(bool(scope.locations))
         return super().value(node,scope,initial)
 
     def test(self,node,scope):
@@ -161,12 +171,7 @@ class CadenceRuntime(Runtime):
             for key, state in settings.items():
                 if state:
                     self.globals['sol_' + key + '_enabled'] = 1
-        flag = sys.intern('sol__' + setting)
-        actor = Scope('country', variables={'cmf_callback': flag})
-        self.scoped_maps[id(actor), 'cmm_is_global'] = {flag: 1}
-        self.maps['cmm', id(flag)] = int(settings[setting] if enabled is None else enabled)
-        for action in block(block(self.cmm_actions, 'cmf_on_callback'), 'on_actions'):
-            self.execute(block(block(self.cmm_actions, action.key), 'effect'), actor)
+        dispatch_cmf_callback(self, self.cmm_actions, setting, settings[setting] if enabled is None else enabled)
 
 
 
@@ -249,6 +254,27 @@ class LifecycleRuntime(Runtime):
 
 
 class CadenceTests(unittest.TestCase):
+    def test_yearly_gdp_development_uses_one_owned_location_pass(self):
+        actions = read_nodes(ROOT / 'src/stable/in_game/common/on_action/SOL_economy_on_actions.txt')
+        yearly = block(block(actions, 'yearly_country_pulse'), 'on_actions')
+        self.assertEqual([n.key for n in yearly].count('gdp_to_development_pulse'), 1)
+        pulse = block(actions, 'gdp_to_development_pulse')
+        self.assertCountEqual([(n.key, n.op, n.value) for n in block(pulse, 'trigger')], [
+            ('num_locations', '>', '0'), ('sol_as_is_on', '=', 'yes'), ('sol_gdp_dev_is_on', '=', 'yes'),
+        ])
+        effect = block(pulse, 'effect')
+        self.assertEqual([n.key for n in effect], ['every_owned_location'])
+        locations = block(effect, 'every_owned_location')
+        self.assertCountEqual([n.key for n in locations], ['limit', 'add_location_modifier'])
+        self.assertCountEqual([(n.key, n.op, n.value) for n in block(locations, 'limit')], [
+            ('is_land', '=', 'yes'), ('location_potential_tax_base', '>', '0'),
+        ])
+        modifier = block(locations, 'add_location_modifier')
+        self.assertCountEqual([(n.key, n.value) for n in modifier], [
+            ('modifier', 'gdp_to_development_modifier'), ('size', 'location_potential_tax_base'),
+            ('years', '1'), ('mode', 'replace'),
+        ])
+
     def test_recolonization_coalesces_monthly_repair(self):
         for target in TARGETS:
             rt, c = CadenceRuntime(target), country()
@@ -469,6 +495,37 @@ class CadenceTests(unittest.TestCase):
                 self.assertEqual(MARKER in c.variables, not human)
             self.assertFalse(rt.pulse(MONTHLY, c))
 
+    def test_owner_change_resets_country_multiplier_before_applying_modifier(self):
+        raw = 'sol_location_raw_demand_scale'
+        final = 'sol_location_final_demand_scale'
+        modifier = 'sol_local_pop_demand_modifier'
+        for target in TARGETS:
+            rt = CadenceRuntime(target)
+            hook = block(rt.actions['on_location_changed_owner'], 'on_actions')
+            for cache, expected_size in [
+                ({raw: 0.78135, final: 7.21451, SIZE: 6.21451}, -0.21865),
+                ({final: 7.21451, SIZE: 6.21451}, 6.21451),
+                ({}, 0),
+            ]:
+                with self.subTest(target=target, cache=cache):
+                    owner = country()
+                    site = Scope('location', owner=owner, variables=cache.copy(),
+                                 modifiers={modifier: 6.21451})
+                    owner.locations.append(site)
+                    site.buildings = ['estate_type:clergy_estate'] * 2
+                    for action in hook:
+                        rt.pulse(action.key, site)
+                    self.assertAlmostEqual(site.variables[SIZE], expected_size)
+                    self.assertAlmostEqual(site.modifiers[modifier], expected_size)
+                    if final in cache:
+                        self.assertEqual(site.variables[final], cache.get(raw, cache[final]))
+                        self.assertNotIn('sol_needs_monthly_recalc', owner.variables)
+                        self.assertNotIn('sol_location_estate_building_maintenance_clergy', site.variables)
+                    else:
+                        self.assertEqual(site.variables['sol_location_estate_building_maintenance_clergy'], 2)
+                        self.assertEqual(owner.variables['sol_needs_monthly_recalc'], 1)
+                    self.assertFalse(rt.local_context)
+
     def test_owner_change_only_repairs_transferred_land(self):
         for target in TARGETS:
             rt = CadenceRuntime(target)
@@ -536,6 +593,45 @@ class CadenceTests(unittest.TestCase):
             rt.callback('sol_on', compat)
             self.assertNotIn(MARKER, c.variables)
             self.assertFalse(place.modifiers)
+
+    def test_performance_callbacks_target_only_eligible_microstates(self):
+        for compat in (None, 'sol_pp_compatibility_submod', 'sol_mnt_compatibility_submod'):
+            rt = CadenceRuntime('stable')
+            rt.effects['gls_recalculate_global_living_standard'] = []
+            eligible, large, human, empty, landless = [country() for _ in range(5)]
+            human.human = True
+            for c, size in ((eligible, 4), (large, 5), (human, 1), (empty, 1), (landless, 0)):
+                c.locations = [Scope('location', owner=c, pops={'nobles': int(c is not empty)}) for _ in range(size)]
+                c.variables.update(sol_substitute_initialized=1, sol_sub_size_cloth=2)
+            rt.countries = [eligible, large, human, empty, landless]
+            a, b = 'ai_microstate_substitution', 'solver_ai_full_sweep'
+            for setting, enabled in ((b, True), (b, False), (a, True)):
+                rt.callback(setting, compat, enabled=enabled)
+                self.assertEqual('sol_' + setting + '_enabled' in rt.globals, enabled)
+                self.assertEqual(rt.operations['every_country'], 0)
+            rt.callback(a, compat, enabled=False)
+            self.assertEqual(rt.operations['every_country'], 2)
+            self.assertEqual(rt.calls['sol_update_local_pop_demand_modifiers'], 1)
+            self.assertEqual(rt.calls['sol_clear_country_substitution'], 2)
+            for loc in eligible.locations:
+                self.assertEqual(loc.modifiers['sol_local_pop_demand_modifier'], .25)
+            for c in (large, human):
+                self.assertEqual(c.variables['sol_sub_size_cloth'], 2)
+                self.assertFalse(any(loc.modifiers for loc in c.locations))
+            for c in (landless, empty):
+                self.assertNotIn('sol_sub_size_cloth', c.variables)
+                self.assertNotIn('sol_substitute_initialized', c.variables)
+
+            for master in ('substitution', 'sol_on'):
+                rt.callback(a, compat, enabled=True)
+                rt.callback(master, compat, enabled=False)
+                self.assertIn('sol_ai_microstate_substitution_enabled', rt.globals)
+                self.assertTrue(rt.condition(parse('sol_ai_microstate_skips_substitution = yes'), eligible))
+                self.assertNotIn('sol_sub_size_cloth', large.variables)
+                visits = rt.operations['every_country']
+                rt.callback(a, compat, enabled=False)
+                self.assertEqual(rt.operations['every_country'], visits)
+                rt.callback(master, compat, enabled=True)
 
     def test_explicit_full_mod_monthly_ai_option_is_preserved(self):
         rt=CadenceRuntime('stable',reduced=False);c=country()

@@ -7,10 +7,12 @@ import unittest
 from collections import Counter
 from decimal import Decimal, ROUND_DOWN
 from pathlib import Path
+from itertools import product
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+from gen_sol_chain import TARGET_NAMES
 from gen_market_unit_consumption import _load_good_rows
 from gen_whole_group_baskets import GROUPS, SUBSCRIBED, POPS
 from sol_country_scratch import PANEL_FIELDS, RETIRED, RETIRED_EXTERNAL_GOODS, SOLVER_SCRATCH
@@ -22,16 +24,18 @@ ROOT=Path(__file__).resolve().parent.parent
 POINTS = tuple(map(float, BREAKPOINTS))
 
 class EngelRuntime(Runtime):
-    def __init__(self, rows=None):
+    def __init__(self, rows=None, *, base='stable'):
         super().__init__(rows or _load_good_rows(),engel=True)
         self.calls=Counter()
-        pop_values = ROOT / 'src/stable/in_game/common/script_values/SOL_pop_values.txt'
+        common = ROOT / 'src' / base / 'in_game/common'
+        pop_values = common / 'script_values/SOL_pop_values.txt'
         self.script_values.update({n.key: n.value for n in parse(pop_values.read_text(encoding='utf-8-sig'))})
-        economy={n.key:n.value for n in parse((ROOT/'src/stable/in_game/common/scripted_effects/A_SOL_economy_effects.txt').read_text(encoding='utf-8-sig'))}
+        economy={n.key:n.value for n in parse((common/'scripted_effects/A_SOL_economy_effects.txt').read_text(encoding='utf-8-sig'))}
         self.effects['sol_prepare_location_funds']=economy['sol_prepare_location_funds']
         self.effects['sol_compute_location_pop_demand']=economy['sol_compute_location_pop_demand']
         self.effects['sol_compute_location_living_standard']=[]
-        for name in ('sol_solve_country_pop_demand','sol_solve_country_pop_demand_raw_only','sol_solve_country_pop_demand_solver'):
+        for name in ('sol_solve_country_pop_demand','sol_solve_country_pop_demand_raw_only','sol_solve_country_pop_demand_solver',
+                     'sol_prepare_single_market_spending', 'sol_prepare_microstate_market_spending'):
             self.effects[name]=economy[name]
         # This fixture supplies total income explicitly; trade accounting has its own suite.
         for name in ('sol_ls_reset_country_living_standard','sol_ls_accumulate_country_living_standard','sol_ls_finalize_country_living_standard','sol_ls_finalize_country_living_standard_yoy','gls_compute_savings_pressure','sol_oos_trace_country','sol_prepare_country_trade_income'):
@@ -51,7 +55,7 @@ class EngelRuntime(Runtime):
         if isinstance(node,str):
             # Inject the fixture income through trade with a zero wealth/tax base.
             if node in ('location_potential_tax_base', 'location_tax_base', 'modifier:local_peasant_enfranchisment',
-                        'owner.modifier:global_peasant_enfranchisment') or node.startswith('owner.estate_tax_percentage:'):
+                        'owner.modifier:global_peasant_enfranchisment', 'modifier:global_peasant_enfranchisment') or node.startswith(('owner.estate_tax_percentage:', 'estate_tax_percentage:')):
                 return 0.
             if node.startswith('owner.'):
                 return self.value(node[6:],scope.owner)
@@ -138,6 +142,11 @@ class EngelTests(unittest.TestCase):
                 self.assertEqual(path.parent.name, 'scripted_effects', path)
                 for effect in parse(source):
                     name = effect.key.removeprefix('REPLACE:')
+                    if name == 'sol_engel_prepare_location':
+                        self.assertNotRegex(str(effect.value), r'sol_engel_\w+_segment\b')
+                    if name == 'sol_retire_location_scratch':
+                        for estate in POOLS:
+                            self.assertIn(f'remove_variable = sol_engel_{estate}_segment', source)
                     local_writes, local_reads = set(), set()
                     def audit(nodes, parents=()):
                         for node in nodes:
@@ -298,9 +307,9 @@ class EngelTests(unittest.TestCase):
                 probes[node.key] += 1
             return test(node, scope)
         rt.test = count
-        cases = [(x, i+1, 0) for i, x in enumerate(POINTS[:-1])]
-        cases += [(0.25, 5, 0.5), (10, 16, 1), (12.4, 16, 2)]
-        for y, segment, fraction in cases:
+        cases = [(x, 0) for x in POINTS[:-1]]
+        cases += [(0.25, 0.5), (10, 1), (12.4, 2)]
+        for y, fraction in cases:
             with self.subTest(y=y):
                 for estate in POOLS:
                     loc.variables[f'sol_location_{estate}_liquid_funds'] = y
@@ -313,9 +322,8 @@ class EngelTests(unittest.TestCase):
                             self.assertEqual(loc.variables[f'sol_engel_factor_{e}_{c}'], 1)
                 self.assertFalse(rt.local_context)
                 self.assertFalse(set(RETIRED_LOCATION_VARS).intersection(loc.variables))
-                self.assertEqual(observed['sol_engel_tribesmen_segment'], 0)
+                self.assertFalse(any(key.endswith('_segment') for key in observed))
                 for estate in ACTIVE_POOLS:
-                    self.assertEqual(observed[f'sol_engel_{estate}_segment'], segment)
                     self.assertAlmostEqual(observed[f'sol_engel_{estate}_fraction'], fraction)
 
     def test_emitted_fixed_point_endpoints_are_continuous(self):
@@ -573,6 +581,7 @@ class EngelTests(unittest.TestCase):
 
     def test_ai_handover_clears_only_goods_and_human_republishes(self):
         rt, country, location, _ = self.fixture()
+        country.locations.extend(Scope('location', owner=country) for _ in range(4))
         refresh = 'sol_refresh_country_substitution'
         rt.run(refresh, country)
         expected = {k: v for k, v in country.variables.items() if k.startswith(('sol_sub_size_', 'sol_sub_multiplier_', 'sol_good_effective_'))}
@@ -680,7 +689,7 @@ class EngelTests(unittest.TestCase):
                 keep.append(n)
             return keep
         refresh = 'sol_refresh_country_substitution'
-        for effect in (refresh, "sol_sub_allocate_market"):
+        for effect in ("sol_refresh_full_country_substitution", "sol_sub_allocate_market"):
             other.effects[effect] = strip(other.effects[effect])
         rt.run('sol_refresh_country_substitution',c);other.run('sol_refresh_country_substitution',c2)
         self.assertEqual({k:v for k,v in c.variables.items() if not k.startswith('sol_engel_')},{k:v for k,v in c2.variables.items() if not k.startswith('sol_engel_')})
@@ -803,56 +812,332 @@ class EngelTests(unittest.TestCase):
                     reads=[n.value for n in walk(values[helper]) if n.key=='var:'+marker]
                     self.assertEqual(reads,writes,f'{target}: packaged {helper} must match {producer}')
 
-    def test_five_generated_target_interfaces(self):
+    def packaged_fixture(self, target):
         import gen_sol_pp_compat as pp
         import gen_sol_mnt_compat as mnt
         import gen_sol_jtg_compat as jtg
         from sol_substitution_profile import load_jtg_profile
         read=lambda p:p.read_text(encoding='utf-8-sig')
-        for target in ('stable','sol_standalone','sol_pp_compatibility_submod','sol_mnt_compatibility_submod','sol_jtg_compatibility_submod'):
+        rows=_load_good_rows()
+        groups={g:list(v) for g,v in GROUPS.items()}
+        subs=SUBSCRIBED
+        extra=None
+        if target=='sol_pp_compatibility_submod':
+            rows=[r for r in pp._compat_good_rows() if r[0]!='lumber']
+            groups={g:[v for v in members if v!='lumber'] for g,members in groups.items()}
+            groups['luxury_goods'].append('silk')
+            extra=pp.EFFECTS_OUTPUT
+        elif target=='sol_mnt_compatibility_submod':
+            q={f'sol_unit_consumption_{p}_{g}':round(v[p],5) for g,_,v in rows for p in POPS}
+            q.update({n.key.removeprefix('REPLACE:'):float(next(x.value for x in n.value if x.key=='value')) for n in parse(read(mnt.VALUES_OUTPUT)) if n.key.removeprefix('REPLACE:').startswith('sol_unit_consumption_')})
+            prices={n.key.removeprefix('REPLACE:'):float(next(x.value for x in n.value if x.key=='default_market_price')) for n in parse(read(mnt.GOODS_OUTPUT))}
+            rows=[(g,prices[g],{p:q[f'sol_unit_consumption_{p}_{g}'] for p in POPS}) for g,_,_ in rows]
+            extra=mnt.EFFECTS_OUTPUT
+        elif target=='sol_jtg_compatibility_submod':
+            rows=jtg._combined_good_rows(jtg._load_rows())
+            profile=load_jtg_profile()
+            groups=profile.groups
+            subs=profile.subscriptions
+            extra=jtg.SUBSTITUTION_OUTPUT
+        base = 'sol_standalone' if target == 'sol_standalone' else 'stable'
+        rt=EngelRuntime(base=base)
+        rt.target = target
+        rt.prices={g:p for g,p,_ in rows}
+        rt.quantities={f'sol_unit_consumption_{p}_{g}':round(q[p],5) for g,_,q in rows for p in POPS}
+        paths=[ROOT/'src'/base/'in_game/common/scripted_effects/C_SOL_substitution.txt']
+        if extra: paths.append(extra)
+        if target == 'sol_jtg_compatibility_submod':
+            paths.append(jtg.EFFECTS_OUTPUT)
+        for path in paths:
+            nodes=parse(read(path))
+            rt.effects.update({n.key.removeprefix('REPLACE:'):n.value for n in nodes})
+            def check_nested(nodes):
+                for n in nodes:
+                    self.assertFalse(n.key.startswith('REPLACE:'))
+                    if isinstance(n.value,list): check_nested(n.value)
+            for n in nodes:
+                if isinstance(n.value,list): check_nested(n.value)
+        for folder,output in (('script_values',rt.script_values),('auto_modifiers',rt.auto_modifiers)):
+            for path in (ROOT/'src'/target/'in_game/common'/folder).glob('*.txt'):
+                output.update({n.key.removeprefix('REPLACE:'):n.value for n in parse(read(path))})
+        if target not in ('stable', 'sol_standalone'):
+            rt.globals['sol_market_substitution_initialized'] = 1.
+        return rt, base, rows, groups, subs, paths
+
+    def test_four_to_five_to_four_before_refresh(self):
+        from test_sol_state_gc import gc_dispatcher
+
+        snapshot = {f'sol_engel_factor_{pool}_{tier}' for pool in ACTIVE_POOLS for tier in CLASSES}
+        snapshot.update(('sol_engel_ready', 'sol_engel_ui_schema', 'sol_engel_budget_v2_ready',
+                         'sol_engel_funds_prepared'))
+        for target, opt_in in product(TARGET_NAMES, (False, True)):
+            with self.subTest(target=target, opt_in=opt_in):
+                rt, base, *_ = self.packaged_fixture(target)
+                rt.maps['cmm', 0] = 1
+                if opt_in:
+                    rt.globals['sol_ai_microstate_substitution_enabled'] = 1
+                full = opt_in and target != 'sol_standalone'
+                rt.load_gc(target)
+                dispatch = gc_dispatcher(rt, base)
+                market = rt.market(dict.fromkeys(rt.prices, 1.))
+                country = Scope('country', human=False)
+                previous = Scope('country')
+                country.locations = [Scope('location', owner=country, market=market, pops={'nobles': 1},
+                                           variables={'input_nobles': i + 1}) for i in range(4)]
+                acquired = Scope('location', owner=previous, market=market, pops={'nobles': 1},
+                                 variables=dict.fromkeys(snapshot, 1) | {
+                                     'sol_location_nobles_liquid_funds': 99, 'input_nobles': 5})
+                previous.locations = [acquired, Scope('location', owner=previous)]
+
+                def transfer(site, recipient):
+                    rt.saved['loser'] = site.owner
+                    site.owner.locations.remove(site)
+                    recipient.locations.append(site)
+                    site.owner = recipient
+                    dispatch('on_location_changed_owner', site)
+
+                transfer(acquired, country)
+                self.assertEqual(len(country.locations), 5)
+                self.assertTrue(snapshot.isdisjoint(acquired.variables))
+                transfer(country.locations[0], previous)
+                self.assertEqual(len(country.locations), 4)
+                rt.run('sol_refresh_country_substitution', country)
+                self.assertEqual(rt.value('sol_substitute_status_display', country), 2 if full else 0)
+                self.assertEqual(rt.operations['every_owned_location'] > 0, full)
+                rt.run('sol_solve_country_pop_demand', country)
+                self.assertEqual(rt.calls['sol_clear_country_substitution'], 0)
+                self.assertEqual(rt.calls['sol_prepare_location_funds'], 8 if full else 4)
+                for site in country.locations:
+                    if full:
+                        self.assertIn('sol_engel_factor_nobles_need', site.variables)
+                    else:
+                        self.assertTrue(snapshot.isdisjoint(site.variables))
+                    self.assertNotIn('sol_engel_funds_prepared', site.variables)
+                    self.assertEqual(site.variables['sol_location_nobles_liquid_funds'],
+                                     site.variables['input_nobles'])
+                self.assertFalse(rt.local_context)
+
+    def test_shrinking_to_four_retires_country_class_coefficients(self):
+        coefficients = {f'sol_country_class_coefficient_{i}': i for i in range(1, 5)}
+        for target in TARGET_NAMES:
             with self.subTest(target=target):
-                rows=_load_good_rows()
-                groups={g:list(v) for g,v in GROUPS.items()}
-                subs=SUBSCRIBED
-                extra=None
-                if target=='sol_pp_compatibility_submod':
-                    rows=[r for r in pp._compat_good_rows() if r[0]!='lumber']
-                    groups={g:[v for v in members if v!='lumber'] for g,members in groups.items()}
-                    groups['luxury_goods'].append('silk')
-                    extra=pp.EFFECTS_OUTPUT
-                elif target=='sol_mnt_compatibility_submod':
-                    q={f'sol_unit_consumption_{p}_{g}':round(v[p],5) for g,_,v in rows for p in POPS}
-                    q.update({n.key.removeprefix('REPLACE:'):float(next(x.value for x in n.value if x.key=='value')) for n in parse(read(mnt.VALUES_OUTPUT)) if n.key.removeprefix('REPLACE:').startswith('sol_unit_consumption_')})
-                    prices={n.key.removeprefix('REPLACE:'):float(next(x.value for x in n.value if x.key=='default_market_price')) for n in parse(read(mnt.GOODS_OUTPUT))}
-                    rows=[(g,prices[g],{p:q[f'sol_unit_consumption_{p}_{g}'] for p in POPS}) for g,_,_ in rows]
-                    extra=mnt.EFFECTS_OUTPUT
-                elif target=='sol_jtg_compatibility_submod':
-                    rows=jtg._combined_good_rows(jtg._load_rows())
-                    profile=load_jtg_profile()
-                    groups=profile.groups
-                    subs=profile.subscriptions
-                    extra=jtg.SUBSTITUTION_OUTPUT
-                rt=EngelRuntime()
-                rt.target = target
-                rt.prices={g:p for g,p,_ in rows}
-                rt.quantities={f'sol_unit_consumption_{p}_{g}':round(q[p],5) for g,_,q in rows for p in POPS}
-                base = 'sol_standalone' if target == 'sol_standalone' else 'stable'
-                paths=[ROOT/'src'/base/'in_game/common/scripted_effects/C_SOL_substitution.txt']
-                if extra: paths.append(extra)
-                for path in paths:
-                    nodes=parse(read(path))
-                    rt.effects.update({n.key.removeprefix('REPLACE:'):n.value for n in nodes})
-                    def check_nested(nodes):
-                        for n in nodes:
-                            self.assertFalse(n.key.startswith('REPLACE:'))
-                            if isinstance(n.value,list): check_nested(n.value)
-                    for n in nodes:
-                        if isinstance(n.value,list): check_nested(n.value)
-                for folder,output in (('script_values',rt.script_values),('auto_modifiers',rt.auto_modifiers)):
-                    for path in (ROOT/'src'/target/'in_game/common'/folder).glob('*.txt'):
-                        output.update({n.key.removeprefix('REPLACE:'):n.value for n in parse(read(path))})
-                if target not in ('stable', 'sol_standalone'):
-                    rt.globals['sol_market_substitution_initialized'] = 1.
+                rt, *_ = self.packaged_fixture(target)
+                country = Scope('country', human=False, variables=coefficients.copy())
+                country.variables.update(sol_country_demand_solve_status=1,
+                                         sol_country_demand_exact_status=1,
+                                         sol_country_demand_selected_strategy=7)
+                market = rt.market(dict.fromkeys(rt.prices, 1.))
+                country.locations = [
+                    Scope('location', owner=country, market=market, pops={'nobles': 1},
+                          variables={'input_nobles': i, 'sol_location_final_demand_scale': 9})
+                    for i in range(1, 6)]
+                country.locations.pop().owner = None
+                rt.run('sol_solve_country_pop_demand', country)
+                self.assertTrue(coefficients.keys().isdisjoint(country.variables))
+                self.assertEqual(country.variables['sol_country_demand_solve_status'], -9)
+                self.assertEqual(country.variables['sol_country_demand_exact_status'], -9)
+                self.assertEqual(country.variables['sol_country_demand_selected_strategy'], 0)
+                for site in country.locations:
+                    self.assertEqual(site.variables['sol_location_final_demand_scale'],
+                                     site.variables['sol_location_raw_demand_scale'])
+                self.assertFalse(rt.local_context)
+
+    def load_microstate_callback(self, rt, target):
+        from test_sol_economy_cadence import block, read_nodes
+
+        cmm_target = 'stable' if target == 'sol_jtg_compatibility_submod' else target
+        folder = ROOT / 'src' / cmm_target / 'in_game/common/scripted_effects'
+        source, = folder.glob('*cmm_effects.txt')
+        rt.effects.update((n.key.removeprefix('REPLACE:'), n.value) for n in read_nodes(source))
+        aliases = ROOT / '.eu5-base/reference_mods/3692202776/in_game/common/scripted_effects/cmm_core_alias_effects.txt'
+        rt.effects['cmm_sync_bool_alias'] = block(read_nodes(aliases), 'cmm_sync_bool_alias')
+        return read_nodes(ROOT / 'src/stable/in_game/common/on_action/SOL_cmm_on_actions.txt')
+
+    def test_microstate_opt_in_refresh_and_disable(self):
+        from test_sol_economy_cadence import block, dispatch_cmf_callback, read_nodes
+
+        setting = 'ai_microstate_substitution'
+        for target in TARGET_NAMES:
+            rt, base, *_ = self.packaged_fixture(target)
+            common = ROOT / 'src' / base / 'in_game/common'
+            market = rt.market(dict.fromkeys(rt.prices, 1.) | {'cloth': .5})
+            rt.maps['sol_market_base_spending_nobles', id(market)] = 2.
+            rt.maps['cmm', 0] = 1
+            countries = []
+            for size in (0, 1, 4, 5):
+                c = Scope('country', human=False, pops={'nobles': 1})
+                c.locations = [Scope('location', owner=c, market=market, pops={'nobles': 1},
+                                     variables={'input_nobles': 5}) for _ in range(size)]
+                countries.append(c)
+            rt.countries = countries
+            for opt_in in (False, True):
+                if opt_in:
+                    rt.globals['sol_ai_microstate_substitution_enabled'] = 1
+                for c in countries:
+                    with self.subTest(target=target, size=len(c.locations), opt_in=opt_in):
+                        full = len(c.locations) >= 5 or (opt_in and base == 'stable')
+                        rt.run('sol_clear_country_substitution', c)
+                        self.assertEqual(rt.value('sol_substitute_status_display', c), int(full))
+                        rt.run('sol_refresh_country_substitution', c)
+                        self.assertEqual(rt.value('sol_substitute_status_display', c), 2 if full else 0)
+                        self.assertEqual('sol_substitute_initialized' in c.variables, full)
+                        for site in c.locations:
+                            self.assertEqual('sol_engel_factor_nobles_need' in site.variables, full)
+                        if len(c.locations) == 4:
+                            rt.run('sol_solve_country_pop_demand', c)
+                            self.assertEqual(c.variables['sol_country_demand_selected_strategy'], 0)
+                            self.assertEqual(rt.calls['sol_solve_country_pop_demand_solver'], 0)
+                        self.assertFalse(rt.local_context)
+            if base == 'sol_standalone':
+                continue
+            # Disable through the packaged switch with populated country and location caches.
+            actions = self.load_microstate_callback(rt, target)
+            economy = read_nodes(common / 'scripted_effects/A_SOL_economy_effects.txt')
+            for name in ('sol_update_local_pop_demand_modifiers', 'sol_apply_local_pop_demand_modifiers',
+                         'sol_apply_cached_location_modifiers', 'sol_apply_location_living_standard_modifiers',
+                         'sol_clear_location_living_standard_modifiers'):
+                rt.effects[name] = block(economy, name)
+            rt.script_values['sol_country_location_modifier_months'] = parse('value = 15')
+            for c in countries[1:3]:
+                self.assertTrue(any(k.startswith('sol_sub_size_') for k in c.variables))
+                for site in c.locations:
+                    site.modifiers['sol_local_pop_demand_modifier'] = 17
+            dispatch_cmf_callback(rt, actions, setting, False)
+            for c in countries[:3]:
+                self.assertEqual(rt.auto_strength('cloth', c), 0)
+                self.assertFalse(any(k.startswith(('sol_sub_size_', 'sol_good_effective_')) for k in c.variables))
+                self.assertEqual(rt.value('sol_substitute_status_display', c), 0)
+                for site in c.locations:
+                    self.assertFalse(any(k.startswith('sol_engel_factor_') for k in site.variables))
+                    self.assertEqual(site.variables['sol_location_base_total_spending'], 2.)
+                    raw = site.variables['sol_location_raw_demand_scale']
+                    self.assertEqual(raw, 2.5)
+                    self.assertEqual(site.variables['sol_location_final_demand_scale'], raw)
+                    self.assertEqual(site.modifiers['sol_local_pop_demand_modifier'], raw - 1)
+            self.assertEqual(rt.value('sol_substitute_status_display', countries[-1]), 2)
+            # CMF itself keeps this event-local flag until the end of its callback.
+            self.assertEqual(set(rt.local_context), {'cmm_tmp_flag'})
+
+    def test_microstate_disable_clears_transferred_location_with_zero_population(self):
+        from test_sol_economy_cadence import dispatch_cmf_callback
+
+        setting = 'ai_microstate_substitution'
+        factors = {f'sol_engel_factor_{pool}_{tier}' for pool in ACTIVE_POOLS for tier in CLASSES}
+        self.assertEqual(len(factors), 12)
+        snapshot = factors | {'sol_engel_ready', 'sol_engel_ui_schema', 'sol_engel_budget_v2_ready',
+                              'sol_engel_funds_prepared'}
+        for target in TARGET_NAMES:
+            if target == 'sol_standalone':
+                continue
+            with self.subTest(target=target):
+                rt, *_ = self.packaged_fixture(target)
+                actions = self.load_microstate_callback(rt, target)
+                country = Scope('country', human=False)
+                site = Scope('location', owner=country, variables=dict.fromkeys(snapshot, 1))
+                country.locations = [site]
+                rt.countries = [country]
+                rt.maps['cmm', 0] = 1
+
+                dispatch_cmf_callback(rt, actions, setting, True)
+                self.assertIn('sol_ai_microstate_substitution_enabled', rt.globals)
+                self.assertEqual(country.variables, {})
+                self.assertEqual(site.variables.keys(), snapshot)
+                dispatch_cmf_callback(rt, actions, setting, False)
+                self.assertNotIn('sol_ai_microstate_substitution_enabled', rt.globals)
+                self.assertEqual(snapshot.intersection(site.variables), set())
+                # The CMF alias owns this event-local flag. SOL must leave no other locals.
+                self.assertEqual(rt.local_context, {'cmm_tmp_flag': 'sol__' + setting})
+
+    def test_pre_r63_transferred_location_is_repaired_during_microstate_solve(self):
+        snapshot = {f'sol_engel_factor_{estate}_{tier}' for estate in ACTIVE_POOLS for tier in CLASSES}
+        snapshot.update(('sol_engel_ready', 'sol_engel_budget_v2_ready', 'sol_engel_ui_schema',
+                         'sol_engel_funds_prepared'))
+        for target, opt_in in product(TARGET_NAMES, (False, True)):
+            rt, *_ = self.packaged_fixture(target)
+            full = opt_in and target != 'sol_standalone'
+            rt.maps['cmm', 0] = 1
+            if opt_in:
+                rt.globals['sol_ai_microstate_substitution_enabled'] = 1
+            a, b = [rt.market(dict.fromkeys(rt.prices, 1.)) for _ in range(2)]
+            # Observe the pending trade weight at the point of consumption on either path.
+            rt.effects['sol_compute_location_trade_income'] = parse(
+                'if = { limit = { has_variable = sol_location_trade_weight } '
+                'set_variable = { name = observed_weight value = var:sol_location_trade_weight } }'
+            ) + rt.effects['sol_compute_location_trade_income']
+            for markets in ((a, a, a, a), (a, None, a, b), (a, b, a, None), (None,) * 4):
+                with self.subTest(target=target, opt_in=opt_in, markets=len(set(markets) - {None})):
+                    country = Scope('country', human=False)
+                    country.locations = [
+                        Scope('location', owner=country, market=market, pops={'nobles': 1},
+                              variables={'input_nobles': funds})
+                        for market, funds in zip(markets, (2, 3, 5, 7))]
+                    # Loaded from 8954f364 after transfer: no new ownership callback will fire.
+                    acquired = country.locations[-1]
+                    acquired.variables.update(dict.fromkeys(snapshot, 1), sol_location_nobles_liquid_funds=83)
+                    rt.operations.clear()
+                    rt.calls.clear()
+                    rt.run('sol_refresh_country_substitution', country)
+                    if not full:
+                        self.assertEqual(rt.operations['every_owned_location'], 0)
+                    self.assertEqual(rt.calls['sol_prepare_microstate_market_spending'], 0)
+                    self.assertFalse(rt.local_context)
+
+                    # The fixture stubs country trade preparation. Seed its output.
+                    acquired.variables['sol_location_trade_weight'] = 4
+                    rt.run('sol_solve_country_pop_demand', country)
+                    if not full:
+                        self.assertEqual(rt.calls['sol_prepare_location_funds'], 4)
+                    if not full or acquired.market is None:
+                        self.assertTrue(snapshot.isdisjoint(acquired.variables))
+                    else:
+                        self.assertIn('sol_engel_factor_nobles_need', acquired.variables)
+                    self.assertNotIn('sol_engel_funds_prepared', acquired.variables)
+                    for site in country.locations:
+                        self.assertEqual(site.variables['sol_location_nobles_liquid_funds'],
+                                         site.variables['input_nobles'])
+                    self.assertEqual(acquired.variables['observed_weight'], 4)
+                    self.assertNotIn('sol_location_trade_weight', acquired.variables)
+                    self.assertFalse(rt.local_context)
+
+    def test_owner_change_clears_partial_engel_snapshots(self):
+        from test_sol_state_gc import gc_dispatcher
+
+        markers = ('sol_engel_factor_nobles_need', 'sol_engel_funds_prepared', 'sol_engel_ready',
+                   'sol_engel_budget_v2_ready', 'sol_engel_ui_schema')
+        for target in TARGET_NAMES:
+            rt, base, *_ = self.packaged_fixture(target)
+            dispatch = gc_dispatcher(rt, base)
+            for human, size in ((False, 5), (True, 1)):
+                owner = Scope('country', human=human)
+                site = Scope('location', owner=owner)
+                owner.locations = [site] + [Scope('location', owner=owner) for _ in range(size - 1)]
+                for marker in markers:
+                    with self.subTest(target=target, human=human, marker=marker):
+                        site.variables = {marker: 1, 'sol_engel_factor_clergy_daily': 2,
+                                          'sol_pp_ready': 1, 'sol_location_trade_weight': 7}
+                        if human:
+                            rt.local_context['sol_trade_weights_pending'] = 1
+                        dispatch('on_location_changed_owner', site)
+                        self.assertNotIn(marker, site.variables)
+                        self.assertNotIn('sol_engel_factor_clergy_daily', site.variables)
+                        self.assertEqual(site.variables['sol_pp_ready'], 1)
+                        self.assertEqual(site.variables['sol_location_trade_weight'], 7)
+                        self.assertEqual(rt.local_context, {'sol_trade_weights_pending': 1} if human else {})
+
+    def test_pp_stale_country_clears_removed_lumber(self):
+        rt, *_ = self.packaged_fixture('sol_pp_compatibility_submod')
+        lumber = ('sol_sub_size_lumber', 'sol_sub_multiplier_lumber', 'sol_good_effective_lumber')
+        country = Scope('country', human=False, variables=dict.fromkeys(lumber, 2) |
+                        {'sol_substitute_initialized': 1})
+        rt.run('sol_clear_country_substitution', country)
+        self.assertTrue(set(lumber).isdisjoint(country.variables))
+        self.assertFalse(rt.local_context)
+
+    def test_five_generated_target_interfaces(self):
+        for target in TARGET_NAMES:
+            with self.subTest(target=target):
+                rt, base, rows, groups, subs, paths = self.packaged_fixture(target)
+                self.assert_microstate_lifecycle(rt, base)
                 country=Scope('country')
                 market=rt.market({g:1. for g in rt.prices})
                 loc=Scope('location',owner=country,market=market,pops={'nobles':10})
@@ -889,10 +1174,132 @@ class EngelTests(unittest.TestCase):
                     self.assertAlmostEqual(rt.value('sol_pp_nobles_balance_display',scope),expected_y-1,delta=5e-5)
                     self.assertAlmostEqual(rt.value('sol_engel_nobles_need_share_display',scope),country.variables['sol_engel_nobles_need']/country.variables['sol_engel_nobles_sum'])
                 if target=='sol_jtg_compatibility_submod':self.assert_jtg_hud_cached_display(rt,country)
+                self.load_solver(rt, base)
                 self.assert_lazy_snapshot_parity(rt, country, loc, paths)
-                self.assert_refresh_lifetimes(rt, country, loc, base)
+                self.assert_refresh_lifetimes(rt, country, loc)
                 self.assert_country_refresh_replay(rt, base, paths)
                 print('Full Engel effects executed:',target)
+
+    def assert_microstate_lifecycle(self, template, base):
+        rt = EngelRuntime()
+        rt.target, rt.prices, rt.quantities = template.target, template.prices, template.quantities
+        rt.effects.update(template.effects)
+        rt.script_values.update(template.script_values)
+        rt.auto_modifiers.update(template.auto_modifiers)
+        rt.globals.update(template.globals)
+        common = ROOT / 'src' / base / 'in_game/common'
+        economy = parse((common / 'scripted_effects/A_SOL_economy_effects.txt').read_text(encoding='utf-8-sig'))
+        rt.effects['sol_compute_location_living_standard'] = next(
+            n.value for n in economy if n.key == 'sol_compute_location_living_standard')
+        rt.script_values.update({n.key: n.value for n in parse(
+            (common / 'script_values/SOL_living_standard_values.txt').read_text(encoding='utf-8-sig'))})
+        for getter in ('modifier:local_sol_living_standard', 'modifier:local_sol_living_standard_modifier'):
+            rt.script_values[getter] = parse('value = 0')
+        country = Scope('country', human=False, external={'cloth': 2})
+        markets = [rt.market(dict.fromkeys(rt.prices, 1.) | {'cloth': .5}) for _ in range(2)]
+        for index, market in enumerate(markets, 1):
+            for i, pop in enumerate(POPS, 1):
+                rt.maps['sol_market_base_spending_' + pop, id(market)] = index * i
+        sites = [Scope('location', owner=country, market=markets[0], pops=dict.fromkeys(POPS, 1),
+                       variables={'input_' + estate: 5 for estate in POOLS}) for _ in range(5)]
+        country.locations = sites[:]
+        refresh = 'sol_refresh_country_substitution'
+        rt.run(refresh, country)
+        goods = [k.removeprefix('sol_good_effective_') for k in country.variables if k.startswith('sol_good_effective_')]
+        self.assertEqual(len(goods), 86 if 'jtg' in rt.target else 56)
+        self.assertTrue(any(k.startswith('sol_sub_size_') for k in country.variables))
+        country.locations.pop()
+        sites[0].market = None
+        for i in range(1, 7):
+            country.variables[f'sol_sub_hud_good_{i}'] = 'old'
+        base_reads = []
+        value = rt.value
+        def microstate_value(node, scope, initial=0.):
+            if isinstance(node, str):
+                self.assertFalse(node.startswith('modifier:global_') and node.endswith('_pop_demand'), node)
+                self.assertFalse(node.startswith('global_variable_map(sol_market_good_spending_'), node)
+                if node.startswith('global_variable_map(sol_market_base_spending_'):
+                    base_reads.append(node)
+            return value(node, scope, initial)
+        rt.value = microstate_value
+        for markets_present in (1, 2, 1):
+            sites[1].market = markets[markets_present - 1]
+            before = rt.calls.copy()
+            inserts = rt.operations['add_to_global_variable_map']
+            base_reads.clear()
+            rt.run('sol_solve_country_pop_demand', country)
+            self.assertEqual(len(base_reads), 6 if markets_present == 1 else 18)
+            self.assertEqual(rt.operations['add_to_global_variable_map'], inserts)
+            self.assertEqual(rt.calls['sol_clear_country_substitution'], 1)
+            for helper in ('sol_sub_allocate_market', 'sol_compute_substitute_unit_spending',
+                           'sol_engel_prepare_location', 'sol_compute_market_substitute_unit_spending'):
+                self.assertEqual(rt.calls[helper], before[helper], helper)
+            for helper in ('sol_prepare_location_funds', 'sol_pp_prepare_location', 'sol_compute_location_living_standard'):
+                self.assertEqual(rt.calls[helper] - before[helper], 4)
+            self.assertFalse(any(k.startswith(('sol_sub_', 'sol_good_effective_', 'sol_substitute_'))
+                                 for k in country.variables))
+            self.assertNotIn('sol_engel_locations_prepared', country.variables)
+            self.assertFalse(any(name.startswith('sol_country_market_spending_') for name, _ in rt.maps))
+            self.assertEqual(rt.value('sol_substitute_status_display', country), 0)
+            for good in goods:
+                self.assertEqual(rt.value(f'sol_substitute_{good}_display', country), 1)
+                self.assertEqual(rt.auto_strength(good, country), 0)
+            for site in country.locations:
+                multiplier = markets.index(site.market) + 1 if site.market else 0
+                v = site.variables
+                self.assertEqual(v['sol_location_base_total_spending'], 21 * multiplier)
+                self.assertEqual(v['sol_location_tribesmen_base_spending'], 0)
+                scale = v['sol_location_liquid_funds'] / (21 * multiplier) if multiplier else 1
+                self.assertEqual(v['sol_location_raw_demand_scale'], scale)
+                self.assertEqual(v['sol_location_final_demand_scale'], scale)
+                self.assertEqual(v['sol_location_pop_demand_modifier_size'], scale - 1)
+                self.assertGreater(v['sol_location_sol'], 0)
+                self.assertEqual(rt.value('sol_pp_ready_display', site), bool(multiplier))
+                self.assertEqual(rt.value('sol_engel_ready_display', site), 0)
+                self.assertFalse(any(k.startswith('sol_engel_factor_') for k in v))
+                self.assertNotIn('sol_engel_funds_prepared', v)
+            self.assertFalse(rt.local_context)
+        rt.value = value
+        # Evaluate the getters used by the shipped hover surfaces with strict
+        # missing-variable reads, including inherited base GUI for compat.
+        gui_roots = {ROOT / 'src' / name / 'in_game/gui' for name in (base, rt.target)}
+        for folder in gui_roots:
+            for pattern in ('*SOL_engel_tooltips.gui', '*SOL_economy_local.gui', '*SOL_map_tooltips.gui'):
+                for path in folder.glob(pattern):
+                    gui = path.read_text(encoding='utf-8-sig')
+                    self.assertNotRegex(gui, r"GetVariable\('sol_(?:sub_|engel_factor_)")
+                    getters = set(re.findall(r"ScriptValue\('(sol_(?:engel|substitute)_\w+)'\)", gui))
+                    self.assertTrue(getters, path)
+                    for scope in (country, sites[1]) if 'engel' in pattern else (country,):
+                        enabled = {k: rt.value(k, scope) for k in getters}
+                        rt.enabled = False
+                        self.assertEqual(enabled, {k: rt.value(k, scope) for k in getters}, path)
+                        rt.enabled = True
+        # Older saves can have a partial publication or only the disabled
+        # external baseline. Any one sentinel must clean the rest in one pass.
+        for marker in ('sol_substitute_initialized', 'sol_good_effective_amber',
+                       'sol_substitute_goods_count', 'sol_sub_hud_good_1', 'sol_engel_locations_prepared'):
+            country.variables.update({marker: 1, 'sol_sub_size_cloth': .25, 'sol_sub_hud_good_6': 'old'})
+            before = rt.calls['sol_clear_country_substitution']
+            rt.run(refresh, country)
+            rt.run(refresh, country)
+            self.assertEqual(rt.calls['sol_clear_country_substitution'], before + 1)
+            self.assertNotIn(marker, country.variables)
+            self.assertNotIn('sol_sub_size_cloth', country.variables)
+            self.assertNotIn('sol_sub_hud_good_6', country.variables)
+            self.assertFalse(rt.local_context)
+        # A returning player gets full goods and Engel even as an OPM.
+        country.locations = [sites[1]]
+        for human in (True, False):
+            country.human = human
+            if not human:
+                rt.run(refresh, country)
+                country.locations = sites[:]
+            rt.run(refresh, country)
+            self.assertTrue(all('sol_good_effective_' + g in country.variables for g in goods))
+            self.assertIn('sol_engel_factor_nobles_need', sites[1].variables)
+            self.assertEqual(rt.value('sol_substitute_status_display', country), 2)
+            self.assertFalse(rt.local_context)
 
     def assert_country_refresh_replay(self, template, base, substitution_paths):
         """Replay R5.2 and current packaged outputs through control and substitution switches."""
@@ -977,13 +1384,15 @@ class EngelTests(unittest.TestCase):
             snapshots.append(outcomes)
         self.assertEqual(*snapshots, template.target)
 
-    def assert_refresh_lifetimes(self, rt, country, loc, base):
+    def load_solver(self, rt, base):
         effects = ROOT / "src" / base / "in_game/common/scripted_effects"
         for path in (effects / "A_SOL_economy_effects.txt", effects / "B_SOL_country_demand_solver.txt"):
             for node in parse(path.read_text(encoding="utf-8-sig")):
                 if node.key.startswith(("sol_location_", "sol_country_demand_", "sol_vertex_", "sol_solve_country_pop_demand")):
                     rt.effects[node.key] = node.value
         rt.effects["sol_country_demand_log_refresh"] = []
+
+    def assert_refresh_lifetimes(self, rt, country, loc):
         country.human = True
         for pop in POPS:
             rt.maps[f"sol_market_good_spending_{pop}_wheat", id(loc.market)] = 1
@@ -1031,6 +1440,8 @@ class EngelTests(unittest.TestCase):
                     eager.effects[name] = node.value
         for human in (True, False):
             country.human = human
+            if not human:
+                country.locations.extend(Scope('location', owner=country) for _ in range(4))
             loc.pops = dict(zip(POPS, (1.25, 3.5, 2, 5, 7.125, 4.25, 3)))
             for estate, funds in zip(POOLS, (8.73486, 0, 19.341, 6.71328, 3)):
                 loc.variables['input_' + estate] = funds
@@ -1073,6 +1484,8 @@ class EngelTests(unittest.TestCase):
         self.assertEqual(rt.value('sol_pp_commoners_funds_display', loc), 2000)
         self.assertEqual(rt.value('sol_engel_ready_display', loc), 0)
         self.assertEqual(rt.value('sol_pp_ready_display', loc), 1)
+
+        country.locations = [loc]
 
     def assert_jtg_hud_cached_display(self, runtime, country):
         """Expand the shipped JTG HUD caller plus its Engel child using composed getters."""

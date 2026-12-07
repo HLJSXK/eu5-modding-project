@@ -133,7 +133,7 @@ class MarketScopeTests(unittest.TestCase):
             with self.subTest(target=target):
                 path = root / target / 'in_game/common/scripted_effects' / filename
                 effects = {n.key.removeprefix('REPLACE:'): n.value for n in parse(path.read_text(encoding='utf-8-sig'))}
-                refresh = effects['sol_refresh_country_substitution']
+                refresh = effects['sol_refresh_full_country_substitution']
                 paths = next(n.value for n in refresh if n.key == 'if' and
                              any(x.key == 'else_if' and 'local_var:sol_sub_market_count' in tokens(x.value) for x in n.value))
                 for kind, op in [('if', 'change_local_variable'), ('else_if', 'add_to_global_variable_map')]:
@@ -148,7 +148,13 @@ class MarketScopeTests(unittest.TestCase):
                     self.assertEqual(guards, {'num_pop_type:nobles': 4, 'num_pop_type:clergy': 4,
                                      'num_pop_type:burghers': 4, 'num_pop_type:laborers': 1,
                                      'num_pop_type:peasants': 1, 'num_pop_type:soldiers': 1,
-                                     'local_commoner_population': 4})
+                                     'local_var:sol_sub_loc_commoners': 4})
+                    reads = list(tokens(locations))
+                    self.assertEqual(reads.count('local_commoner_population'), 1)
+                    self.assertEqual(reads.count('local_var:sol_sub_loc_commoners'), 5)
+                    loop = next(i for i, n in enumerate(path) if n.key == 'every_owned_location')
+                    self.assertEqual((path[loop+1].key, path[loop+1].value),
+                                     ('remove_local_variable', 'sol_sub_loc_commoners'))
                     if kind == 'if':
                         self.assertNotIn('global_variable_map', ' '.join(tokens(path)))
                         self.assertIn('scope:sol_sub_single_market', ' '.join(tokens(path)))
@@ -186,6 +192,7 @@ class MarketScopeTests(unittest.TestCase):
         original = {key: val for key, val in rt.maps.items() if key[0].startswith('sol_market_sub_') and key[1] == id(second)}
         self.assertTrue(all(v > 0 for v in original.values()))
         for stale in (None, 1, 4202, 4203, 4204):
+            country.human = stale is None
             second.supply = {} if stale is None else dict.fromkeys(CORE, 1)
             if stale is None:
                 rt.maps.pop(marker)
