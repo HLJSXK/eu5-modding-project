@@ -123,7 +123,7 @@ def build_static_modifiers_index(verbose: bool) -> None:
 
 def build_loc_keys_en_index(verbose: bool) -> None:
     """Extract all English localization key names from src/."""
-    key_pat = re.compile(r"^\s+(\w+)\s*:", re.MULTILINE)
+    key_pat = re.compile(r"^\s+([\w.]+)\s*:", re.MULTILINE)
     keys = []
     for loc_dir in LOC_EN_DIRS:
         if not loc_dir.exists():

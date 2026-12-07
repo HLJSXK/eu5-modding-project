@@ -10,8 +10,8 @@ from gen_market_unit_consumption import _load_good_rows
 from gen_sol_obsession_trial import GOODS
 from sol_substitution import CORE, POPS
 import test_sol_engel_runtime
-from test_sol_obsession_situations import read, situation_mirror
-from test_sol_obsession_trial import mirror_country
+from test_sol_obsession_situations import EVENTS, fields, read, situation_mirror
+from test_sol_obsession_trial import mirror_country, parse as parse_obsession
 from test_sol_substitution import Runtime, Scope, parse
 
 
@@ -62,10 +62,48 @@ def test_wave_demand_multiplies_market_response_and_has_a_fashion_only_readout(t
         assert mirror.resolve(readout, actor, None) == pytest.approx(1 + bonus)
 
 
+@pytest.mark.parametrize("target", ["stable", "sol_standalone"])
+@pytest.mark.parametrize("good,rival,event_id", [("tea", "coffee", "sol_obs_tea_pivot.1"),
+                                                 ("coffee", "tea", "sol_obs_tea_pivot.2")])
+def test_capital_pivot_changes_native_wave_demand_in_the_sol_solve(target, good, rival, event_id):
+    mirror = situation_mirror(target)
+    heat = {good: [20, 12] + [0] * 18, rival: [50] * 8 + [0] * 12}
+    actor, _ = mirror_country(heat["coffee"], heat["tea"], rival)
+    mirror.effect("sol_obs_update_country", actor)
+    assert mirror.queued_events == [(actor, {"id": event_id, "days": "1"})]
+
+    runtime = Runtime(_load_good_rows())
+    runtime.target = target
+    runtime.enabled = False
+    runtime.effects.update({n.key: n.value for n in parse(read(
+        target, "in_game/common/scripted_effects/C_SOL_substitution.txt",
+    ))})
+    runtime.load_gc(target)
+    market = runtime.market(dict.fromkeys(CORE, 1.), supplied={good, rival})
+    country = Scope("country")
+    country.locations.append(Scope("location", owner=country, market=market, pops={"nobles": 100}))
+
+    def effective_demand():
+        for drink in (good, rival):
+            delta = mirror.resolve(f"modifier:global_{drink}_pop_demand", actor, None)
+            country.external[drink] = delta - runtime.auto_strength(drink, country)
+        runtime.run("sol_refresh_country_substitution", country)
+        return [country.variables[f"sol_good_effective_{drink}"] for drink in (good, rival)]
+
+    assert effective_demand() == pytest.approx([1.05, 2.0])
+    event = fields(parse_obsession(read(target, EVENTS)))[event_id]
+    accept = next(body for key, _, body in event if key == "option" and fields(body)["name"] == f"{event_id}.a")
+    mirror.run(tuple(node for node in accept if node[0] not in ("name", "custom_tooltip", "ai_chance")), actor, None)
+    mirror.effect("sol_obs_update_country", actor)
+    assert effective_demand() == pytest.approx([1.10, 1.40])
+    assert len(mirror.queued_events) == 1
+
+
 @pytest.mark.parametrize("good", GOODS)
+@pytest.mark.parametrize("target", ["stable", "sol_standalone"])
 @pytest.mark.parametrize("outcome,suffix,factor", [(-1, "rejection", .5), (0, None, 1.), (1, "obsession", 2.)])
-def test_settlement_and_legacy_outcomes_keep_permanent_native_demand(good, outcome, suffix, factor):
-    mirror = situation_mirror()
+def test_settlement_and_legacy_outcomes_keep_permanent_native_demand(good, target, outcome, suffix, factor):
+    mirror = situation_mirror(target)
     actor, _ = mirror_country([0] * 10, [0] * 10)
     wave = f"sol_obs_{good}_wave_demand_mod"
     stored_outcome = f"sol_obs_outcome_{good}"

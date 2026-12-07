@@ -228,6 +228,11 @@ then follows `owner` to inspect country estate privileges. Calling it directly
 from country scope makes that `owner` link invalid. When the caller already has
 country scope, use the underlying country-valid privilege triggers instead.
 
+When a location may lack a raw material, use `raw_material ?= goods:<good>` to
+compare goods in triggers and limits. This also applies inside `NOT` when
+excluding producers. Crop conversion still uses `change_raw_material = goods:<good>`.
+[Vanilla Columbian Exchange](../../.eu5-base/reference_game_files/game/in_game/common/generic_actions/columbian_exchange.txt#L149)
+
 #### Obsession observer trial Jomini references
 
 The SOL Obsession Trial records its market identity in a global map keyed by market scope. It opens the saved location with `"global_variable_map(sol_obs_mkt_center|this)" = { ... }`. The first pass stages the old fields on each destination using temporary names. The second pass installs them and updates the registration.

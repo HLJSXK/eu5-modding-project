@@ -74,7 +74,7 @@ def market_surge_demand(good):
 
 def templates(good):
     hot = f"sol_obs_display_hot20_share_{good}"
-    producing = inline("any_owned_location", f"raw_material = goods:{good}")
+    producing = inline("any_owned_location", f"raw_material ?= goods:{good}")
     heat = invoke(f"pulse_capital_{good}", inline_args(value=12))
     stance_up = invoke(f"change_stance_{good}", inline_args(value=15))
     stance_down = invoke(f"change_stance_{good}", inline_args(value=-15))

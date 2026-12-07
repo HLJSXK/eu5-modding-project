@@ -101,6 +101,7 @@ The following violations occurred and informed the Mandatory Reference Categorie
 
 | Date | Violation | Root cause | Correct behavior |
 |---|---|---|---|
+| 1802.4.1 observer save | Tobacco AI scoring logged 40 invalid `raw_material` objects | The direct comparison followed an unset location goods link. | Use `raw_material ?= goods:<good>` in location triggers and limits. See `sol_obs_raw_material_link_without_optional_check`. |
 | 2026-12-01 | EU5 1.4.9 logged a missing map for the goods directory and sparse country goods during GC and publication | Membership was tested before the first key created the map. Negating the probe still evaluated it. | Guard each membership probe with the matching map-existence trigger in the same short-circuit chain. Handle first insertion in the absent branch. See `sol_sparse_map_key_probe_before_creation`. |
 | 2026-12-03 | Fashion panel display values logged an invalid country scope in Observer Mode | `Player.MakeScope.ScriptValue(...)` passed an invalid root to Jomini before the value could evaluate `exists = this` | Gate the country subtree with `GetPlayer.IsValid` and bind the world header and its duration tooltip to the active situation. See `sol_obsession_observer_invalid_player_root`. |
 | 2026-11-26 | `global_variable_list_size_target_key` caused three EU5 1.4.9 probe parse errors | `triggers.log:4580` lists `target` as the comparison key | Use `value`, as in vanilla `common/situations/rise_of_the_ottomans.txt:94-97`. |

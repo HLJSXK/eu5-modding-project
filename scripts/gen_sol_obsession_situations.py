@@ -11,11 +11,12 @@ from compose_sol_mapmode_icons import dds_bytes
 from dds_image_lib import read_image_rgba
 from gen_sol_obsession_trial import (
     DRINKS, GOODS, LOCAL_WAVE_MONTHS, POLICY_CODES, POLICY_STANCE_SHIFT, ROOT, STANCE_THRESHOLD,
-    TEA_PIVOT_EVENT, WORLD_COUNTERS, block, change, fallback_value, heat_map, inline, inline_args,
-    invoke, local_cleanup, obs, obsession_icons, participating, set_, stance_shift, unresolved, when,
+    PIVOT_EVENTS, PIVOT_NAMESPACE, WORLD_COUNTERS, block, change, clear_wave_demand, fallback_value, heat_map,
+    inline, inline_args, invoke, local_cleanup, obs, obsession_icons, participating, set_, stance_shift, unresolved, when,
 )
 from icon_keying import area_resample
 import sol_obsession_generic_events as generic_events
+import sol_obsession_historical_events as historical_events
 
 
 TARGETS = ("stable", "sol_standalone")
@@ -256,9 +257,9 @@ def situation(good):
               generic_events.monthly_dispatch(good)),
         block("on_ended", set_(ended, 1, "global_"),
               block("every_country",
-                    when(unresolved(good),
-                         when(wave, invoke(f"resolve_outcome_{good}")),
-                         block("else", invoke(f"clear_policy_{good}"))))),
+                    when(f"{unresolved(good)}\n{wave}", invoke(f"resolve_outcome_{good}")),
+                    invoke(f"clear_policy_{good}"),
+                    clear_wave_demand(good))),
         *heat_map(good), map_tooltip(good))
 
 
@@ -279,7 +280,7 @@ def action(good, policy):
     return block(action_id, "type = situation", f"icon = {policy.icon}",
         "ai_tick = monthly", "ai_tick_frequency = 12", "automation_tick = never",
         block("potential", potential),
-        block("allow", block("scope:actor ?=", allow)),
+        block("allow", block("scope:actor ?=", unresolved(good), allow)),
         f"price = price:{POLICY_PRICE}",
         block("select_trigger", "looking_for_a = situation", "target_flag = recipient",
               'name = "choose_situation"', "column = { data = name }",
@@ -355,22 +356,33 @@ def effect_loc_key(effect, perspective):
     return f"{effect}_{perspective}".upper()
 
 
-def tea_pivot_event():
-    def option(suffix, effect, tea_shift, tendency):
-        return block("option", f"name = {TEA_PIVOT_EVENT}.{suffix}",
-                     f"custom_tooltip = {TEA_PIVOT_EVENT}.{suffix}.tt",
-                     block("hidden_effect", effect),
-                     invoke("change_stance_tea", inline_args(value=tea_shift)),
-                     invoke("change_stance_coffee", inline_args(value=-tea_shift)),
-                     block("ai_chance", "factor = 1", block("modifier", "factor = 3", tendency)))
+def drink_pivot_events():
+    tendencies = {
+        "coffee": country_tendency(("FRA", "HAB", "VEN", "TUR", "MAM", "YEM"),
+                                   ("french", "german", "italian", "iberian"),
+                                   "religion.group = religion_group:muslim"),
+        "tea": country_tendency(("ENG", "GBR", "HOL", "NED", "POR", "MOS", "RUS"),
+                                ("british", "netherlandish", "russian", "chinese", "japanese"),
+                                "culture = culture:korean_culture", "religion.group = religion_group:buddhist"),
+    }
 
-    return block(TEA_PIVOT_EVENT, "type = country_event", "category = situation_event",
-                 f"title = {TEA_PIVOT_EVENT}.title", f"desc = {TEA_PIVOT_EVENT}.desc", "outcome = neutral",
-                 f'image = "{ILLUSTRATION}"',
-                 option("a", invoke("tea_trade_pivot"), 15,
-                        country_tendency(("ENG", "HOL", "POR", "MOS"), ("british", "netherlandish", "russian"))),
-                 option("b", set_("tea_pivot_done", 1), -15,
-                        country_tendency(("FRA", "HAB", "VEN"), ("french", "german", "italian"))))
+    def option(event, suffix, effect, favored, rival):
+        return block("option", f"name = {event}.{suffix}",
+                     f"custom_tooltip = {event}.{suffix}.tt",
+                     block("hidden_effect", effect),
+                     invoke(f"change_stance_{favored}", inline_args(value=15)),
+                     invoke(f"change_stance_{rival}", inline_args(value=-15)),
+                     block("ai_chance", "factor = 1", block("modifier", "factor = 3", tendencies[favored])))
+
+    events = []
+    for good, rival in (("tea", "coffee"), ("coffee", "tea")):
+        event = PIVOT_EVENTS[good]
+        events.append(block(event, "type = country_event", "category = situation_event",
+              f"title = {event}.title", f"desc = {event}.desc", "outcome = neutral",
+              f'image = "{ILLUSTRATION}"',
+              option(event, "a", invoke(f"{good}_trade_pivot"), good, rival),
+              option(event, "b", set_("tea_pivot_done", 1), rival, good)))
+    return events
 
 
 @dataclass(frozen=True)
@@ -701,7 +713,7 @@ def ai_policy_values(good):
                                  ("chinese", "british", "russian", "japanese")), "add = -35"),
             when("religion.group = religion_group:muslim", "add = -15"),
             when(country_tendency(("CAS", "POR", "HOL"), ("iberian", "netherlandish"),
-                                  "any_owned_location = { raw_material = goods:tobacco }"), "add = 30"),
+                                  "any_owned_location = { raw_material ?= goods:tobacco }"), "add = 30"),
         )
     yield fallback_value(f"ai_roll_{good}", default=50)
     score = obs(f"ai_score_{good}")
@@ -1203,23 +1215,39 @@ LABELS = {
     "SOL_OBS_MAP_STAGE_HOT": ("Active wave", "热潮活跃"),
     "SOL_OBS_MAP_STAGE_EMERGING": ("Emerging", "初现"),
     "SOL_OBS_MAP_STAGE_DORMANT": ("Dormant", "沉寂"),
-    f"{TEA_PIVOT_EVENT}.title": ("A Turn Toward Tea", "茶叶贸易的转机"),
-    f"{TEA_PIVOT_EVENT}.desc": (
-        "Coffee has long held [sol_obs_incumbency|e] at our tables, but [demand|e] is waning. Merchants with access "
-        "to Asian [market|e]s see a growing [sol_obs_wave|e] for tea and seek our support. Should we back them "
-        "or stand by coffee?",
-        "咖啡早已凭借[sol_obs_incumbency|e]成为我们餐桌上的常客，如今[demand|e]渐衰。往来亚洲[market|e]的商人发现"
-        "茶叶正掀起一股[sol_obs_wave|e]，希望得到我们的支持。我们该支持他们，还是坚守咖啡传统？",
+    f"{PIVOT_EVENTS['tea']}.title": ("A Turn Toward Tea", "饮茶渐成风尚"),
+    f"{PIVOT_EVENTS['tea']}.desc": (
+        "Coffee has long held [sol_obs_incumbency|e] at our tables. Now more households are taking to tea, "
+        "and shops at home are stocking more of it. Should we encourage this new [sol_obs_wave|e] or stand by coffee?",
+        "咖啡在国内饮品中早已占据[sol_obs_incumbency|e]。如今，越来越多的家庭开始喝茶，商铺也纷纷增加茶叶供应。"
+        "我们该支持这股新兴的[sol_obs_wave|e]，还是继续扶持咖啡？",
     ),
-    f"{TEA_PIVOT_EVENT}.a": ("Embrace the Tea Trade", "转向推崇茶叶"),
-    f"{TEA_PIVOT_EVENT}.a.tt": (
+    f"{PIVOT_EVENTS['tea']}.a": ("Support the Tea Trade", "扶持茶叶贸易"),
+    f"{PIVOT_EVENTS['tea']}.a.tt": (
         "Tea takes [sol_obs_incumbency|e] from coffee and spreads faster for five years. Coffee [sol_obs_heat|e] falls.",
         "茶叶取代咖啡，取得[sol_obs_incumbency|e]，传播加速持续五年。咖啡[sol_obs_heat|e]下降。",
     ),
-    f"{TEA_PIVOT_EVENT}.b": ("Stand by Coffee", "坚守咖啡传统"),
-    f"{TEA_PIVOT_EVENT}.b.tt": (
+    f"{PIVOT_EVENTS['tea']}.b": ("Stand by Coffee", "继续支持咖啡"),
+    f"{PIVOT_EVENTS['tea']}.b.tt": (
         "Coffee keeps [sol_obs_incumbency|e].",
         "咖啡保留[sol_obs_incumbency|e]。",
+    ),
+    f"{PIVOT_EVENTS['coffee']}.title": ("A Turn Toward Coffee", "咖啡渐成风尚"),
+    f"{PIVOT_EVENTS['coffee']}.desc": (
+        "Tea has long held [sol_obs_incumbency|e] at our tables. Now coffee is finding a place in our homes, "
+        "and local traders are bringing in more beans. Should we encourage this new [sol_obs_wave|e] or stand by tea?",
+        "茶在国内饮品中早已占据[sol_obs_incumbency|e]。如今，越来越多的人开始在家喝咖啡，本地商人也增加了咖啡豆供应。"
+        "我们该支持这股新兴的[sol_obs_wave|e]，还是继续扶持茶叶？",
+    ),
+    f"{PIVOT_EVENTS['coffee']}.a": ("Support the Coffee Trade", "扶持咖啡贸易"),
+    f"{PIVOT_EVENTS['coffee']}.a.tt": (
+        "Coffee takes [sol_obs_incumbency|e] from tea and spreads faster for five years. Tea [sol_obs_heat|e] falls.",
+        "咖啡取代茶叶，取得[sol_obs_incumbency|e]，传播加速持续五年。茶叶[sol_obs_heat|e]下降。",
+    ),
+    f"{PIVOT_EVENTS['coffee']}.b": ("Stand by Tea", "继续支持茶叶"),
+    f"{PIVOT_EVENTS['coffee']}.b.tt": (
+        "Tea keeps [sol_obs_incumbency|e].",
+        "茶叶保留[sol_obs_incumbency|e]。",
     ),
 }
 
@@ -1359,7 +1387,7 @@ def generated_files():
             block(effect, *(f"{perspective} = {effect_loc_key(effect, perspective)}" for perspective in variants))
             for effect, variants in descriptions.items()
         ],
-        "in_game/events/SOL_obs_events.txt": [f"namespace = {TEA_PIVOT_EVENT.split('.')[0]}", tea_pivot_event()],
+        "in_game/events/SOL_obs_events.txt": [f"namespace = {PIVOT_NAMESPACE}", *drink_pivot_events()],
         "in_game/events/SOL_obs_generic_events.txt": [
             f"namespace = {generic_events.NAMESPACE}",
             *(event for good in GOODS for event in generic_events.events(good)),
@@ -1378,6 +1406,7 @@ def generated_files():
         path: (HEADER + "\n\n".join(parts) + "\n").encode("utf-8-sig")
         for path, parts in text_files.items()
     }
+    files.update(historical_events.generated_files(HEADER))
     for index, language in enumerate(("english", "simp_chinese")):
         path = f"main_menu/localization/{language}/SOL_obs_situations_l_{language}.yml"
         files[path] = (localization(language) + "\n").encode("utf-8-sig")
