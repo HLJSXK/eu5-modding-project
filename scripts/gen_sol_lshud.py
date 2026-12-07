@@ -296,6 +296,8 @@ def main() -> None:
         label = path.relative_to(ROOT)
         if args.check:
             current = path.read_bytes() if path.exists() else None
+            if current is not None and path.suffix in {".gui", ".txt", ".yml"}:
+                current = current.replace(b"\r\n", b"\n")
             if current != payload:
                 stale.append(label)
                 print(f"[FAIL] Out of date: {label}")

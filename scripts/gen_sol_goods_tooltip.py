@@ -469,7 +469,7 @@ def main() -> None:
         if path.suffix == ".yml":
             payload = UTF8_BOM + payload
         if args.check:
-            current = path.read_bytes() if path.exists() else None
+            current = path.read_bytes().replace(b"\r\n", b"\n") if path.exists() else None
             if current != payload:
                 print(f"[FAIL] Out of date: {relative}")
                 ok = False

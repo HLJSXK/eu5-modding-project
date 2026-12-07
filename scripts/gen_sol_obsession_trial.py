@@ -18,7 +18,7 @@ TRIAL_TARGET = "sol_obsession_trial"
 TARGETS = ("stable", "sol_standalone", TRIAL_TARGET)
 TRIAL = ROOT / "src" / TRIAL_TARGET
 CONFIG = ROOT / "data/sol_obsession_config.json"
-CONFIG_SHA256 = "4736d920605703746dfb799f5c22c27248dddb88ca65d4dca011e3bebaa417e1"
+CONFIG_SHA256 = "588c8fc2c82cefd30013e77ae99046fa9955e957ca9cf6817aa40c8de1eb6f00"
 GOODS = ("coffee", "tea", "tobacco")
 DRINKS = GOODS[:2]
 PIVOT_NAMESPACE = "sol_obs_tea_pivot"
@@ -37,7 +37,7 @@ EXPORT_CONTACT_QUARTERLY_RATE = 0.25
 
 
 def baseline():
-    data = CONFIG.read_bytes()
+    data = CONFIG.read_bytes().replace(b"\r\n", b"\n")
     actual = hashlib.sha256(data).hexdigest()
     if actual != CONFIG_SHA256:
         raise ValueError(f"Obsession baseline SHA-256 mismatch ({actual})")

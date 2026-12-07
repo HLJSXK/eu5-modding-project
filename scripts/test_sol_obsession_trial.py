@@ -304,6 +304,16 @@ class Mirror:
                     assert op == "?=", key
 
 
+@pytest.mark.parametrize("line_ending", (b"\n", b"\r\n"), ids=("lf", "crlf"))
+def test_baseline_accepts_config_line_endings(tmp_path, monkeypatch, line_ending):
+    canonical = trial.CONFIG.read_bytes().replace(b"\r\n", b"\n")
+    config_path = tmp_path / trial.CONFIG.name
+    config_path.write_bytes(canonical.replace(b"\n", line_ending))
+    monkeypatch.setattr(trial, "CONFIG", config_path)
+
+    assert trial.baseline() == json.loads(canonical)
+
+
 def test_generated_files_and_check_are_idempotent():
     expected = trial.generated_files()
     before = {path: (trial.TRIAL / path).read_bytes() for path in expected}

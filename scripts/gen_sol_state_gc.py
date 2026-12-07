@@ -251,7 +251,7 @@ if __name__ == "__main__":
         for path, data in outputs(target):
             encoded = data.encode("utf-8-sig")
             if args.check:
-                if not path.exists() or path.read_bytes() != encoded:
+                if not path.exists() or path.read_bytes().replace(b"\r\n", b"\n") != encoded:
                     raise SystemExit(f"Out of date: {path}")
             else:
                 path.write_bytes(encoded)

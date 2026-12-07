@@ -75,7 +75,7 @@ def main():
             path = ROOT / "src" / target / relative
             data = b"\xef\xbb\xbf" + content.encode("utf-8")
             if args.check:
-                ok = path.exists() and path.read_bytes() == data
+                ok = path.exists() and path.read_bytes().replace(b"\r\n", b"\n") == data
                 print(f"[{'OK' if ok else 'FAIL'}] {path.relative_to(ROOT)}")
                 failed |= not ok
             else:
