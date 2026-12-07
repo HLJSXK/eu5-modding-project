@@ -47,7 +47,7 @@ class ConditionalEvaluator:
         large = set(existing[:math.ceil(.2 * len(existing))])
         first_inputs={}
         for row in inputs:
-            if row["type"] in ("contact", "ownership", "event"):
+            if row["type"] in ("contact", "ownership", "event", "contact_market_received"):
                 first_inputs.setdefault((row["good"],row["country"]),row)
         # K1: only the first eligible residency for a country, irrespective of later moves.
         if "coffee" in market_x:

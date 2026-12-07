@@ -31,7 +31,7 @@ class MarketScopeTests(unittest.TestCase):
         return country
 
     def assert_clean(self, runtime, countries):
-        self.assertFalse(any(name.startswith(('sol_diet_', 'sol_engel_adjusted_', 'sol_sub_market_population_')) for name,key in runtime.maps))
+        self.assertFalse(any(name.startswith(('sol_diet_', 'sol_engel_adjusted_', 'sol_sub_market_population_', 'sol_obs_sub_')) for name,key in runtime.maps))
         for country in countries:
             self.assertFalse(any(name.startswith('sol_diet_') for name in country.lists))
         self.assertFalse(runtime.local_context)
@@ -132,7 +132,9 @@ class MarketScopeTests(unittest.TestCase):
         for target, filename in packages.items():
             with self.subTest(target=target):
                 path = root / target / 'in_game/common/scripted_effects' / filename
-                effects = {n.key.removeprefix('REPLACE:'): n.value for n in parse(path.read_text(encoding='utf-8-sig'))}
+                source = path.read_text(encoding='utf-8-sig')
+                self.assertNotIn('sol_obs_', source)
+                effects = {n.key.removeprefix('REPLACE:'): n.value for n in parse(source)}
                 refresh = effects['sol_refresh_full_country_substitution']
                 paths = next(n.value for n in refresh if n.key == 'if' and
                              any(x.key == 'else_if' and 'local_var:sol_sub_market_count' in tokens(x.value) for x in n.value))
@@ -142,7 +144,8 @@ class MarketScopeTests(unittest.TestCase):
                     self.assertIn('exists', set(tokens(locations[0].value)))
                     guards = {}
                     for branch in (n for n in locations if n.key == 'if'):
-                        guard, = branch.value[0].value
+                        guard, *checks = branch.value[0].value
+                        self.assertFalse(checks)
                         self.assertEqual((guard.op, guard.value), ('>', '0'))
                         guards[guard.key] = sum(n.key == op for n in branch.value)
                     self.assertEqual(guards, {'num_pop_type:nobles': 4, 'num_pop_type:clergy': 4,
@@ -158,6 +161,9 @@ class MarketScopeTests(unittest.TestCase):
                     if kind == 'if':
                         self.assertNotIn('global_variable_map', ' '.join(tokens(path)))
                         self.assertIn('scope:sol_sub_single_market', ' '.join(tokens(path)))
+                    else:
+                        market = [n.value for n in path if n.key == 'every_market_present_in_country'][-1]
+                        self.assertEqual(market[-1].key, 'sol_sub_allocate_market')
                 self.assertNotIn('sol_sub_group_count', ' '.join(tokens(refresh)))
                 world = next(n.value for n in shipped_market_refresh(target) if n.key == 'every_market_in_world')
                 self.assertEqual(sum(n.key == 'set_local_variable' and n.value[0].value == 'sol_sub_group_count'
@@ -171,10 +177,12 @@ class MarketScopeTests(unittest.TestCase):
                 self.assertNotIn('is_human', ' '.join(tokens(ai)))
                 self.assertNotIn('sol_sub_external_', ' '.join(tokens(allocation)))
                 self.assertNotIn('sol_sub_perf_human', ' '.join(tokens(allocation)))
-                good_branches = [n for n in ai if n.key == 'if' and 'global_variable_map' in n.value[0].value[0].key]
-                self.assertEqual(len(good_branches), 86 if 'jtg' in target else 56)
+                good_branches = [n for n in ai if n.key == 'if' and
+                                 n.value[0].value[0].key.startswith('global_variable_map(')]
+                expected_goods = 86 if 'jtg' in target else 56  # PP replaces lumber with silk.
+                self.assertEqual(len(good_branches), expected_goods)
                 for n in good_branches:
-                    if 'sol_market_sub_gr_' in n.value[0].value[0].key:
+                    if n.value[0].value[0].key.startswith('global_variable_map(sol_market_sub_gr_'):
                         self.assertEqual([op.key for op in n.value], ['limit', 'change_local_variable', 'change_local_variable'])
                 tooltip = (root / 'stable/in_game/gui/SOL_map_tooltips.gui').read_text(encoding='utf-8-sig')
                 self.assertIn("sol_substitute_wheat_display", tooltip)

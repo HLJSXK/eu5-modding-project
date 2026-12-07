@@ -1,5 +1,8 @@
 # 22 对 21（三层离线实现）的审计
 
+> 原始数据保留状态：本页旧run/回放/raw结果已清理，结论与关键数值保留；旧数据链接仅作历史记录（小协议/测试fixture例外）。当前结果与复现入口见[47](47_Current_State_and_Experiment_History.md)。
+
+
 日期：2026-10-21。对象：提交 `be02bb1a` 为止的 `tools/obsession_sim/`、[21](21_Structural_Implementation_Results.md) 及 `experiments/structural_*`。规格依据为 [19](19_Next_Round_Mechanisms.md)、[20](20_Acceptance_Matrix_Spec.md) 和 [15](15_History_Fidelity_Criteria.md)。本次审计没有改动代码，所有数字都从已缓存的运行文件重算：`tmp/obsession_structural/runs/`，取检查点列出的 30 个 S×R 种子，加上同一运行时 `de4df239…` 下的 H×R 运行。
 
 ## 0. 结论

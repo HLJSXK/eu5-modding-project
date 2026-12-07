@@ -1,5 +1,8 @@
 # 14 真实地图离线模拟与验收
 
+> 原始数据保留状态：本页旧run/回放/raw结果已清理，结论与关键数值保留；旧数据链接仅作历史记录（小协议/测试fixture例外）。当前结果与复现入口见[47](47_Current_State_and_Experiment_History.md)。
+
+
 日期：2026-10-19。状态：工具已实现，历史系数尚未拟合；不新增玩法代码。
 
 工具入口及可复跑命令见 [obsession_sim README](../../../tools/obsession_sim/README.md#8-从本地-eu5-真实地图运行)。数据来自本机EU5安装目录，生成图、JSON与自含HTML保存在`tmp/obsession_real/`，不提交游戏地图资产。

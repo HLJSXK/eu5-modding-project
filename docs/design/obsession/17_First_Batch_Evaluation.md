@@ -1,5 +1,8 @@
 # 17 首批传播实现评估
 
+> 原始数据保留状态：本页旧run/回放/raw结果已清理，结论与关键数值保留；旧数据链接仅作历史记录（小协议/测试fixture例外）。当前结果与复现入口见[47](47_Current_State_and_Experiment_History.md)。
+
+
 日期：2026-10-19。评估对象：[16 首批痴迷传播](16_First_Batch_Transport_Results.md) 及其实现（`tools/obsession_sim/transport.py`、`historical.py`、`batch.py`）。评估标准：[15 历史符合度验收](15_History_Fidelity_Criteria.md)。复现脚本与数据：[experiments/first_batch_evaluation/](experiments/first_batch_evaluation/)。
 
 ## 结论

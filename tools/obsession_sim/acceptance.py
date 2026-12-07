@@ -7,6 +7,7 @@ import math
 import numpy as np
 
 from .metrics import resolve_nodes
+from .measurement import measurement_spec, snapshot_met
 
 
 def q(values, p=.5):
@@ -72,6 +73,9 @@ class RunMetrics:
     def __init__(self, graph, targets, kind="R"):
         self.kind = kind
         self.targets = [r for r in targets if r.get("scored", True)] if kind == "R" else []
+        if len({r["id"] for r in self.targets}) != len(self.targets):
+            raise ValueError("duplicate milestone ids")
+        self.measurements = {r["id"]: measurement_spec(r) for r in self.targets}
         self.nodes = {r["id"]: resolve_nodes(graph, r) for r in self.targets}
         if any(not vs for vs in self.nodes.values()):
             raise ValueError("regional milestone has an empty selector")
@@ -102,17 +106,17 @@ class RunMetrics:
             threshold = row["threshold"]
             x, w = values[row["good"]][vs], state.population[vs]
             met = x > 0 if threshold == "positive" else x >= threshold
-            if w.sum() > 0 and w[met].sum() >= .5 * w.sum():
+            if snapshot_met(row, x, w):
                 self.arrivals[row["id"]] = month
                 sim = run.sims[row["good"]]
                 entries = {v for v,t in sim.entries.items() if t <= month}
                 near = entries | {u for v in entries for u in sim.g.outgoing[v]}
                 downstream = np.array([v not in near for v in vs])
                 attained=float(w[met].sum());away=float(w[met & downstream].sum())
-                self.arrival_unseeded[row["id"]] = bool(away >= .5*attained)
+                self.arrival_unseeded[row["id"]] = bool(attained > 0 and away >= .5*attained)
                 self.arrival_unseeded_evidence[row['id']]={'attained_population':attained,'downstream_population':away,
-                    'downstream_share':away/attained,'region_population':float(w.sum()),
-                    'old_all_population_test':bool(away>=.5*w.sum())}
+                    'downstream_share':away/attained if attained else None,'region_population':float(w.sum()),
+                    'old_all_population_test':bool(w.sum()>0 and away>=.5*w.sum())}
                 facts=set().union(*(sim.fact_ancestry.get(int(v),()) for v in np.asarray(vs)[met]))
                 self.arrival_evidence[row['id']]=sorted(facts)
         if self.kind != "R":
@@ -183,13 +187,14 @@ class RunMetrics:
             rows.append({**target, "target_month": month, "simulated_month": got,
                          "simulated_year": 1337+got/12 if got is not None else None,
                          "error_months": error, "locations": len(vs),
+                         "measurement": self.measurements[target["id"]],
                          "within_tolerance": error is not None and abs(error) <= target["tolerance_months"],
                          "within_2tol": error is not None and abs(error) <= 2*target["tolerance_months"],
                          "unseeded": self.arrival_unseeded.get(target["id"], False),
                          'unseeded_evidence':self.arrival_unseeded_evidence.get(target['id']),
                          "world_evidence":{"facts":evidence,"counts":{g:grades[g] for g in ('W-A','W-B','W-C')},
                                            "trace":"first-membership parent ancestry; not a counterfactual necessity claim"},
-                         "scored": True})
+                         "scored": not target.get("diagnostic_only", False)})
         result = {"milestones": rows, "violations": list(self.violations.items()), "violation_count": len(self.violations),
                   'contact_evidence':self.contact_evidence,'tea_local_hotspots':self.tea_local_hotspots}
         for split, prefix in ((None, ""), ("fit", "fit_"), ("holdout", "holdout_")):
@@ -205,7 +210,7 @@ class RunMetrics:
             result[prefix+"loss_infinite"] = bool(missing)
             result[prefix+"loss"] = (sum((r["error_months"]/r["tolerance_months"])**2 for r in eligible)/len(eligible)
                                     if eligible and not missing else None)
-        arrived = [r for r in rows if r["grade"] in ("A", "B") and r["simulated_month"] is not None]
+        arrived = [r for r in rows if r["grade"] in ("A", "B") and r["scored"] and r["simulated_month"] is not None]
         result["p_unseeded"] = sum(r["unseeded"] for r in arrived)/len(arrived) if arrived else None
         new = [(sim,v) for sim in run.sims.values() for v,t in enumerate(sim.arrival)
                if t >= run.timeline.start and sim.arrival_kind[v] != 'opening']
@@ -246,7 +251,7 @@ class RunMetrics:
         result.update(sanity=sanity, peak_U=max(run.ledger, default=0), total_U=sum(run.ledger),
                       peak_round_delay_months=max((s.peak_round_delay for s in run.sims.values()), default=0),
                       events_abandoned_budget=run.events_abandoned_budget,
-                      overruns=run.overruns, wave_years=max((b-a)/12 for s in run.sims.values() for a,b in s.waves) if any(s.waves for s in run.sims.values()) else 0,
+                      overruns=run.overruns, wave_duration_censored=any(b is None for s in run.sims.values() for a,b in s.waves), wave_years=max(((run.end if b is None else b)-a)/12 for s in run.sims.values() for a,b in s.waves) if any(s.waves for s in run.sims.values()) else 0,
                       events=run.event_log, summaries={g:s.summary() for g,s in run.sims.items()})
         result.update(run.mechanics_report())
         result["channel_audit"] = {}

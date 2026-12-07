@@ -64,6 +64,8 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
             if rel:text+='\n'+(ROOT/'src'/target/'in_game/common/scripted_effects'/rel).read_text(encoding='utf-8-sig')
             if target=='sol_jtg_compatibility_submod':text+='\n'+(ROOT/'src'/target/'in_game/common/scripted_effects/zz_A_SOL_economy_effects.txt').read_text(encoding='utf-8-sig')
         rt.effects={n.key.removeprefix('REPLACE:'):n.value for n in parse(text)}
+        if not beta:
+            rt.load_gc(target)
         rt.prices={g:price for g,price,q in rows};rt.quantities={f'sol_unit_consumption_{p}_{g}':q[p] for g,price,q in rows for p in POPS}
         values = BETA['render_values'] if beta else render_values
         modifiers = BETA['render_modifiers'] if beta else render_modifiers

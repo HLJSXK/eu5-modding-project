@@ -30,7 +30,7 @@ from tools.eu5_save_parser.world_export import atomic_json, json_scalar
 HERE = Path(__file__).resolve().parent
 FROZEN = ("acceptance_spec.json", "regional_targets.json", "world_facts.json", "structural_config.json", "world_priors.json")
 MODES = {"S":"none", "H":"historical", "G":"generic", "F":"mixed"}
-RUNTIME_NAMES=("__init__.py","acceptance.py","conditional.py","core.py","eu5_map.py","experiment.py","export.py","graph.py","metrics.py","presets.py","structural.py","worlds.py")
+RUNTIME_NAMES=("__init__.py","acceptance.py","conditional.py","core.py","eu5_map.py","experiment.py","export.py","graph.py","measurement.py","metrics.py","presets.py","regional_merchant_archive.py","structural.py","worlds.py")
 _WORKER = None
 _WORKER_CANCEL = None
 
@@ -64,6 +64,7 @@ def code_hash():
 def code_bundle():
     files={}
     paths={f'tools/obsession_sim/{name}':HERE/name for name in RUNTIME_NAMES}
+    paths['tools/obsession_sim/local_excitable.py']=HERE/'local_excitable.py'
     paths.update({f'tools/eu5_save_parser/{name}':HERE.parent/'eu5_save_parser'/name
                   for name in ('__init__.py','parser.py','world_export.py','relationships_export.py')})
     for name,path in paths.items():
@@ -78,14 +79,14 @@ def environment_info():
 
 
 class Experiment:
-    def __init__(self, graph_path, observer_paths, reference, out, mechanics_only=False):
+    def __init__(self, graph_path, observer_paths, reference, out, mechanics_only=False, *, base_snapshot_path=None):
         self.graph_path = Path(graph_path).resolve()
         self.graph_hash=hashlib.sha256(self.graph_path.read_bytes()).hexdigest()
         self.graph = load_json(graph_path)
         self.observers = [read_timeline(p,lazy=True) for p in observer_paths]
         self.observers.sort(key=lambda item: item[0].get('role') == 'independent_validation')
         self.observer_paths = [str(Path(p).resolve()) for p in observer_paths]
-        if not self.observers:
+        if not self.observers and base_snapshot_path is None:
             raise ValueError("the initial engine world requires an exported near-start snapshot")
         self.reference = Path(reference).resolve()
         self.faiths = religion_groups(self.reference)
@@ -108,31 +109,52 @@ class Experiment:
                 raise ValueError("runtime source archive does not match its hash")
         else:
             atomic_json(self.code_snapshot,bundle)
-        initial_sequence = next((snaps for manifest, snaps in self.observers
-                                 if manifest['id'] == self.priors.get('source_world')), self.observers[0][1])
-        initial = initial_sequence[0]
-        signature = canonical_hash({"initial": initial["_snapshot_sha256"],
-                                    "builder":{name:bundle['files']['tools/obsession_sim/'+name]['sha256'] for name in ('worlds.py','eu5_map.py')},
-                                    "graph":self.graph_hash,
-                                    "setup": {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in
-                                              list((self.reference/"main_menu/setup/1337").glob("*.txt"))+
-                                              list((self.reference/"in_game/setup/countries").glob("*.txt"))}})
-        cached = self.out/"inputs"/"R_base.json"
-        if cached.exists() and read_json(cached).get("build_signature") == signature:
-            self.base = read_json(cached)["snapshot"]
+        if base_snapshot_path is not None:
+            saved=read_json(base_snapshot_path)
+            self.base=saved.get("snapshot",saved)
+            if any(name not in self.base.get("locations",{}) for name in self.graph.names):
+                raise ValueError("saved R snapshot does not cover the graph")
+            destination=self.out/"inputs"/"R_base.json"
+            if Path(base_snapshot_path).resolve()!=destination.resolve():
+                atomic_json(destination,saved)
         else:
-            self.base = historical_base(self.graph, initial, self.reference)
-            atomic_json(cached, {"build_signature":signature, "snapshot":self.base})
+            initial_sequence = next((snaps for manifest, snaps in self.observers
+                                     if manifest['id'] == self.priors.get('source_world')), self.observers[0][1])
+            initial = initial_sequence[0]
+            signature = canonical_hash({"initial": initial["_snapshot_sha256"],
+                                        "builder":{name:bundle['files']['tools/obsession_sim/'+name]['sha256'] for name in ('worlds.py','eu5_map.py')},
+                                        "graph":self.graph_hash,
+                                        "setup": {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in
+                                                  list((self.reference/"main_menu/setup/1337").glob("*.txt"))+
+                                                  list((self.reference/"in_game/setup/countries").glob("*.txt"))}})
+            cached = self.out/"inputs"/"R_base.json"
+            if cached.exists() and read_json(cached).get("build_signature") == signature:
+                self.base = read_json(cached)["snapshot"]
+            else:
+                self.base = historical_base(self.graph, initial, self.reference)
+                atomic_json(cached, {"build_signature":signature, "snapshot":self.base})
 
     def timeline(self, world, seed, omit_wc=False, share_quantile=None):
+        fixed = getattr(self, "config", {}).get("fixed", {}) if world == "R" else {}
+        archive_rel = fixed.get("regional_merchant_archive")
+        archive_sha = fixed.get("regional_merchant_archive_sha256")
         cache = getattr(self, "_timeline_cache", None)
-        key = (world, seed if world == "R" else 0, omit_wc, share_quantile)
+        key = (world, seed if world == "R" else 0, omit_wc, share_quantile, archive_rel, archive_sha)
         if cache is not None and key in cache:
             return cache[key]
         if world == "R":
             share = self.priors["foreign_share_quantiles"][share_quantile or self.priors["r_common_share_quantile"]]
+            merchant_archive = None
+            if archive_rel:
+                from .regional_merchant_archive import load_regional_merchant_archive
+                local_archive = self.out / "inputs/regional_merchant_archive.json.gz"
+                archive_path = local_archive if local_archive.exists() else Path(archive_rel)
+                if not archive_path.is_absolute():
+                    archive_path = HERE.parents[1] / archive_path
+                merchant_archive = load_regional_merchant_archive(archive_path, expected_sha256=archive_sha)
             timeline = Timeline(self.graph, [self.base], kind="R", facts=self.facts, seed=seed,
-                                faith_groups=self.faiths, omit_wc=omit_wc,residency_power=share)
+                                faith_groups=self.faiths, omit_wc=omit_wc, residency_power=share,
+                                merchant_archive=merchant_archive)
             path = self.out / "inputs/world_bindings" / (bindings_key(timeline, seed, omit_wc) + ".json")
             if path.exists():
                 import numpy as np
@@ -187,6 +209,13 @@ class Experiment:
                             end_month=round((end_year-1337)*12) if end_year else None, cancel=cancel, mechanics_only=mechanics_only)
         run.run(progress)
         result = run.mechanics_report() if mechanics_only else run.metrics.report(run)
+        if hasattr(run, "tea_pivot_log"):
+            result["tea_pivots"] = run.tea_pivot_log
+            result["tea_pivot_summary"] = {
+                "countries": len(run.tea_pivot_done),
+                "affected_coffee_nodes": sum(row["affected_coffee_nodes"] for row in run.tea_pivot_log),
+                "boosted_tea_nodes": sum(row["boosted_tea_nodes"] for row in run.tea_pivot_log),
+            }
         result.update(identity=identity, world_id=timeline.id, world_kind=timeline.kind, mode=mode, seed=seed,
                       elapsed_seconds=time.perf_counter()-start, end_month=run.end, world_hash=timeline.hash,
                       world_dates=[s["metadata"]["date"] for s in timeline.snapshots],
@@ -203,6 +232,9 @@ class Experiment:
                 path = self.out/"replays"/f"{timeline.id}_{mode}_{seed}_{key[:12]}_{good}.json"
                 payload = playback_payload(sim, title=f"{mode}×{timeline.kind} · {good} · seed {seed}", start_year=1337,
                                            milestone_results=[r for r in result["milestones"] if r["good"] == good])
+                if hasattr(sim,"fatigue_frames"):
+                    payload["fatigue_frames"]=sim.fatigue_payload()
+                    payload["local_reaction"]={"passes":sim.reaction_passes,"U":sim.reaction_total_U,"fatigue_quantization":1/255}
                 payload.update(world_frames=run.world_log, arrival_kind=sim.arrival_kind,
                                structural={"events":run.event_log, "K":result["K"], "world_hash":timeline.hash,
                                            "world_kind":timeline.kind,"world_id":timeline.id,"mode":mode,

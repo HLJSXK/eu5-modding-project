@@ -1,7 +1,7 @@
-"""Price-only substitute response and generated EU5 country demand runtime.
+"""Substitute response and generated EU5 country demand runtime.
 
 Algorithm A compares historical weighted group averages to the same eligible
-neutral basket. Beta algorithm retained; user-approved Engel group multipliers are the only economic extension.
+neutral basket. Engel scales current contributions.
 Vendored from local beta 6e8897f3; no identity-profile pipeline.
 """
 from __future__ import annotations
@@ -65,12 +65,14 @@ def response(weights: dict[str, float], eligible: set[str],
              groups: dict[str, list[str]] | None = None,
              sizes: dict[str, int] | None = None, *,
              pop: str | None = None, removed_goods=(), profile=None) -> dict[str, float]:
+    """Compute basket response from eligible goods and market weights."""
     if pop is not None:
         if groups is not None:
             raise ValueError("Pass either explicit groups or a pop subscription")
         groups = groups_for_pop(pop, removed_goods, profile=profile)
     groups = (GROUPS if profile is None else profile.groups) if groups is None else groups
     sizes = (CONFIG["historical_sizes"] if profile is None else profile.historical_sizes) if sizes is None else sizes
+    eligible = eligible.difference(removed_goods)
     current = {good: 0. for good in weights}
     neutral = current.copy()
     for group, members in groups.items():
@@ -355,7 +357,7 @@ def ai_allocation(groups, subscriptions, goods):
     for good in goods:
         member = memberships[good]
         single = len(member) == 1
-        guard = market_read(f"sub_gr_{good}" if single else f"consumes_{good}")
+        guard = market_read(f"sub_gr_{good}") if single else market_read(f"consumes_{good}")
         # Occupations with the same Engel factor and subscribed groups share a response.
         consumers = {}
         for pop in POPS:
@@ -431,6 +433,7 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
         actual = {good for good in goods if active_quantities[good][pop] > 0}
         if expected != actual:
             raise ValueError(f"runtime {pop} basket mismatch: missing={sorted(expected - actual)}, extra={sorted(actual - expected)}")
+    groups = {group: [good for good in members if good not in removed] for group, members in groups.items()}
     # PP still inherits the base lumber auto modifier. Retire any size carried
     # over from a base-game save, including on a switch-off before its next solve.
     clear_removed_sizes = [f"\tremove_variable = sol_sub_size_{good}" for good in sorted(removed)]

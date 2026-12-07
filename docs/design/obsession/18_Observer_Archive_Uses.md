@@ -1,5 +1,8 @@
 # 18 观察者十年存档的用途评估
 
+> 原始数据保留状态：本页旧run/回放/raw结果已清理，结论与关键数值保留；旧数据链接仅作历史记录（小协议/测试fixture例外）。当前结果与复现入口见[47](47_Current_State_and_Experiment_History.md)。
+
+
 日期：2026-10-20。状态：考察结论，未改模拟器与玩法代码。复现脚本与数据：[experiments/observer_archive_survey/](experiments/observer_archive_survey/)（`survey.py extract` 生成每档约 5–8 MB 的摘要到 `tmp/obsession_real/observer_archive/`，`survey.py report` 生成 `survey_results.json`；本文数字均出自该文件或下文注明的单次检查）。
 
 ## 结论

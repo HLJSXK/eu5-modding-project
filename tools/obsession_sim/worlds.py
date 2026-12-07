@@ -244,11 +244,12 @@ class WorldState:
     snapshot_date: str
     territory_by_market: list | None = None
     fact_effects: dict | None = None
+    regional_merchants: dict | None = None
 
 
 class Timeline:
     def __init__(self, graph, snapshots, *, kind="O", world_id=None, facts=(), seed=0, faith_groups=None, omit_wc=False,
-                 residency_power=1.):
+                 residency_power=1., merchant_archive=None):
         self.graph = graph
         self.kind = kind
         self.residency_power = residency_power
@@ -274,6 +275,16 @@ class Timeline:
         self.country_index = {name: i for i, name in enumerate(self.country_names)}
         self.market_names = market_names if sequence else sorted({m for s in snapshots for m in s["markets"]})
         self.market_index = {name: i for i, name in enumerate(self.market_names)}
+        if merchant_archive is not None:
+            if kind != "R":
+                raise ValueError("merchant_archive applies only to R timelines")
+            if merchant_archive.get("market_names") != self.market_names:
+                raise ValueError("merchant_archive market_names do not match timeline market_names")
+            self.merchant_archive = merchant_archive
+            self.archive_months = [int(s["month"]) for s in merchant_archive["snapshots"]]
+        else:
+            self.merchant_archive = None
+            self.archive_months = None
         self.fact_nodes = {}
         self.bound_fact_nodes = {}
         self.fact_effect_counts = {}
@@ -327,9 +338,13 @@ class Timeline:
                 raise ValueError(f"{fact['id']}: fact affects zero locations")
             self.fact_nodes[fact["id"]] = np.array(sorted(selected), dtype=int)
             self.fact_effect_counts[fact["id"]] = len(selected)
-        self.hash = canonical_hash({"snapshots": ([snapshot_hash(e) for e in snapshots.manifest['snapshots']] if sequence else
-                                                [s.get("_snapshot_sha256") or canonical_hash(s) for s in snapshots]),
-                                   "facts": list(facts), "faiths": self.faith_groups,"residency_power":residency_power})
+        hash_payload = {"snapshots": ([snapshot_hash(e) for e in snapshots.manifest['snapshots']] if sequence else
+                                      [s.get("_snapshot_sha256") or canonical_hash(s) for s in snapshots]),
+                        "facts": list(facts), "faiths": self.faith_groups, "residency_power": residency_power}
+        if merchant_archive is not None:
+            hash_payload["merchant_archive"] = merchant_archive["archive_content_hash"]
+            hash_payload["merchant_archive_file_sha256"] = merchant_archive["file_sha256"]
+        self.hash = canonical_hash(hash_payload)
         self.cursor = -1
         self.signature = None
         self.state = None
@@ -388,12 +403,136 @@ class Timeline:
         while len(self._column_cache)>2:del self._column_cache[next(iter(self._column_cache))]
         return result
 
+    def _build_regional_merchants(self, archive_cursor, owner, market, capitals, markets, residency_by_mc):
+        """Merge compiled residencies with retained regional archive observations."""
+        snap_arch = self.merchant_archive["snapshots"][archive_cursor]
+        arch_countries = snap_arch["countries"]
+        rf_cache = {}
+
+        def _retained_frac(c_o, c_home):
+            key = (c_o, c_home)
+            if key not in rf_cache:
+                crec = arch_countries.get(c_o)
+                if not crec or len(crec["nodes"]) == 0:
+                    rf_cache[key] = 1.0
+                else:
+                    nodes = crec["nodes"]
+                    mask = owner[nodes] == c_home
+                    rf_cache[key] = 1.0 if bool(mask.all()) else float(crec["pop_shares"][mask].sum())
+            return rf_cache[key]
+
+        arch_grouped = {}
+        for e in snap_arch["entries"]:
+            m_act = e["m_act"]
+            v_home = e["v_home"]
+            proj_loc = e["proj_loc"]
+            center_node = markets[m_act]["center"]
+            if center_node < 0:
+                continue
+            c_home = int(owner[v_home])
+            if c_home < 0 or c_home == int(owner[center_node]):
+                continue
+            m_home = int(market[v_home])
+            if m_home < 0 or m_home == m_act:
+                continue
+            if int(owner[proj_loc]) != c_home:
+                continue
+            rf = _retained_frac(e["c_o"], c_home)
+            if rf <= 0.0:
+                continue
+            eff_share = e["w_share"] * rf
+            if eff_share <= 0.0:
+                continue
+            gkey = (m_act, c_home, v_home)
+            grp = arch_grouped.get(gkey)
+            if grp is None:
+                arch_grouped[gkey] = {"share": eff_share, "m_home": m_home, "ids": [e["id"]]}
+            else:
+                grp["share"] += eff_share
+                grp["ids"].append(e["id"])
+
+        entries = []
+        for (m_act, actor), fact_ids in sorted(residency_by_mc.items()):
+            center_node = markets[m_act]["center"]
+            if center_node >= 0 and int(owner[center_node]) == actor:
+                continue
+            v_cap = capitals.get(actor, -1)
+            if v_cap >= 0 and int(market[v_cap]) >= 0 and int(market[v_cap]) != m_act and (m_act, actor, v_cap) in arch_grouped:
+                grp = arch_grouped.pop((m_act, actor, v_cap))
+                arch_share = grp["share"]
+                entries.append(dict(
+                    m_act=m_act, c_home=actor, v_home=v_cap, m_home=grp["m_home"],
+                    share=max(self.residency_power, arch_share),
+                    res_share=self.residency_power, arch_share=arch_share,
+                    res_facts=list(fact_ids), arch_ids=grp["ids"],
+                ))
+            else:
+                v_use = v_cap if (v_cap >= 0 and int(market[v_cap]) >= 0 and int(market[v_cap]) != m_act) else -1
+                m_home_use = int(market[v_use]) if v_use >= 0 else -1
+                entries.append(dict(
+                    m_act=m_act, c_home=actor, v_home=v_use, m_home=m_home_use,
+                    share=self.residency_power,
+                    res_share=self.residency_power, arch_share=0.0,
+                    res_facts=list(fact_ids), arch_ids=[],
+                ))
+
+        for (m_act, c_home, v_home), grp in sorted(arch_grouped.items()):
+            entries.append(dict(
+                m_act=m_act, c_home=c_home, v_home=v_home, m_home=grp["m_home"],
+                share=grp["share"],
+                res_share=0.0, arch_share=grp["share"],
+                res_facts=[], arch_ids=grp["ids"],
+            ))
+
+        entries.sort(key=lambda r: (r["m_act"], r["c_home"], r["v_home"]))
+
+        mc_totals = {}
+        for rec_e in entries:
+            if not (rec_e["res_facts"] or (rec_e["v_home"] >= 0 and rec_e["v_home"] == capitals.get(rec_e["c_home"], -1))):
+                continue
+            mc_key = (rec_e["m_act"], rec_e["c_home"])
+            prev = mc_totals.get(mc_key)
+            if prev is None:
+                mc_totals[mc_key] = [rec_e["res_share"], rec_e["arch_share"]]
+            else:
+                prev[0] = max(prev[0], rec_e["res_share"])
+                prev[1] += rec_e["arch_share"]
+        for (m_act, c_home), (r_sh, a_sh) in mc_totals.items():
+            table = markets[m_act]["merchants"]
+            table[c_home] = max(table.get(c_home, 0.), max(r_sh, a_sh))
+
+        by_market = [[] for _ in markets]
+        reverse_by_market = [[] for _ in markets]
+        for rec_e in entries:
+            m_act = rec_e["m_act"]
+            if rec_e["v_home"] >= 0:
+                by_market[m_act].append(rec_e)
+            if rec_e["res_facts"] or (
+                rec_e["v_home"] >= 0
+                and rec_e["m_home"] >= 0
+                and markets[rec_e["m_home"]]["center"] == rec_e["v_home"]
+            ):
+                reverse_by_market[m_act].append(rec_e)
+
+        return dict(
+            archive_date=snap_arch["date"],
+            archive_month=snap_arch["month"],
+            entries=entries,
+            by_market=by_market,
+            reverse_by_market=reverse_by_market,
+        )
+
     def at(self, month):
         cursor = max((i for i, t in enumerate(self.dates) if t <= month), default=-1)
         if cursor < 0:
             raise ValueError("no world snapshot at or before requested month")
         active = [f for f in self.facts if f["start_month"] <= month < f["end_month"]]
-        signature = (cursor, tuple(f["id"] for f in active))
+        if self.merchant_archive is not None:
+            archive_cursor = max((i for i, t in enumerate(self.archive_months) if t <= month), default=0)
+            signature = (cursor, archive_cursor, tuple(f["id"] for f in active))
+        else:
+            archive_cursor = -1
+            signature = (cursor, tuple(f["id"] for f in active))
         if signature == self.signature:
             return self.state, False
         columns = self.snapshot_columns(cursor)
@@ -453,6 +592,7 @@ class Timeline:
                 capitals[int(actor)] = self.names[fact["new_capital"]]
                 effects[fact["id"]] = 1
         # R resident shares come only from documented communities, never territory.
+        residency_by_mc = {}
         if self.kind == "R":
             for rec in markets:
                 rec["merchants"] = {}
@@ -465,14 +605,21 @@ class Timeline:
                         links.append(dict(kind="diplomacy", actor=a, other=b, fact_id=fact["id"], good=None))
                 effects[fact["id"]] = len({capitals[c] for c in members if c in capitals})
                 continue
-            actor = resolved.get(fact["id"], -1)
+            if kind not in ("residency", "marriage", "diplomacy", "reform", "ban", "ceremony"):
+                continue
+            actor = self.resolve_actor(fact, owner, countries)
+            resolved[fact["id"]] = actor
             target = self.names.get(fact.get("location"), -1)
             if actor < 0:
+                effects[fact["id"]] = 0
                 continue
             if kind == "residency" and target >= 0 and market[target] >= 0:
-                table = markets[market[target]]["merchants"]
-                table[int(actor)] = max(table.get(int(actor),0.),self.residency_power)
                 effects[fact["id"]] = 1
+                if owner[target] != actor:
+                    m_target = int(market[target])
+                    table = markets[m_target]["merchants"]
+                    table[int(actor)] = max(table.get(int(actor),0.),self.residency_power)
+                    residency_by_mc.setdefault((m_target, int(actor)), []).append(fact["id"])
             elif kind in ("marriage", "diplomacy", "reform", "ban", "ceremony"):
                 other = self.resolve_actor(fact, owner, countries, "other")
                 good = fact.get("good")
@@ -486,16 +633,22 @@ class Timeline:
         # O exports already contain real shares; R has a common measured share.
         # Neither is renormalized after removing territorial residents.
         capitals = {c: v for c, v in capitals.items() if owner[v] == c}
+        regional_merchants = (
+            self._build_regional_merchants(archive_cursor, owner, market, capitals, markets, residency_by_mc)
+            if self.merchant_archive is not None else None
+        )
         territories = [set() for _ in markets]
-        valid = (owner>=0)&(market>=0)&(pop>0)
-        if np.any(valid):
-            count = len(self.country_names)
-            for value in np.unique(market[valid]*count+owner[valid]).tolist():
-                m,c = divmod(value,count)
-                territories[m].add(c)
+        if self.kind != "R":
+            valid = (owner>=0)&(market>=0)&(pop>0)
+            if np.any(valid):
+                count = len(self.country_names)
+                for value in np.unique(market[valid]*count+owner[valid]).tolist():
+                    m,c = divmod(value,count)
+                    territories[m].add(c)
         self.state = WorldState(owner, pop, market, capitals, countries, markets, dict(columns['roads']),
                                 columns['culture'].copy(), columns['religion'].copy(), columns['religion_group'].copy(),
-                                columns['raw_material'].copy(), links, [f['id'] for f in active], columns['date'], territories, effects)
+                                columns['raw_material'].copy(), links, [f['id'] for f in active], columns['date'],
+                                territories, effects, regional_merchants)
         self.signature, self.cursor = signature, cursor
         return self.state, True
 

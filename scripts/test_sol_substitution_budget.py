@@ -1,8 +1,7 @@
-"""Independent budget oracle and offline generated-effect checks (not engine tests)."""
+"""Check packaged substitution spending and the historical fixed-budget oracle."""
 import random
 import sys
 import unittest
-from pathlib import Path
 from decimal import Decimal, ROUND_DOWN
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -11,7 +10,9 @@ if hasattr(sys.stdout, "reconfigure"):
 from sol_substitution import CORE, POPS, response
 from gen_whole_group_baskets import groups_for_pop
 from gen_market_unit_consumption import _load_good_rows
-from test_sol_substitution import Runtime, Scope, parse
+import test_sol_beta_engel_diagnostic as diagnostic
+from gen_sol_chain import TARGET_NAMES
+from test_sol_substitution import Runtime, Scope, shipped_market_refresh
 
 
 def oracle(groups, quantities, prices, external, weights, supplied, market_prices=None):
@@ -34,87 +35,66 @@ def oracle(groups, quantities, prices, external, weights, supplied, market_price
 
 class BudgetTests(unittest.TestCase):
     def test_five_actual_target_effects(self):
-        import gen_sol_pp_compat as pp
-        import gen_sol_mnt_compat as mnt
-        import gen_sol_jtg_compat as jtg
-        from sol_substitution_profile import load_jtg_profile
-        root = Path(__file__).resolve().parents[1]
-        base = root/'src/stable/in_game/common'
-        read = lambda p: p.read_text(encoding='utf-8-sig')
-        for target in ('stable','sol_standalone','sol_pp_compatibility_submod',
-                       'sol_mnt_compatibility_submod','sol_jtg_compatibility_submod'):
-            with self.subTest(target=target):
-                rows = _load_good_rows()
-                groups = groups_for_pop('nobles')
-                extra_effect = None
-                if target == 'sol_pp_compatibility_submod':
-                    rows = pp._compat_good_rows()
-                    groups = groups_for_pop('nobles', {'lumber'})
-                    groups['luxury_goods'] = [*groups['luxury_goods'], 'silk']
-                    extra_effect = pp.EFFECTS_OUTPUT
-                elif target == 'sol_mnt_compatibility_submod':
-                    quantities = {'sol_unit_consumption_'+pop+'_'+g: round(float(q[pop]),5) for g,_,q in rows for pop in POPS}
-                    quantities.update({n.key.removeprefix('REPLACE:'): float(next(x.value for x in n.value if x.key == 'value'))
-                                  for n in parse(read(mnt.VALUES_OUTPUT)) if n.key.removeprefix('REPLACE:').startswith('sol_unit_consumption_')})
-                    prices = {n.key.removeprefix('REPLACE:'): float(next(x.value for x in n.value if x.key == 'default_market_price'))
-                              for n in parse(read(mnt.GOODS_OUTPUT))}
-                    rows = [(g, prices[g], {pop: quantities['sol_unit_consumption_'+pop+'_'+g] for pop in POPS}) for g in CORE]
-                    extra_effect = mnt.EFFECTS_OUTPUT
-                elif target == 'sol_jtg_compatibility_submod':
-                    rows = jtg._combined_good_rows(jtg._load_rows())
-                    profile = load_jtg_profile()
-                    groups = groups_for_pop('nobles', profile=profile)
-                    extra_effect = jtg.SUBSTITUTION_OUTPUT if hasattr(jtg, 'SUBSTITUTION_OUTPUT') else jtg.TARGET_ROOT/'in_game/common/scripted_effects/zz_SOL_JTG_substitution.txt'
-                for neutral in (True, False, 'market', 'shortage', 'empty'):
-                    rt = Runtime(_load_good_rows())
-                    rt.load_gc(target)
-                    rt.prices = {g: float(p) for g,p,_ in rows}
-                    rt.quantities = {'sol_unit_consumption_'+pop+'_'+g: round(float(q[pop]),5) for g,_,q in rows for pop in POPS}
-                    effect_path = (root/'src'/target/'in_game/common/scripted_effects/C_SOL_substitution.txt') if extra_effect is None else base/'scripted_effects/C_SOL_substitution.txt'
-                    texts = [read(effect_path)]
-                    if extra_effect:
-                        texts.append(read(extra_effect))
-                    for text in texts:
-                        rt.effects.update({n.key.removeprefix('REPLACE:'): n.value for n in parse(text)})
-                    for path in (root/'src'/target/'in_game/common/script_values').glob('*.txt'):
-                        rt.script_values.update({n.key.removeprefix('REPLACE:'): n.value for n in parse(read(path))})
-                    for path in (root/'src'/target/'in_game/common/auto_modifiers').glob('*.txt'):
-                        rt.auto_modifiers.update({n.key.removeprefix('REPLACE:'): n.value for n in parse(read(path))})
-                    if target == 'sol_jtg_compatibility_submod':
-                        rt.script_values.update({n.key.removeprefix('REPLACE:'): n.value for n in parse(read(jtg.SUBSTITUTION_VALUES_OUTPUT))})
-                        rt.auto_modifiers.update({n.key.removeprefix('REPLACE:'): n.value for n in parse(read(jtg.SUBSTITUTION_MODIFIERS_OUTPUT))})
-                    goods = set(g for members in groups.values() for g in members)
-                    e = {g: (.25 if i%2 else 2.) for i,g in enumerate(sorted(rt.prices))}
-                    w = {g: (1. if neutral is True else [.25,.5,1.,2.][i%4]) for i,g in enumerate(sorted(rt.prices))}
-                    country = Scope('country', diet={g:v-1 for g,v in e.items()}, external={g:7. for g in e})
-                    supplied=set(rt.prices) if neutral not in ('shortage','empty') else {g for i,g in enumerate(sorted(rt.prices)) if neutral=='shortage' and i%2==0}
-                    country.locations = [Scope('location', owner=country, market=rt.market(w,supplied=supplied), pops={'nobles':100})]
-                    current_prices = {g:p * ([.4,1.,2.,4.][i%4] if isinstance(neutral,str) else 1.) for i,(g,p) in enumerate(rt.prices.items())}
-                    country.locations[0].market.prices = current_prices
-                    rt.run('sol_refresh_country_substitution',country)
-                    q = {g:rt.quantities['sol_unit_consumption_nobles_'+g] for g in goods}
-                    expected = oracle(groups,q,rt.prices,e,w,supplied,current_prices)
-                    for g in goods:
-                        self.assertAlmostEqual(country.variables['sol_sub_multiplier_'+g],expected[g],places=10)
-                    before = sum(q[g]*rt.prices[g] for g in goods)
-                    after = sum(q[g]*current_prices[g]*country.variables['sol_sub_multiplier_'+g] for g in goods if g in supplied)
-                    memberships={g:sum(g in members for members in groups.values()) for g in goods}
-                    served=sum(sum(q[g]*rt.prices[g]/memberships[g] for g in members)
-                               for members in groups.values() if any(g in supplied for g in members))
-                    self.assertAlmostEqual(served,after,places=10)
-                    self.assertAlmostEqual(country.variables['sol_sub_unmet_budget_total'],100*(before-served),places=8)
-                print('Actual emitted effect executed:',target,'neutral + price shock + partial shortage + fully missing budget')
+        fixtures = diagnostic.BetaEngelDiagnosticTests()
+        for target in TARGET_NAMES:
+            rows, kwargs, spending, profile = fixtures.rows_target(target)
+            for condition in ("neutral", "price_response", "shortage", "empty"):
+                with self.subTest(target=target, condition=condition):
+                    runtime = fixtures.runtime(rows, kwargs, spending, profile, target=target)
+                    goods = set(runtime.prices)
+                    weights = {good: (1. if condition == "neutral" else (.25, .5, 1., 2.)[i % 4])
+                               for i, good in enumerate(sorted(goods))}
+                    if condition == "empty":
+                        supplied = set()
+                    elif condition == "shortage":
+                        supplied = set(sorted(goods)[::2])
+                    else:
+                        supplied = goods
+                    external = {good: (0., .25, 1., 2.)[i % 4] for i, good in enumerate(sorted(goods))}
+                    country = Scope("country", external={good: value - 1 for good, value in external.items()})
+                    market = runtime.market(weights, supplied=supplied)
+                    location = Scope("location", owner=country, market=market, pops={"nobles": 100})
+                    country.locations = [location]
+                    groups = groups_for_pop("nobles", kwargs.get("removed_goods", ()), profile=profile)
+                    for group, members in kwargs.get("group_overrides", {}).items():
+                        if group in groups:
+                            groups[group] = members
+                    expected = response(weights, supplied, groups, profile=profile,
+                                        removed_goods=kwargs.get("removed_goods", ()))
+
+                    # Actual costs use current prices. Algorithm A uses reference prices for T/B.
+                    costs = {}
+                    for i, (good, price, _) in enumerate(rows):
+                        costs[good] = runtime.quantities[f"sol_unit_consumption_nobles_{good}"] * price * (1 + i % 3)
+                        runtime.maps[f"sol_market_good_spending_nobles_{good}", id(market)] = costs[good] if good in supplied else 0
+                    runtime.sum_base_spending(market)
+                    runtime.run("sol_refresh_country_substitution", country)
+                    spending_by_pop = runtime.measure_unit_spending(location)
+
+                    expected_spending = 0.
+                    for good in goods - kwargs.get("removed_goods", set()):
+                        key = f"sol_sub_multiplier_{good}"
+                        multiplier = expected[good]
+                        self.assertAlmostEqual(country.variables[key], multiplier, msg=good)
+                        self.assertNotIn(f"sol_sub_external_{good}", country.variables)
+                        delta = (multiplier - 1) * external[good]
+                        effective = external[good] + (delta if abs(delta) >= .02 else 0)
+                        self.assertAlmostEqual(country.variables[f"sol_good_effective_{good}"], effective)
+                        if good in supplied:
+                            expected_spending += costs[good] * effective
+                    self.assertAlmostEqual(spending_by_pop["nobles"], expected_spending)
+                    self.assertNotIn("sol_unit_spending_nobles", location.variables)
+                    self.assertFalse(runtime.local_context)
 
     def test_market_price_counterexample_and_shortage_boundary(self):
         q={'a':1.,'b':1.}; base={'a':1.,'b':1.}; market={'a':4.,'b':1.}
         w={'a':.25,'b':1.}; e={'a':1.,'b':1.}; groups={'group':['a','b']}
-        result=response(w,set(q),groups,quantities=q,prices=base,external=e,market_prices=market)
+        result=oracle(groups,q,base,e,w,set(q),market)
         self.assertEqual(result,{'a':.25,'b':1.})
         self.assertAlmostEqual(sum(q[g]*market[g]*result[g] for g in q),2.)
-        self.assertEqual(result,oracle(groups,q,base,e,w,set(q),market))
-        missing=response(w,{'b'},groups,quantities=q,prices=base,external=e,market_prices=market)
+        missing=oracle(groups,q,base,e,w,{'b'},market)
         self.assertEqual(missing['b'],2.)  # Missing A's target budget is retained and goes to B.
-        zero=response(w,set(q),groups,quantities=q,prices=base,external=e,market_prices=dict.fromkeys(q,0.))
+        zero=oracle(groups,q,base,e,w,set(q),dict.fromkeys(q,0.))
         self.assertEqual(zero,dict.fromkeys(q,0.))  # No cost denominator: retain unmet budget and allocate zero.
 
     def test_random_market_price_group_conservation(self):
@@ -126,19 +106,14 @@ class BudgetTests(unittest.TestCase):
             market={g:base[g]*rng.uniform(.2,5) for g in q}
             external={g:rng.uniform(.1,3) for g in q}
             weights={g:rng.choice((.25,.5,1.,1.5,2.)) for g in q}
-            r=response(weights,set(q),groups,quantities=q,prices=base,external=external,market_prices=market)
-            expected=oracle(groups,q,base,external,weights,set(q),market)
-            for g in q: self.assertAlmostEqual(r[g],expected[g])
+            r=oracle(groups,q,base,external,weights,set(q),market)
             self.assertAlmostEqual(sum(q[g]*market[g]*r[g] for g in q),sum(q[g]*base[g] for g in q))
 
     def test_two_goods_and_random_overlap(self):
         groups = {'one': ['a', 'b']}
-        actual = response(dict(a=.5,b=1), {'a','b'}, groups,
-                          quantities=dict(a=1,b=1), prices=dict(a=1,b=5))
         expected = oracle(groups, dict(a=1,b=1), dict(a=1,b=5),
                           dict(a=1,b=1), dict(a=.5,b=1), {'a','b'})
         self.assertEqual(expected, dict(a=6/11,b=12/11))
-        self.assertEqual(actual, expected)
         self.assertEqual(oracle(groups, {'a': 1, 'b': 5}, dict(a=1,b=1),
                                 dict(a=1,b=1), dict(a=1,b=2), {'a','b'}),
                          {'a': 6/11, 'b': 12/11})
@@ -151,10 +126,7 @@ class BudgetTests(unittest.TestCase):
             e = {g: rng.choice([0., .25, 1., 3.]) for g in goods}
             w = {g: rng.choice([.25, .5, 1., 2.]) for g in goods}
             supplied = {g for g in goods if rng.random() > .3}
-            expected = oracle(groups, q, p, e, w, supplied)
-            actual = response(w, supplied, groups, quantities=q, prices=p, external=e)
-            for g in goods:
-                self.assertAlmostEqual(actual[g], expected[g])
+            actual = oracle(groups, q, p, e, w, supplied)
             # Only supplied goods receive the allocation; an empty group keeps
             # its entire target as unmet; zero preference creates no fallback spending.
             memberships={g:sum(g in members for members in groups.values()) for g in goods}
@@ -162,15 +134,13 @@ class BudgetTests(unittest.TestCase):
                               for members in groups.values() if any(g in supplied and e[g]>0 for g in members))
             supplied_cost=sum(q[g]*p[g]*actual[g] for g in supplied)
             self.assertAlmostEqual(served_budget,supplied_cost)
-            neutral = response(dict.fromkeys(goods, 1), supplied, groups, quantities=q, prices=p, external=e)
-            neutral_expected=oracle(groups,q,p,e,dict.fromkeys(goods,1),supplied)
-            for g in goods: self.assertAlmostEqual(neutral[g],neutral_expected[g])
+            self.assertTrue(all(actual[g] == 0 for g in set(goods) - supplied))
 
     def test_generated_multimarket_external_and_lifecycle(self):
         rows = _load_good_rows()
         rt = Runtime(rows)
         external = {g: (.25 if i % 2 else 2.) for i, g in enumerate(CORE)}
-        country = Scope('country', diet={g: e-1 for g,e in external.items()}, external={g:7. for g in external})
+        country = Scope('country', external={g: e-1 for g, e in external.items()})
         market_prices={g:p * (2. if i%2 else .5) for i,(g,p) in enumerate(rt.prices.items())}
         scenarios = []
         rng = random.Random(9)
@@ -180,16 +150,16 @@ class BudgetTests(unittest.TestCase):
             market.prices=market_prices
             country.locations.append(Scope('location', market=market, owner=country, pops={'nobles': population}))
             q = {g: rt.quantities['sol_unit_consumption_nobles_'+g] for g in CORE}
-            expected = oracle(groups_for_pop('nobles'), q, rt.prices, external, weights, set(CORE), market_prices)
+            expected = response(weights, set(CORE), pop='nobles')
             scenarios.append((population, q, expected))
         rt.run('sol_refresh_country_substitution', country)
         for g in CORE:
             denominator = sum(n*q[g] for n,q,_ in scenarios)
             expected = sum(n*q[g]*r[g] for n,q,r in scenarios)/denominator if denominator else 1
             self.assertAlmostEqual(country.variables['sol_sub_multiplier_'+g], expected)
-        before = sum(n*q[g]*rt.prices[g] for n,q,_ in scenarios for g in CORE)
-        after = sum(n*q[g]*market_prices[g]*country.variables['sol_sub_multiplier_'+g] for n,q,_ in scenarios for g in CORE)
-        self.assertAlmostEqual(before, after)
+            delta = (expected - 1) * external[g]
+            self.assertAlmostEqual(country.variables['sol_good_effective_'+g],
+                                   external[g] + (delta if abs(delta) >= .02 else 0))
         snapshot = {g: country.variables['sol_good_effective_'+g] for g in CORE}
         rt.run('sol_refresh_country_substitution', country)
         for g in CORE:
@@ -201,30 +171,25 @@ class BudgetTests(unittest.TestCase):
         for g in CORE:
             self.assertAlmostEqual(country.variables['sol_good_effective_'+g], snapshot[g])
 
-    def test_fully_missing_group_budget_ledger_and_cache_refresh(self):
-        rows=_load_good_rows(); rt=Runtime(rows)
-        country=Scope('country')
-        market=rt.market(dict.fromkeys(CORE,1.), supplied=set())
-        country.locations=[Scope('location',owner=country,market=market,pops={'nobles':100})]
-        budget=sum(rt.quantities['sol_unit_consumption_nobles_'+g]*p for g,p in rt.prices.items())*100
-        rt.run('sol_refresh_country_substitution',country)
-        self.assertAlmostEqual(country.variables['sol_sub_unmet_budget_total'],budget)
-        groups=groups_for_pop('nobles')
-        self.assertAlmostEqual(sum(country.variables['sol_sub_unmet_budget_'+g] for g in groups),budget)
-        self.assertFalse(rt.local_context)
-        rt.run('sol_refresh_country_substitution',country)
-        self.assertAlmostEqual(country.variables['sol_sub_unmet_budget_total'],budget)
-        for g in CORE: rt.maps[('sol_market_consumes_'+g,id(market))]=1
-        rt.run('sol_refresh_country_substitution',country)
-        self.assertEqual(country.variables['sol_sub_unmet_budget_total'],0)
-        for g in CORE: rt.maps[('sol_market_consumes_'+g,id(market))]=0
-        country.external={g:1. for g in CORE}  # Legacy global demand is ignored by budgets.
-        rt.run('sol_refresh_country_substitution',country)
-        self.assertAlmostEqual(country.variables['sol_sub_unmet_budget_total'],budget)
-        rt.enabled=False
-        rt.run('sol_refresh_country_substitution',country)
-        self.assertFalse(any(k.startswith('sol_sub_unmet_budget_') for k in country.variables))
-        self.assertFalse(rt.local_context)
+    def test_fully_missing_supply_and_cache_refresh(self):
+        runtime = Runtime(_load_good_rows())
+        runtime.load_gc("stable")
+        runtime.effects["sol_oos_trace_global"] = []
+        runtime.effects["sol_refresh_market_pop_demand_maps"] = shipped_market_refresh("stable")
+        country = Scope("country")
+        market = runtime.market(dict.fromkeys(CORE, 1.), supplied=set())
+        location = Scope("location", owner=country, market=market, pops={"nobles": 100})
+        country.locations = [location]
+        total = sum(runtime.quantities[f"sol_unit_consumption_nobles_{good}"] * price
+                    for good, price in runtime.prices.items())
+        for supplied, expected in (({}, 0.), (dict.fromkeys(runtime.prices, 1), total), ({}, 0.)):
+            market.supply = supplied
+            runtime.run("sol_refresh_market_pop_demand_maps", country)
+            runtime.run("sol_refresh_country_substitution", country)
+            unit_spending = runtime.measure_unit_spending(location)
+            self.assertAlmostEqual(unit_spending["nobles"], expected)
+            self.assertTrue(all(country.variables[f"sol_sub_multiplier_{g}"] == 1 for g in CORE))
+            self.assertFalse(runtime.local_context)
 
     def test_decimal_truncation_model_small_quantity_and_bound(self):
         # Explicit hypothetical truncation model; this does not assert engine rounding.

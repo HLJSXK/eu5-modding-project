@@ -1,5 +1,8 @@
 # 09 历史校准
 
+> 原始数据保留状态：本页旧run/回放/raw结果已清理，结论与关键数值保留；旧数据链接仅作历史记录（小协议/测试fixture例外）。当前结果与复现入口见[47](47_Current_State_and_Experiment_History.md)。
+
+
 路径缩写：V = `.eu5-base/reference_game_files/game/in_game/`。
 
 状态：设计草案。本文给出 P1 三个历史局势（咖啡、烟草、茶）的**发源逻辑、走廊、里程碑和约束**，以及把模型参数拟合到史实的流程。模型方程见 [02](02_Spread_Model.md)。

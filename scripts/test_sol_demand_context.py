@@ -31,11 +31,13 @@ class DemandContextTests(unittest.TestCase):
         self.assertTrue(any(row['path'].endswith('sol_demand_budgets.md') for row in result['cards']))
 
     def test_natural_language_routes(self):
-        for task in ('调整恩格尔曲线固定组预算', 'change diet profile preferences', '修改文化需求和宗教需求'):
+        for task in ('调整恩格尔曲线固定组预算', 'change diet profile preferences', '修改文化需求和宗教需求',
+                     'Obsession coupling', '痴迷耦合', 'Fashion demand'):
             self.assertDemand(context('--task', task))
 
     def test_file_routes(self):
-        for path in ('scripts/sol_substitution.py', 'data/engel_curves.json', HANDOFF):
+        for path in ('scripts/sol_substitution.py', 'scripts/gen_sol_obsession_trial.py',
+                     'data/engel_curves.json', HANDOFF):
             self.assertDemand(context('--files', path))
 
     def test_unrelated_task_does_not_load_demand_card(self):

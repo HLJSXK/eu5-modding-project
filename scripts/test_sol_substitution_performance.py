@@ -7,7 +7,9 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from gen_market_unit_consumption import _load_good_rows
+from gen_whole_group_baskets import groups_for_pop
 from sol_substitution import CORE, POPS, aggregate, response
+import test_sol_beta_engel_diagnostic as diagnostic
 from test_sol_substitution import Runtime, Scope, parse
 
 
@@ -33,21 +35,24 @@ class PerformanceTests(unittest.TestCase):
         return rows, rt, country, market
 
     def test_multimarket_mixed_strata_matches_location_oracle(self):
-        from gen_whole_group_baskets import groups_for_pop
-        from test_sol_beta_engel_diagnostic import BetaEngelDiagnosticTests
+        fixtures = diagnostic.BetaEngelDiagnosticTests()
         rng = random.Random(20261015)
-        fixture = BetaEngelDiagnosticTests()
-        for target in ('stable', 'sol_pp_compatibility_submod'):
-            rows, kwargs, spending, profile = fixture.rows_target(target)
-            rt = fixture.runtime(rows, kwargs, spending, profile, target=target)
-            removed = kwargs.get('removed_goods', ())
-            goods = [g for g, _, _ in rows if g not in removed]
+        for target in ("stable", "sol_pp_compatibility_submod"):
+            rows, kwargs, spending, profile = fixtures.rows_target(target)
+            rt = fixtures.runtime(rows, kwargs, spending, profile, target=target)
+            rt.quantities = {key: round(value, 5) for key, value in rt.quantities.items()}
+            removed = kwargs.get("removed_goods", ())
+            goods = tuple(good for good, _, _ in rows if good not in removed)
+            groups = {pop: groups_for_pop(pop, removed) for pop in POPS}
+            for group, members in kwargs.get("group_overrides", {}).items():
+                for subscribed in groups.values():
+                    if group in subscribed:
+                        subscribed[group] = members
             country = Scope('country', external={g: rng.choice((-1.5, -.75, 0., .125)) for g in goods})
             weights = [{g: rng.choice((.25, .5, .75, 1., 1.25, 1.5, 2.)) for g in goods} for _ in range(3)]
             supplied = [{g for g in goods if rng.random() > .2} for _ in weights]
-            q = {g: {p: round(v[p], 5) for p in POPS} for g, _, v in rows}
-            rt.quantities = {f'sol_unit_consumption_{p}_{g}': q[g][p] for g in q for p in POPS}
             markets = [rt.market(w, s) for w, s in zip(weights, supplied)]
+            q = {g: {p: rt.quantities[f"sol_unit_consumption_{p}_{g}"] for p in POPS} for g in goods}
             prices = {g: price for g, price, _ in rows}
             bases, responses = [], []
             for index in range(24):
@@ -55,12 +60,9 @@ class PerformanceTests(unittest.TestCase):
                 pops = {p: rng.choice((0., .00001, .125, 13.12345, 120.)) for p in POPS}
                 country.locations.append(Scope('location', owner=country, market=markets[m], pops=pops))
                 for pop in POPS:
-                    groups = groups_for_pop(pop, removed)
-                    if 'silk' in goods and 'luxury_goods' in groups:
-                        groups = {**groups, 'luxury_goods': [*groups['luxury_goods'], 'silk']}
-                    eligible = {g for g in goods if q[g][pop] > 0 and g in supplied[m]}
+                    eligible = {g for g in supplied[m] if q[g][pop] > 0}
                     bases.append({g: pops[pop] * q[g][pop] * prices[g] for g in eligible})
-                    responses.append(response(weights[m], supplied[m], groups=groups))
+                    responses.append(response(weights[m], eligible, groups[pop]))
             # An owned location without a market contributes no basket weight.
             country.locations.append(Scope('location', owner=country, pops=dict.fromkeys(POPS, 999.)))
             expected = aggregate(bases, responses)
@@ -69,11 +71,11 @@ class PerformanceTests(unittest.TestCase):
                 self.assertNotIn('sol_sub_multiplier_' + good, country.variables)
             for good in goods:
                 self.assertAlmostEqual(country.variables['sol_sub_multiplier_' + good], expected.get(good, 1.),
-                                       msg=f"{target} {good}")
+                                       msg=f"{target}: {good}")
                 external = max(1 + country.external[good], 0.)
-                size = external * (expected.get(good, 1.) - 1.)
+                delta = (expected.get(good, 1.) - 1) * external
                 self.assertAlmostEqual(country.variables['sol_good_effective_' + good],
-                                       external + (size if abs(size) >= .02 else 0.))
+                                       external + (delta if abs(delta) >= .02 else 0))
             for market in markets:
                 self.assertFalse(market.local)
                 self.assertFalse(market.variables)
@@ -133,6 +135,8 @@ class PerformanceTests(unittest.TestCase):
         self.assertNotEqual(previous, 0)
         rt.enabled = False
         self.assertEqual(rt.auto_strength('cloth', country), previous)
+        rt.run('sol_clear_country_substitution', country)  # Switch-off callback.
+        self.assertEqual(rt.auto_strength('cloth', country), 0)
         rt.run('sol_refresh_country_substitution', country)
         self.assertAlmostEqual(country.variables['sol_good_effective_cloth'], .25)
         self.assertNotIn('sol_sub_size_cloth', country.variables)

@@ -1,5 +1,8 @@
 # 21 三层离线实现与验收记录
 
+> 原始数据保留状态：本页旧run/回放/raw结果已清理，结论与关键数值保留；旧数据链接仅作历史记录（小协议/测试fixture例外）。当前结果与复现入口见[47](47_Current_State_and_Experiment_History.md)。
+
+
 > **2026-10-21**：本文已被 [22 审计](22_Audit_of_Structural_Implementation.md)与 [23 交接规格](23_Next_Round_Handoff.md)取代。闸门结论作废；参数集、通道设计与留出处理都以 23 为准。
 
 日期：2026-10-20。实现遵循 [19](19_Next_Round_Mechanisms.md) 与 [20](20_Acceptance_Matrix_Spec.md)。本文记录工程实现、可复跑输入及正式结论；旧城市代理结果不作为本轮验收。

@@ -42,6 +42,17 @@
   correction: GUI script execution is the user-confirmed cause of SOL multiplayer OOS. Remove that entry path rather than host-gating it. Use native on_game_start for new-save version stamps and on_game_started_after_lobby for new-game economic initialization; use native synchronized pulses for one-time old-save migration and missing/versioned cache repair. No verified native every-load hook exists in the checked corpus; CMF load hooks are GUI-dispatched. Read docs/knowledge/risk_cards/sol_gui_script_oos.md.
   source: User runtime confirmation 2026-11-01; docs/knowledge/risk_cards/sol_gui_script_oos.md; .eu5-base/reference_official_defines/docs/on_actions.log:653,743,857; .eu5-base/reference_game_files/game/in_game/common/on_action/_hardcoded.txt:1,316; .eu5-base/reference_mods/3692202776/in_game/common/scripted_guis/cmf_after_lobby_caller_scripted_gui.txt:18,38
   notes: The cause is confirmed, not a hypothesis or a claim inferred from the malformed diagnostic logs. The three callbacks have separate stamping, notification and economic-refresh duties. Native pulse migration changes timing; persistent flags cannot detect each save reload. Implemented 2026-11-02. All three SOL GUI entrypoints and registrations are removed. Native on_game_start stamps new saves; on_game_started_after_lobby initializes world economics in both targets; the first human monthly pulse notifies unmarked old saves once. Migration markers use SOL_migration_<YYMMDD>_seen and are stamped from the same date as stable metadata by update_mod_version.py during builds. Only the current release-date marker suppresses the notice; old dates and v3 stamps are ignored, and each new release date can notify once. Native multiplayer acceptance and the dependent CMF implementation need separate verification.
+- id: sol_obsession_observer_invalid_player_root
+  pattern: null
+  detectability: advisory
+  category: gui
+  scope: country
+  only_in_paths:
+  - in_game/gui/panels/situation/sol_obs_
+  - scripts/gen_sol_obsession_situations.py
+  bad: Calling Player.MakeScope.ScriptValue from a Fashion panel in Observer Mode and relying on exists = this inside the value to handle a missing country.
+  correction: Gate the domestic cards and their tooltip bindings with GetPlayer.IsValid in the GUI. Read world totals and duration from the active situation scope and show the observer prompt when the country gate is false. Keep the script-side guards for valid entry points.
+  source: User-reported EU5 1.4.9 live Observer Mode error on exists; docs/knowledge/risk_cards/sol_gui_script_oos.md; vanilla reformation.gui:562, black_death.gui:25 and hussite_wars.gui:26
 - id: sol_oos_trace_v1_localization_format
   pattern: null
   detectability: advisory
@@ -736,6 +747,56 @@
   source: scripts/gen_sol_jtg_compat.py::_new_substitution_blocks; scripts/test_sol_engel_runtime.py::test_packaged_ui_schema_helpers_match_effect_producers; tmp/engel-pp-schema-fix-20261117/before-failure.log
   notes: The 2026-11-17 user reported missing purchasing power after caching; JTG wrote 393609861 while inherited base getters required 517559921. The intermediate improvement report was confounded by missing display; the user subsequently confirmed the display repair but later reported continued stutter and an unaffected beta baseline. Keep cache-first advice without claiming this change solved or located the stutter. This is project packaging behavior, not a new engine mechanism.
 
+- id: mapmode_economy_index_out_of_range
+  pattern: null
+  detectability: advisory
+  category: gui
+  scope: global
+  bad: Assigning an Economy map mode an index outside 0 through 3.
+  correction: Set the index to 0, 1, 2, or 3. Use 3 for the Markets/Trade column.
+  source: .eu5-base/reference_game_files/game/in_game/gui/hud_bot.gui:1829-1832
+  notes: EU5 1.4 M1 runtime testing found all three trial map modes missing with indices 10, 11, and 12. Each Economy column requests its corresponding index.
+
+- id: global_variable_list_remove_during_iteration
+  pattern: null
+  detectability: needs_parser
+  category: scope
+  scope: global
+  bad: Calling remove_list_global_variable on the list currently being walked by every_in_global_list, including through a scripted effect.
+  correction: Clear the item's state and queue it in a local retirement list. After the walk, remove queued items whose state is still absent, clear the queue, and apply deferred appends.
+  source: EU5 1.4 M1 debug.log:23955-23957 (single_list_coffee, single_list_tea, single_list_tobacco)
+  notes: In-place removal shifts the live array and skips the next element. Recheck the retirement condition before flushing in case a later item reactivated the candidate during the same pass.
+
+- id: global_variable_list_size_target_key
+  pattern: null
+  detectability: needs_parser
+  category: script
+  scope: global
+  bad: Using target as the comparison key inside global_variable_list_size.
+  correction: Use value for the comparison, for example global_variable_list_size = { name = eligible_beylik_list value < 1 }.
+  source: .eu5-base/reference_game_files/game/in_game/common/situations/rise_of_the_ottomans.txt:94-97; EU5 1.4.9 error.log (jomini_trigger.cpp:804)
+  notes: The target example in triggers.log:4580 is a documentation typo. The EU5 1.4.9 parser rejects that spelling in this trigger.
+
+- id: merchant_power_in_market_dotted_country_scope
+  pattern: null
+  detectability: advisory
+  category: scope
+  scope: market
+  bad: Calling "scope:trade_market.merchant_power_in_market(this)" from the merchant country inside every_merchant_in_market.
+  correction: Enter the saved market with an explicit scope block and evaluate "merchant_power_in_market(prev)" there. Inside that block, prev is the merchant country. Divide by the market's total_merchant_power after checking it is positive.
+  source: EU5 1.4 M1 game.log (merchant_power_in_market trigger [ country ]), debug.log:23961 (merchant_power probe); .eu5-base/reference_official_defines/docs/triggers.log:9193-9197; .eu5-base/reference_game_files/game/in_game/common/scripted_relations/deny_market_access.txt:86-103
+  notes: The dotted form evaluated the trigger in country scope during the trial. Vanilla uses the explicit market block for the trigger and script-value read.
+
+- id: renderer_mock_masks_missing_api
+  pattern: null
+  detectability: advisory
+  category: gui
+  scope: global
+  bad: 'Treating the offline renderer''s zero-unknown-expression line as evidence that every binding in a prototype resolves against a real engine API.'
+  correction: Resolve each non-ScriptValue expression against .eu5-base/reference_official_defines/docs/data_types_*.txt, and prefer a vanilla .gui call site as corroboration, before accepting a prototype. Mocks are [expression regex, value] pairs applied ahead of evaluation, so a mocked expression never reaches the unknown-expression diagnostic regardless of whether its API exists.
+  source: ai_gui_assessment/README.md:41-43; .eu5-base/ai_gui_assessment/renderer/run.py --mocks
+  notes: Observed 2026-12-02 on the obsession situation redesign. All three prototypes reported zero unknown expressions, yet they disagreed about whether world member counts, a leading-country strength and capital-market supply were readable at all. Market.GetSupply( Arg0 ) and Market.GetDemand( Arg0 ) exist (data_types_uncategorized.txt:98532, 98052) and vanilla binds market entries through Market.GetMarketEntry(Goods.Self), so the pessimistic prototype was wrong, not the optimistic one. Zero unknown expressions proves only that the mocked surface is complete, never that it is legal.
+
 - id: sol_gc_country_admission_and_sparse_cache_lifecycle
   pattern: null
   detectability: advisory
@@ -755,3 +816,23 @@
   correction: Test the matching has_*variable_map for the same map name and storage owner before the key trigger in an AND or limit. For first insertion, handle absence in the else branch of that complete membership check.
   source: EU5 1.4.9 live error.log, jomini_script_system.cpp:256, SOL_state_gc.txt:1986 and :2062, A_SOL_economy_effects.txt:5849..6125 (Round 5.5).
   notes: The reported global maps were gls_goods_countries and sparse gls_country_consumes_<good> tables including silk. The strict interpreter and scripts/validate.py also enforce the corresponding local and scoped guards.
+
+- id: sol_obs_dhe_societal_value_ten_point_constant
+  pattern: null
+  detectability: advisory
+  category: script
+  scope: country
+  bad: Using a major tier in the script-value name for a 10-point societal value change or assigning the left direction to Traditional Economy.
+  correction: Use societal_value_move_to_left and societal_value_move_to_right for -10 and 10. Traditional Economy is on the right and Capital Economy is on the left.
+  source: .eu5-base/reference_game_files/game/main_menu/common/script_values/default_values.txt:409-420; .eu5-base/reference_game_files/game/in_game/common/societal_values/00_default.txt:337
+  notes: Verified against the installed 1.4.9 files for the Fashion DHE age fallback.
+
+- id: sol_obs_raw_material_link_without_optional_check
+  pattern: null
+  detectability: advisory
+  category: scope
+  scope: location
+  bad: Checking `raw_material = goods:<good>` in an Obsession location trigger or limit.
+  correction: Compare with `raw_material ?= goods:<good>` so locations without a raw material fail the comparison safely.
+  source: Observer save autosave_cbce02d2 (1802.4.1), error.log at SOL_obs_situation_values.txt:1957; vanilla in_game/common/generic_actions/columbian_exchange.txt:149.
+  notes: The tobacco AI preference check logged 40 invalid-object errors. Crop conversion uses the separate `change_raw_material = goods:<good>` effect.

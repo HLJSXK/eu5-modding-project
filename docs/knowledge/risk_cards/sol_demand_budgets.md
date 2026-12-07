@@ -2,7 +2,7 @@
 
 ## Current user authority (2026-11-19)
 
-Keep native culture and religion demand modifiers in vanilla, PP, M&T and JTG. SOL feeds location/pool Engel class factors into local beta Algorithm A. The alternative A/B/C identity designs remain unimplemented. Obsession is a future design.
+Keep native culture and religion demand modifiers in vanilla, PP, M&T and JTG. SOL feeds location/pool Engel class factors into local beta Algorithm A. The alternative A/B/C identity designs remain unimplemented.
 
 ## Active economic rule
 
@@ -17,6 +17,18 @@ All countries publish economic multipliers, effective demand, purchasing power a
 Annual market refresh publishes seven base unit costs from the same supplied per-good amounts. Country/market cache misses seed from those totals and add supplied per-good costs times (effective demand ? 1) for nonzero deltas. A missing or stale target/schema marker selects guarded full accumulation. A known zero supply excludes that good, while a missing legacy supply key permits an existing cost. The current-schema reader skips individual key checks. Both paths share the same owner invalidation.
 
 For positive external demand, neutral class factors reproduce frozen beta T/B multipliers and human HUD selection across all targets. Round 1 (2026-11-28) applies a dead zone to the signed native delta after scaling by external demand. When its magnitude is below 0.02, publish external demand as the effective value, count zero towards max size, and remove the size variable. Both endpoints remain active. Modifier potential and scale use only size-variable presence. Switch-off callbacks and scheduled cleanup retire those sizes; location spending consumes the same published effective value. The five-target frozen-beta diagnostic applies this threshold to its reference output before comparing spending. Non-neutral factors change beta group contributions while preserving its original within-group weight ratios. Beta's translation through overlapping per-good response and country/location coefficients does not guarantee exact final money conservation; do not promise a property beta did not have.
+
+## Native Fashion demand (2026-12-03)
+
+The user approved direct country modifiers for coffee, tea and tobacco. During an unresolved wave, the monthly country update sizes each good's modifier from the existing share of locations at heat 20 plus 1.5 times the share at heat 45. The modifier adds up to +250% pop demand and is removed when the wave cools or settles. Rejection adds −50% permanently, Obsession adds +100%, and Tradition ends the wave bonus. The monthly update also restores missing permanent modifiers for already settled saves. Zero-location cleanup removes wave modifiers and retains settled outcomes with their modifiers.
+
+Both substitution allocators use the shared market factors directly. The country refresh includes the native Fashion modifier through `sol_sub_external_<good>` after subtracting the previous SOL scale, then multiplies by the new price-substitution response subject to the existing dead zone.
+
+The Market card's Fashion multiplier reads the country's Fashion state. An unresolved wave with positive heat-20 count displays `1 + sol_obs_wave_demand_size_<good>`. A settled outcome takes precedence and displays 0.5x for Rejection, 1.0x for Tradition, or 2.0x for Obsession. The default is 1.0x. The readout works independently of SOL substitution and other demand modifiers, with `exists = this` first in every limit.
+
+The monthly country phase latches a wave at 20% of owned locations at heat 20 or above. Stance at −100 or +100 settles immediately after the monthly drift. A latched wave with zero hot locations settles as explicit zero for Tradition once its age reaches 24 months or the global situation ends. Retain the outcome and settlement month through zero-location cleanup.
+
+Stable and standalone share one visibility trigger between the situation and its policy actions. It checks local heat, capital heat, an unsettled latched wave, or a timestamped outcome younger than 24 months. Policy continues after settlement, with cold policies retired at the end of the grace period or global situation. Preserve the 20 Political Influence price for all three switches and apply policy stance drift at the monthly update. The headless trial retains the automatic tea pivot and the calibrated spread scalars. The scenario-only values, action AI rolls and delayed tea pivot event belong to stable and standalone. `test_sol_obsession_situations.py`, `test_sol_obsession_coupling.py` and `test_sol_obsession_trial.py` exercise the emitted files offline.
 
 ## Identity and native modifier authority
 

@@ -71,6 +71,12 @@ Keep the five-location gate, candidate order, pivot thresholds, ascending vertex
 
 The country budget begins after substitution refresh. Each land location consumes its prepared funds in the demand pass before it calculates its Engel budget. Locations without markets pass through the same budget helper for cleanup. Finalization copies PP funds and baskets after PP display finalization. A direct finalizer call still initializes the sums and traverses owned land. scripts/test_sol_engel_runtime.py compares both dispatch paths with the Round 2 traversal.
 
+## Obsession monthly service (2026-12-04)
+
+The user supplied a 12-month EU5 profile from 1680.4.1 showing 11,391 active nodes per month and 4.585 of 5.50 annual seconds in the three node service effects. Hoist location affinity, policy multiplier, barrier, and drink capacity within one service call. Keep the public script values and standalone substep callable. Preserve the order of every five-decimal fixed-point operation, especially tobacco's `1 - x / 100`, the fatigue update from pre-substep heat, and the adjacency multiplications.
+
+The deferred commit takes the old heat from the servicing location's cached value or zero for an unheated neighbor. Keep the 20 and 45 country counters and the 0.005 retirement boundary. Regenerate all three runtimes directly with `scripts/gen_sol_obsession_trial.py --target all` for source-only changes that must preserve version stamps. `scripts/test_sol_obsession_trial.py` compares the emitted math with the previous fixed-point sequence and exercises the commit boundaries.
+
 ## Location save footprint (2026-11-30)
 
 Location PP publishes the sum of the five rounded estate funds. The demand solver multiplies the combined net income by the savings multiplier once. Reuse each estate's liquid funds for PP and Engel, and preserve both totals. The separate situation panel aggregation still reads all five estate base-spending caches and total base spending. The location display reads the raw and final demand scales, and monthly modifier renewal reads the cached SOL amount.
