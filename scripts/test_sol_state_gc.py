@@ -1,6 +1,7 @@
 """Exercise the shipped lifecycle and compare active market tables with Round 5.3."""
 from functools import lru_cache
 from pathlib import Path
+from itertools import product
 import re
 import subprocess
 import sys
@@ -269,13 +270,17 @@ class StateGCTests(unittest.TestCase):
                              r"limit = \{ total_population > 0 \}\s+gls_full_refresh_country = yes")
 
     def test_unowned_location_with_isolated_engel_marker(self):
-        for target in TARGET_NAMES:
+        for target, opt_in in product(TARGET_NAMES, (False, True)):
             base = target if target in ("stable", "sol_standalone") else "stable"
             rt = fixture(target, "", [])
+            rt.target = target
+            rt.maps['cmm', 0] = 1
+            if opt_in:
+                rt.globals['sol_ai_microstate_substitution_enabled'] = 1
             dispatch = gc_dispatcher(rt, base)
             for marker in ("sol_engel_factor_nobles_need", "sol_engel_funds_prepared", "sol_engel_ready",
                            "sol_engel_budget_v2_ready", "sol_engel_ui_schema"):
-                with self.subTest(target=target, marker=marker):
+                with self.subTest(target=target, marker=marker, opt_in=opt_in):
                     loc = Scope("location", owner=None, variables={marker: 1, "keep": 1})
                     dispatch("on_location_changed_owner", loc)
                     self.assertEqual(loc.variables, {"keep": 1})

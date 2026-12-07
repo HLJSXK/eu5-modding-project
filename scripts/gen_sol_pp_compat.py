@@ -233,10 +233,12 @@ VISIBLE_CMM_SETTINGS = (
     "hwe",
     "rwe",
     "ai_reduced_freq",
+    "ai_microstate_substitution",
     "solver_human_exact",
     "solver_human_approx",
     "solver_ai_exact",
     "solver_ai_approx",
+    "solver_ai_full_sweep",
 )
 HIDDEN_CMM_SETTINGS = ("as_on", "pp_gdp_dev")
 def _read(path: Path) -> str:
@@ -872,6 +874,13 @@ def _append_slider_setting(
 
 
 def _append_callback(lines: List[str], setting_id: str, alias: str, numeric: bool = False) -> None:
+    if setting_id == "ai_microstate_substitution":
+        flag = f"flag:sol__{setting_id}"
+        body = _find_sub_block(_read(STABLE_CMM_EFFECTS), flag)
+        if body is None:
+            raise ValueError(f"Missing stable CMF callback {flag}")
+        lines.append(f"\t\t{flag} = {{{body}}}")
+        return
     sync_effect = "cmm_sync_setting_alias" if numeric else "cmm_sync_bool_alias"
     lines.extend([
         f"\t\tflag:sol__{setting_id} = {{",
@@ -945,10 +954,12 @@ def _render_cmm_effects() -> str:
     # Performance (perf) tab. Registration order sets render order, so the
     # calculation-frequency group comes before the solver group.
     _append_bool_setting(lines, "ai_reduced_freq", "perf", "calc_freq", "sol_ai_reduced_freq_enabled")
+    _append_bool_setting(lines, "ai_microstate_substitution", "perf", "ai_substitution", "sol_ai_microstate_substitution_enabled", default_value=0)
     _append_bool_setting(lines, "solver_human_exact", "perf", "country_solver", "sol_solver_human_exact_enabled", False)
     _append_bool_setting(lines, "solver_human_approx", "perf", "country_solver", "sol_solver_human_approx_enabled", False)
     _append_bool_setting(lines, "solver_ai_exact", "perf", "country_solver", "sol_solver_ai_exact_enabled", False)
     _append_bool_setting(lines, "solver_ai_approx", "perf", "country_solver", "sol_solver_ai_approx_enabled", False)
+    _append_bool_setting(lines, "solver_ai_full_sweep", "perf", "country_solver", "sol_solver_ai_full_sweep_enabled", default_value=0)
     if lines[-1] == "":
         lines.pop()
     lines.extend(["}", "", "REPLACE:sol_handle_cmf_callback = {", "\tswitch = {", "\t\ttrigger = var:cmf_callback"])
@@ -969,10 +980,12 @@ def _render_cmm_effects() -> str:
         ("hwe", "sol_hwe_enabled", False),
         ("rwe", "sol_rwe_enabled", False),
         ("ai_reduced_freq", "sol_ai_reduced_freq_enabled", False),
+        ("ai_microstate_substitution", "sol_ai_microstate_substitution_enabled", False),
         ("solver_human_exact", "sol_solver_human_exact_enabled", False),
         ("solver_human_approx", "sol_solver_human_approx_enabled", False),
         ("solver_ai_exact", "sol_solver_ai_exact_enabled", False),
         ("solver_ai_approx", "sol_solver_ai_approx_enabled", False),
+        ("solver_ai_full_sweep", "sol_solver_ai_full_sweep_enabled", False),
     ):
         _append_callback(lines, setting_id, alias, numeric)
     lines.extend(["\t}", "}", ""])

@@ -15,6 +15,13 @@ import gen_sol_mnt_compat as mnt
 
 
 class MntCompatibilityTests(unittest.TestCase):
+    def test_performance_settings_use_exact_path_gui(self):
+        from test_sol_substitution import assert_performance_registration
+        common = mnt.TARGET_ROOT / 'in_game/common'
+        assert_performance_registration(self,
+            (common / 'scripted_effects/zz_SOL_MnT_cmm_effects.txt').read_text(encoding='utf-8-sig'),
+            (common / 'scripted_guis/SOL_cmm_scripted_gui.txt').read_text(encoding='utf-8-sig'))
+
     def test_authority_renderer_keeps_closing_brace_out_of_terminal_comment(self):
         with TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

@@ -16,6 +16,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 from test_sol_substitution import ROOT, Runtime, Scope, parse
 from pdx import Node
+from gen_sol_chain import TARGET_NAMES
 
 BASELINE = "48aa4c8484223138305c474b0e1d70347e039a22"
 ROUND_61 = "85c786c5"
@@ -35,10 +36,11 @@ def quotient(a, b):
     return (abs(a) // abs(b)) * (-1 if (a < 0) != (b < 0) else 1)
 
 
-def load_effects(revision):
+def load_effects(revision, target="stable"):
     result = {}
+    folder = Path("src/sol_standalone/in_game/common/scripted_effects") if target == "sol_standalone" else EFFECTS
     for name in ("A_SOL_economy_effects.txt", "B_SOL_country_demand_solver.txt"):
-        path = EFFECTS / name
+        path = folder / name
         data = (subprocess.check_output(["git", "show", f"{revision}:{path.as_posix()}"], cwd=ROOT)
                 if revision else (ROOT / path).read_bytes())
         result.update((n.key, n.value) for n in parse(data.decode("utf-8-sig")))
@@ -48,15 +50,18 @@ def load_effects(revision):
 class SolverRuntime(Runtime):
     """Use the shared fixture for control flow, with five-place integer arithmetic."""
 
-    def __init__(self, revision, *, fixed=True, exact=True):
+    def __init__(self, revision, *, fixed=True, exact=True, approx=True, full_sweep=False, target="stable"):
         self.number = units if fixed else float
         self.one = UNIT if fixed else 1.
         self.multiply = (lambda a, b: quotient(a * b, UNIT)) if fixed else operator.mul
         self.divide = (lambda a, b: quotient(a * UNIT, b)) if fixed else operator.truediv
-        self.source = load_effects(revision)
+        self.target = target
+        self.source = load_effects(revision, target)
         self.effects = {}
         self.local_context = {}
-        self.maps = {} if exact else {("cmm", 0): 1}
+        self.maps = {("cmm", 0): 1} if full_sweep or not exact or not approx else {}
+        self.globals = {"sol_solver_ai_full_sweep_enabled": 1} if full_sweep else {}
+        self.approx = approx
         self.exact = exact
         self.operations = Counter()
         self.arithmetic = 0
@@ -162,6 +167,8 @@ class SolverRuntime(Runtime):
     def test(self, node, scope):
         if node.key == "has_global_variable" and node.value.endswith("_exact_enabled"):
             return self.exact
+        if node.key == "has_global_variable" and node.value.endswith("_approx_enabled"):
+            return self.approx
         result = super().test(node, scope)
         if node.key in ("var:sol_vertex_found", "local_var:sol_vertex_found"):
             self.found = result
@@ -362,12 +369,35 @@ class SolverReplayTests(unittest.TestCase):
         # Identical rows cannot meet four different targets. Nonzero entries
         # keep every first pivot eligible and prevent an exact-zero early exit.
         record = dict(L=5, matrix=[[1] * 4 for _ in range(4)], target=[1, 2, 3, 4])
-        for human, count in ((False, 70), (True, 209)):
-            with self.subTest(human=human):
-                self.after.replay(dict(record, human=human), force_vertex=True)
-                self.assertEqual(self.after.cases, count)
-                self.assertEqual(len(set(self.after.visited)), count)
-                self.assertFalse(self.after.local_context)
+        for fixed in (True, False):
+            reference = SolverRuntime(None, fixed=fixed, exact=False)
+            expected = reference.replay(dict(record, human=True))
+            self.assertEqual(len(set(reference.visited)), 209)
+            for full_sweep in (False, True):
+                rt = SolverRuntime(None, fixed=fixed, exact=False, full_sweep=full_sweep)
+                for human in (False, True):
+                    with self.subTest(fixed=fixed, full_sweep=full_sweep, human=human):
+                        result = rt.replay(dict(record, human=human))
+                        count = 209 if human or full_sweep else 70
+                        self.assertEqual(rt.cases, count)
+                        self.assertEqual(len(set(rt.visited)), count)
+                        if count == 209:
+                            self.assertEqual(result, expected)
+                            self.assertEqual(rt.visited, reference.visited)
+                        self.assertFalse(rt.local_context)
+                disabled = SolverRuntime(None, fixed=fixed, approx=False, full_sweep=full_sweep)
+                disabled.replay(dict(record, human=False))
+                self.assertEqual(disabled.cases, 0)
+                self.assertFalse(disabled.local_context)
+
+    def test_packaged_full_sweep_with_remembered_alias(self):
+        record = dict(L=5, matrix=[[1] * 4 for _ in range(4)], target=[1, 2, 3, 4], human=False)
+        for target in TARGET_NAMES:
+            with self.subTest(target=target):
+                rt = SolverRuntime(None, exact=False, full_sweep=True, target=target)
+                rt.replay(record)
+                self.assertEqual(rt.cases, 70 if target == "sol_standalone" else 209)
+                self.assertFalse(rt.local_context)
 
     def test_ordered_subsystems_and_local_cleanup(self):
         def walk(nodes):
@@ -478,12 +508,16 @@ class SolverReplayTests(unittest.TestCase):
         self.assertEqual(len(records), 1395)
         self.assertEqual(populations.keys(), {(r["id"], r["tag"]) for r in records})
         older, baseline, ai = (SolverRuntime(rev) for rev in (ROUND_61, ROUND_62, None))
+        full_ai = SolverRuntime(None, full_sweep=True)
+        human = SolverRuntime(None)
         total_pop = baseline_sum = ai_sum = 0.
         for row in records:
             record = dict(row, human=False)
             older.replay(record)
             reference = baseline.replay(record)
             result = ai.replay(record)
+            self.assertEqual(full_ai.replay(record), human.replay(dict(record, human=True)), row["id"])
+            self.assertEqual(full_ai.visited, human.visited, row["id"])
             # Reuse the fixed-point residual calculation with the raw factors.
             raw = ai.replay(dict(record, L=1))
             self.assertLessEqual(result[3], raw[3], row["id"])
