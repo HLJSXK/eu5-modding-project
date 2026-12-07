@@ -1,29 +1,27 @@
-# 痴迷模拟与 EU5 实装入口
+# SOL Obsession 交接（beta · 2026-12-07）
 
-**新 session 先读 [104 新 session 交接](104_Session_Handoff_B2_1_PlanC_And_InGame_Spec_20261124.md)**
+## 已实装
 
-更新于 `2026-11-24`。
+- Coffee / Tea / Tobacco 各有原生 Situation。三轮季度扩散依次错开，按月轮转处理咖啡、茶、烟草。Scheme B 通过 `every_export` 按贸易容量跨市场扩散（`k = 0.25`）。Coffee ↔ Tea 转向规则双向对称。
+- 系统包含 13 个旗舰历史 DHE、18 项原生解锁、33 个通用事件和 6 个传承事件。结算时立即清空政策、移除 wave / promote / restrict 修正，并在设置 `sol_obs_outcome_<g>` 后禁用政策动作。
+- 无损 GUI 合并将每帧活动节点绑定从 21 降至 6，总绑定从 62 降至 47。原生 Situation 随 stable 和 standalone 提供。独立观察者试验包位于 [`src/sol_obsession_trial/`](../../../src/sol_obsession_trial/)。
 
-1. **游戏内实装架构与持续维护。** 模拟机制与游戏内实装、运行维护同轮更新，每次改动同步核对存储槽位、增量维护路径和峰值月操作量。 [103 EU5 游戏内实装架构与持续维护规范](103_EU5_InGame_Implementation_and_Maintenance_20261124.md)
-2. **当前默认工作基线为方案 B2.1 · 洲际海外属地回流。** 运行目录 `tmp/intercontinental_enclave_relay_full_20261122_run1`。正式到达 `23/24`，strict `11`，累计 `2tol` `18`，负约束违例 `0`，`K2 = 58:0`。 [当前选择器](experiments/current_working_baseline.json) · [B2.1 审计](experiments/intercontinental_enclave_relay_20261122/audit_report.md) · [默认回放](http://127.0.0.1:8778/)
-3. **最新完成简化候选为方案 C · 国家先发锁与茶贸易转向。** 运行目录 `tmp/country_incumbency_cap_full_20261124_run1`。正式到达 `23/24`，strict `11`，累计 `2tol` `18`，负约束违例 `0`，`K2 = 94:6`。 [方案 C 审计](experiments/country_incumbency_cap_20261124/audit_report.md) · [候选回放](http://127.0.0.1:8778/country_incumbency_cap/)
-4. **独立历史对照为 Best Reference 2。** 运行目录 `tmp/land080_full_20261117`，按参考版本 2 的独立快照维护。 [历史对照选择器](experiments/best_reference2.json) · [参考 2 回放](http://127.0.0.1:8778/reference_2/)
+## 生成与验证入口
 
-## 工作树与维护入口
-
-唯一工作树为 `C:/Users/Hades/.codex/worktrees/obsession/eu5-modding-project`，分支 `codex/obsession`。对仓库的命令必须显式使用该绝对工作目录。先读取共享和本项目的 `CLAUDE.md` / `AGENTS.md`，再加载双根上下文。Git HEAD 只是历史提交，科学身份以选择器及已登记 SHA 为准。禁止执行 `git reset`、`git clean`、`git checkout`、`git commit` 或新建工作树。完整重跑、参数试验及产物清理须另行授权。
-
-下列参数用于项目指定的 EU5 Python。输出路径必须使用新的目录。当前选择器使用自身登记的图和八份世界/评分输入。
-
-| 用途 | Python 参数 |
+| 用途 | 文件 |
 | --- | --- |
-| 当前配置短程维护 | `-B -m tools.obsession_sim.epsilon_experiment --current --unmasked-playback --months 2 --out <fresh>` |
-| 固定 B2.1 运行身份复现 | `-B -m tools.obsession_sim.epsilon_experiment --reproduce-run tmp/intercontinental_enclave_relay_full_20261122_run1 --unmasked-playback --months 6000 --out <fresh>` |
-| 方案 C 短程复现 | `-B -m tools.obsession_sim.epsilon_experiment --reproduce-run tmp/country_incumbency_cap_full_20261124_run1 --unmasked-playback --months 2 --out <fresh>` |
-| 参考 2 独立维护 | `-B -m tools.obsession_sim.archived_reference_runner --reference ref2 --months 2 --out <fresh>` |
+| 生成扩散与结算运行脚本、独立观察者试验包 | [`gen_sol_obsession_trial.py`](../../../scripts/gen_sol_obsession_trial.py) |
+| 生成原生 Situation、政策、GUI 与事件 | [`gen_sol_obsession_situations.py`](../../../scripts/gen_sol_obsession_situations.py) |
+| 历史 DHE 与原生解锁、通用与传承事件 | [`sol_obsession_historical_events.py`](../../../scripts/sol_obsession_historical_events.py)、[`sol_obsession_generic_events.py`](../../../scripts/sol_obsession_generic_events.py) |
+| 提取实机存档状态 | [`extract_obsession_save.py`](../../../scripts/extract_obsession_save.py) |
+| 运行离线回归 | `scripts/test_sol_obsession*.py`，包括 [trial](../../../scripts/test_sol_obsession_trial.py) 和 [situations](../../../scripts/test_sol_obsession_situations.py) |
 
-当前工作树源码 runtime 与方案 C 一致。运行 B2.1 的命令前须核对其归档 runtime 与科学身份保护条件。 [104 维护命令](104_Session_Handoff_B2_1_PlanC_And_InGame_Spec_20261124.md#5-维护与测试命令)
+## 证据索引
 
-## 历史交接
+- 106 实机观察者校准。[记录](106_InGame_Observer_Trial_Calibration_Record_20261129.md) · [数据](106_InGame_Observer_Trial_Calibration_Data_20261129.json)
+- 107 冻结的实机扩散基线。[检查点](107_InGame_Diffusion_Baseline_Checkpoint_20261130.md)
+- 108 465 年实机验收、三个年代的 profiling 及采样后的无损优化。[验收记录](108_InGame_Live_Verification_And_Profiling_20261207.md)
+- 本地存档归档包含 47 份存档、9 个 playthrough 日志目录和 `saves/archive_state.json`，已由 Git 忽略。[`data/saves/obsession_decade_capture/`](../../../data/saves/obsession_decade_capture/)
+- 本地性能归档包含 1343、1493、1683 三组原始 CSV，共 6 份文件，已由 Git 忽略。[`data/perf_logs/obsession_20261207/`](../../../data/perf_logs/obsession_20261207/)
 
-参考 2 的登记和 11 月 17 日交接见 [102](102_Session_Handoff_Current_And_Best_20261117.md)。11 月 16 日的 merchant-world / best count 交接及清理凭据见 [88](88_Session_Handoff_Retained_Current_Best_20261116.md)、[结果 86](86_Merchant_World_Repair_Results.md)、[方法 85](85_Merchant_World_Repair_Method.md) 和 [cleanup_20261116](cleanup_20261116/report.md)。这些文档记录各自当时的运行和回放状态，现行入口使用本页顶部登记。
+11 月上线前的离线模拟器设计、试验和交接文件保留在 Git 历史 `fa361c26` 的 `docs/design/obsession/` 下。离线校准工具保留在 `tools/obsession_sim/`。
