@@ -13,6 +13,35 @@ from sol_goods_ui import component_localization
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def render_triggers(target: str) -> str:
+    if target == "sol_standalone":
+        triggers = """sol_substitution_is_on = { always = yes }
+sol_ai_microstate_substitution_is_on = { always = no }
+sol_solver_ai_full_sweep_is_on = { always = no }
+"""
+    else:
+        triggers = """sol_substitution_is_on = {
+\tsol_sol_is_on = yes
+\tOR = { NOT = { has_global_variable_map = cmm } has_global_variable = sol_substitution_enabled }
+}
+sol_ai_microstate_substitution_is_on = {
+\thas_global_variable_map = cmm
+\thas_global_variable = sol_ai_microstate_substitution_enabled
+\tsol_substitution_is_on = yes
+}
+sol_solver_ai_full_sweep_is_on = {
+\thas_global_variable_map = cmm
+\thas_global_variable = sol_solver_ai_full_sweep_enabled
+}
+"""
+    return triggers + """sol_ai_microstate_skips_substitution = {
+\tis_human = no
+\tnum_locations < 5
+\tsol_ai_microstate_substitution_is_on = no
+}
+"""
+
+
 def main():
     parser = argparse.ArgumentParser(__doc__)
     parser.add_argument("--target", choices=("stable", "sol_standalone", "all"), default="all")
@@ -24,7 +53,6 @@ def main():
         "in_game/common/scripted_effects/C_SOL_substitution.txt": render_country_runtime(rows) + render_location_spending(rows),
         "in_game/common/script_values/SOL_country_substitute_values.txt": render_values(),
         "in_game/common/auto_modifiers/SOL_substitute_global_modifiers.txt": render_modifiers(),
-        "in_game/common/scripted_triggers/SOL_substitution_triggers.txt": 'sol_substitution_is_on = {\n\tsol_sol_is_on = yes\n\tOR = { NOT = { has_global_variable_map = cmm } has_global_variable = sol_substitution_enabled }\n}\n',
     }
     # Names carry no colon: breakdowns split a name at the colon and right-align the rest.
     for language, label, description in (
@@ -42,9 +70,8 @@ def main():
         files[f"main_menu/localization/{language}/SOL_substitution_components_l_{language}.yml"] = component_localization(language,CORE)
     failed = False
     for target in targets:
+        files["in_game/common/scripted_triggers/SOL_substitution_triggers.txt"] = render_triggers(target)
         for relative, content in files.items():
-            if target == "sol_standalone" and "scripted_triggers" in relative:
-                content = "sol_substitution_is_on = { always = yes }\n"
             path = ROOT / "src" / target / relative
             data = b"\xef\xbb\xbf" + content.encode("utf-8")
             if args.check:

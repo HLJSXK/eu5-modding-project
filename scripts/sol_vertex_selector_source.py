@@ -317,7 +317,7 @@ def emit_vertex_selector() -> list[str]:
         lines += ["\t" + _set(flag, "0"),
                   f"\tif = {{ limit = {{ OR = {{ {cells} }} }} " + _set(flag, "1") + " }"]
 
-    lines += ["\tif = { limit = { is_human = yes } sol_vertex_sweep_human = yes }",
+    lines += ["\tif = { limit = { OR = { is_human = yes sol_solver_ai_full_sweep_is_on = yes } } sol_vertex_sweep_human = yes }",
               "\telse = { sol_vertex_sweep_ai = yes }"]
     sweeps = []
     for name, indexed in [("human", enumerate(cases, 1)), ("ai", _diagonal_cases(cases))]:

@@ -11,15 +11,12 @@ sol_initialize_cmm_bool_alias_defaults = {
 	set_global_variable = { name = sol_iwe_enabled value = yes }
 	set_global_variable = { name = sol_hwe_enabled value = yes }
 	set_global_variable = { name = sol_rwe_enabled value = yes }
-	# Performance (perf) tab defaults: every setting in both groups defaults ON.
+	# Performance (perf) tab defaults: initialize only the default-ON aliases.
 	set_global_variable = { name = sol_ai_reduced_freq_enabled value = yes }
 	set_global_variable = { name = sol_solver_human_exact_enabled value = yes }
 	set_global_variable = { name = sol_solver_human_approx_enabled value = yes }
 	set_global_variable = { name = sol_solver_ai_exact_enabled value = yes }
 	set_global_variable = { name = sol_solver_ai_approx_enabled value = yes }
-	# No default-OFF settings remain in this mod. If one is added later it must NOT
-	# be initialized here: cmm_sync_bool_alias uses remove_global_variable for the
-	# off state, so has_global_variable must stay false until CMM turns it on.
 }
 
 # Root scope: country.
@@ -281,6 +278,23 @@ sol_register_cmf_mod = {
 		setting_id = ai_reduced_freq
 	}
 
+	## AI Goods Substitution (ai_substitution) Group
+	cmm_register_global_bool_setting = {
+		mod_id = sol
+		setting_id = ai_microstate_substitution
+		tab_id = perf
+		group_id = ai_substitution
+		default_value = 0
+	}
+	cmm_sync_bool_alias = {
+		setting = sol__ai_microstate_substitution
+		alias = sol_ai_microstate_substitution_enabled
+	}
+	cmm_add_scripted_gui = {
+		mod_id = sol
+		setting_id = ai_microstate_substitution
+	}
+
 	## Country-level Solver (country_solver) Group
 	cmm_register_global_bool_setting = {
 		mod_id = sol
@@ -327,6 +341,21 @@ sol_register_cmf_mod = {
 		alias = sol_solver_ai_approx_enabled
 	}
 
+	cmm_register_global_bool_setting = {
+		mod_id = sol
+		setting_id = solver_ai_full_sweep
+		tab_id = perf
+		group_id = country_solver
+		default_value = 0
+	}
+	cmm_sync_bool_alias = {
+		setting = sol__solver_ai_full_sweep
+		alias = sol_solver_ai_full_sweep_enabled
+	}
+	cmm_add_scripted_gui = {
+		mod_id = sol
+		setting_id = solver_ai_full_sweep
+	}
 }
 
 # Callback handler for cmf_on_callback.
@@ -442,6 +471,31 @@ sol_handle_cmf_callback = {
 			}
 			sol_invalidate_reduced_ai_modifier_markers = yes
 		}
+		flag:sol__ai_microstate_substitution = {
+			cmm_sync_bool_alias = {
+				setting = sol__ai_microstate_substitution
+				alias = sol_ai_microstate_substitution_enabled
+			}
+			if = {
+				limit = {
+					NOT = { has_global_variable = sol_ai_microstate_substitution_enabled }
+					sol_sol_is_on = yes
+					sol_substitution_is_on = yes
+				}
+				every_country = {
+					limit = { is_human = no num_locations > 0 num_locations < 5 total_population > 0 }
+					sol_update_local_pop_demand_modifiers = yes
+				}
+				every_country = {
+					limit = { is_human = no num_locations < 5 NOT = { AND = { num_locations > 0 total_population > 0 } } }
+					sol_clear_country_substitution = yes
+					every_owned_location = {
+						limit = { OR = { has_variable = sol_engel_factor_nobles_need has_variable = sol_engel_funds_prepared has_variable = sol_engel_ready has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_ui_schema } }
+						sol_engel_clear_location = yes
+					}
+				}
+			}
+		}
 		## Country-level Solver (country_solver) Group
 		flag:sol__solver_human_exact = {
 			cmm_sync_bool_alias = {
@@ -465,6 +519,12 @@ sol_handle_cmf_callback = {
 			cmm_sync_bool_alias = {
 				setting = sol__solver_ai_approx
 				alias = sol_solver_ai_approx_enabled
+			}
+		}
+		flag:sol__solver_ai_full_sweep = {
+			cmm_sync_bool_alias = {
+				setting = sol__solver_ai_full_sweep
+				alias = sol_solver_ai_full_sweep_enabled
 			}
 		}
 	}

@@ -425,8 +425,8 @@ def emit_section_20_location_pop_demand(writer: ScriptWriter) -> None:
         "\telse = {",
         *(f"\t\tset_local_variable = {{ name = sol_unit_spending_{pop} value = 0 }}" for pop in POPS),
         "\t}",
-        # A pre-R6.3 transfer may leave a prepared location in an otherwise clean microstate.
-        "\tif = { limit = { has_local_variable = sol_ctx_ai_microstate OR = { has_variable = sol_engel_factor_nobles_need has_variable = sol_engel_funds_prepared has_variable = sol_engel_ready has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_ui_schema } } sol_engel_clear_location = yes }",
+        # Pre-R6.3 saves may retain prepared Engel state in a skipped microstate or a marketless location.
+        "\tif = { limit = { OR = { has_local_variable = sol_ctx_ai_microstate NOT = { exists = market } } OR = { has_variable = sol_engel_factor_nobles_need has_variable = sol_engel_funds_prepared has_variable = sol_engel_ready has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_ui_schema } } sol_engel_clear_location = yes }",
         "\tif = { limit = { OR = { NOT = { has_variable = sol_engel_funds_prepared } NOT = { exists = market } } } sol_prepare_location_funds = yes }",
         # A partial old save can already carry the funds-prepared flag and skip
         # PP preparation. Honor that snapshot and finish its migration here.

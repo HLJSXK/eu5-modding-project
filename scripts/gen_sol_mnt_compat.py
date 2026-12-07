@@ -29,6 +29,7 @@ from gui_14_migration import migrate_location_gui  # noqa: E402
 from location_window_integrations import add_great_projects  # noqa: E402
 from tools.sol_demand_simulator.parser import (  # noqa: E402
     _collect_brace_block,
+    _find_sub_block,
     load_vanilla_goods,
 )
 
@@ -51,6 +52,7 @@ STABLE_CABINET = (
 STABLE_COLONIAL = (
     STABLE_ROOT / "in_game" / "common" / "generic_actions" / "A_SOL_economy_generic_actions.txt"
 )
+STABLE_CMM_EFFECTS = STABLE_ROOT / "in_game/common/scripted_effects/SOL_cmm_effects.txt"
 STABLE_CMM_SCRIPTED_GUI = (
     STABLE_ROOT / "in_game" / "common" / "scripted_guis" / "SOL_cmm_scripted_gui.txt"
 )
@@ -1017,6 +1019,13 @@ def _append_slider_setting(
 def _append_callback(
     lines: List[str], setting_id: str, alias: str, numeric: bool = False
 ) -> None:
+    if setting_id == "ai_microstate_substitution":
+        flag = f"flag:sol__{setting_id}"
+        body = _find_sub_block(_read(STABLE_CMM_EFFECTS), flag)
+        if body is None:
+            raise ValueError(f"Missing stable CMF callback {flag}")
+        lines.append(f"\t\t{flag} = {{{body}}}")
+        return
     sync_effect = "cmm_sync_setting_alias" if numeric else "cmm_sync_bool_alias"
     lines.extend(
         [
@@ -1096,10 +1105,12 @@ def _render_cmm() -> str:
     # Performance (perf) tab. Registration order sets render order, so the
     # calculation-frequency group comes before the solver group.
     _append_bool_setting(lines, "ai_reduced_freq", "calc_freq", "sol_ai_reduced_freq_enabled", tab_id="perf")
+    _append_bool_setting(lines, "ai_microstate_substitution", "ai_substitution", "sol_ai_microstate_substitution_enabled", tab_id="perf", default_value=0)
     _append_bool_setting(lines, "solver_human_exact", "country_solver", "sol_solver_human_exact_enabled", False, tab_id="perf")
     _append_bool_setting(lines, "solver_human_approx", "country_solver", "sol_solver_human_approx_enabled", False, tab_id="perf")
     _append_bool_setting(lines, "solver_ai_exact", "country_solver", "sol_solver_ai_exact_enabled", False, tab_id="perf")
     _append_bool_setting(lines, "solver_ai_approx", "country_solver", "sol_solver_ai_approx_enabled", False, tab_id="perf")
+    _append_bool_setting(lines, "solver_ai_full_sweep", "country_solver", "sol_solver_ai_full_sweep_enabled", tab_id="perf", default_value=0)
     if lines[-1] == "":
         lines.pop()
     lines.extend(
@@ -1128,10 +1139,12 @@ def _render_cmm() -> str:
         ("hwe", "sol_hwe_enabled", False),
         ("rwe", "sol_rwe_enabled", False),
         ("ai_reduced_freq", "sol_ai_reduced_freq_enabled", False),
+        ("ai_microstate_substitution", "sol_ai_microstate_substitution_enabled", False),
         ("solver_human_exact", "sol_solver_human_exact_enabled", False),
         ("solver_human_approx", "sol_solver_human_approx_enabled", False),
         ("solver_ai_exact", "sol_solver_ai_exact_enabled", False),
         ("solver_ai_approx", "sol_solver_ai_approx_enabled", False),
+        ("solver_ai_full_sweep", "sol_solver_ai_full_sweep_enabled", False),
     ):
         _append_callback(lines, setting_id, alias, numeric)
     lines.extend(["\t}", "}", ""])

@@ -236,6 +236,14 @@ class PPCompatibilityTests(unittest.TestCase):
         self.assertGreaterEqual(average_at, 0)
         self.assertGreater(migration_at, button_at)
 
+    def test_performance_settings_inherit_stable_gui(self):
+        from test_sol_substitution import assert_performance_registration
+        gui = (pp.STABLE_ROOT / 'in_game/common/scripted_guis/SOL_cmm_scripted_gui.txt').read_text(encoding='utf-8-sig')
+        assert_performance_registration(self, pp.CMM_EFFECTS_OUTPUT.read_text(encoding='utf-8-sig'), gui)
+        for setting in ('ai_microstate_substitution', 'solver_ai_full_sweep'):
+            self.assertIn(setting, pp.VISIBLE_CMM_SETTINGS)
+            self.assertNotIn(f'sol__{setting}_on_changed', pp.CMM_SCRIPTED_GUI_OUTPUT.read_text(encoding='utf-8-sig'))
+
     def test_economic_balance_is_cmf_opt_in_and_default_off(self) -> None:
         outputs = pp._render_outputs()
         cmm = outputs[pp.CMM_EFFECTS_OUTPUT]
