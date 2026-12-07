@@ -249,6 +249,27 @@ class LifecycleRuntime(Runtime):
 
 
 class CadenceTests(unittest.TestCase):
+    def test_yearly_gdp_development_uses_one_owned_location_pass(self):
+        actions = read_nodes(ROOT / 'src/stable/in_game/common/on_action/SOL_economy_on_actions.txt')
+        yearly = block(block(actions, 'yearly_country_pulse'), 'on_actions')
+        self.assertEqual([n.key for n in yearly].count('gdp_to_development_pulse'), 1)
+        pulse = block(actions, 'gdp_to_development_pulse')
+        self.assertCountEqual([(n.key, n.op, n.value) for n in block(pulse, 'trigger')], [
+            ('num_locations', '>', '0'), ('sol_as_is_on', '=', 'yes'), ('sol_gdp_dev_is_on', '=', 'yes'),
+        ])
+        effect = block(pulse, 'effect')
+        self.assertEqual([n.key for n in effect], ['every_owned_location'])
+        locations = block(effect, 'every_owned_location')
+        self.assertCountEqual([n.key for n in locations], ['limit', 'add_location_modifier'])
+        self.assertCountEqual([(n.key, n.op, n.value) for n in block(locations, 'limit')], [
+            ('is_land', '=', 'yes'), ('location_potential_tax_base', '>', '0'),
+        ])
+        modifier = block(locations, 'add_location_modifier')
+        self.assertCountEqual([(n.key, n.value) for n in modifier], [
+            ('modifier', 'gdp_to_development_modifier'), ('size', 'location_potential_tax_base'),
+            ('years', '1'), ('mode', 'replace'),
+        ])
+
     def test_recolonization_coalesces_monthly_repair(self):
         for target in TARGETS:
             rt, c = CadenceRuntime(target), country()
@@ -468,6 +489,37 @@ class CadenceTests(unittest.TestCase):
                 self.assertTrue(all(rt.expiry[place, m] == months for m in place.modifiers))
                 self.assertEqual(MARKER in c.variables, not human)
             self.assertFalse(rt.pulse(MONTHLY, c))
+
+    def test_owner_change_resets_country_multiplier_before_applying_modifier(self):
+        raw = 'sol_location_raw_demand_scale'
+        final = 'sol_location_final_demand_scale'
+        modifier = 'sol_local_pop_demand_modifier'
+        for target in TARGETS:
+            rt = CadenceRuntime(target)
+            hook = block(rt.actions['on_location_changed_owner'], 'on_actions')
+            for cache, expected_size in [
+                ({raw: 0.78135, final: 7.21451, SIZE: 6.21451}, -0.21865),
+                ({final: 7.21451, SIZE: 6.21451}, 6.21451),
+                ({}, 0),
+            ]:
+                with self.subTest(target=target, cache=cache):
+                    owner = country()
+                    site = Scope('location', owner=owner, variables=cache.copy(),
+                                 modifiers={modifier: 6.21451})
+                    owner.locations.append(site)
+                    site.buildings = ['estate_type:clergy_estate'] * 2
+                    for action in hook:
+                        rt.pulse(action.key, site)
+                    self.assertAlmostEqual(site.variables[SIZE], expected_size)
+                    self.assertAlmostEqual(site.modifiers[modifier], expected_size)
+                    if final in cache:
+                        self.assertEqual(site.variables[final], cache.get(raw, cache[final]))
+                        self.assertNotIn('sol_needs_monthly_recalc', owner.variables)
+                        self.assertNotIn('sol_location_estate_building_maintenance_clergy', site.variables)
+                    else:
+                        self.assertEqual(site.variables['sol_location_estate_building_maintenance_clergy'], 2)
+                        self.assertEqual(owner.variables['sol_needs_monthly_recalc'], 1)
+                    self.assertFalse(rt.local_context)
 
     def test_owner_change_only_repairs_transferred_land(self):
         for target in TARGETS:

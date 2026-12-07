@@ -142,6 +142,8 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
                     country.locations.append(loc)
                 if force_maps:
                     country.locations.append(Scope('location', owner=country, market=empty))
+                while len(country.locations) < 5:
+                    country.locations.append(Scope('location', owner=country))
                 rt.run('sol_refresh_country_substitution', country)
                 self.assertFalse(rt.local_context)
                 self.assertFalse(any(k.startswith(('sol_engel_adjusted_', 'sol_sub_market_population_')) for k, _ in rt.maps))

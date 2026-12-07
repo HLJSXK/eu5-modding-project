@@ -72,7 +72,7 @@ class JtgExecution(unittest.TestCase):
 
         rt = LegacyRuntime()
         rt.globals['sol_market_substitution_initialized'] = 2.
-        country = Scope("country")
+        country = Scope("country", human=False)
         market = rt.market({g: 1 for g in rt.prices if g not in jtg.EXPECTED_DEMAND_GOODS})
         country.locations = [Scope("location", owner=country, market=market, pops={"nobles": 100})]
         rt.run("sol_refresh_country_substitution", country)

@@ -548,13 +548,13 @@ class SubstitutionTests(unittest.TestCase):
                         cleaned = re.sub(r'(?:has_variable|remove_variable) = sol_sub_external_\w+', '', body)
                         self.assertNotIn('sol_sub_external_', cleaned, path)
                         continue
-                    if block == 'sol_refresh_country_substitution':
+                    if block == 'sol_refresh_full_country_substitution':
                         active = set(re.findall(r'set_local_variable = \{ name = sol_sub_external_(\w+) ', body))
                         self.assertEqual(active, set(re.findall(r'remove_local_variable = sol_sub_external_(\w+)', body)))
                         goods.update(active - {'read'})
                         self.assertNotRegex(body, r'\b(?:var:|set_variable = \{ name = )sol_sub_external_')
                 # Any other reference (including a GUI getter or script value) is a new consumer.
-                for block in ('sol_retire_country_scratch', 'sol_refresh_country_substitution'):
+                for block in ('sol_retire_country_scratch', 'sol_refresh_full_country_substitution'):
                     source = re.sub(r'(?ms)^(?:REPLACE:)?' + block + r' = \{.*?^\}', '', source)
                 source = re.sub(r'(?m)^\s*remove_variable = sol_sub_external_\w+\s*$', '', source)
                 self.assertNotIn('sol_sub_external_', source, path)
@@ -776,7 +776,7 @@ class SubstitutionTests(unittest.TestCase):
         rt, country, loc = self.fixture({'cloth': 1})
         # Execute the emitted per-good publication block on exact signed boundary
         # inputs, independent of floating-point group allocations in this fixture.
-        refresh = rt.effects['sol_refresh_country_substitution']
+        refresh = rt.effects['sol_refresh_full_country_substitution']
         def writes(node, name):
             return node.key == 'set_variable' and any(n.key == 'name' and n.value == name for n in node.value)
         start = next(i for i, n in enumerate(refresh) if writes(n, 'sol_sub_size_cloth'))
@@ -989,7 +989,7 @@ class SubstitutionTests(unittest.TestCase):
                 for line in localization.splitlines()[1:]:
                     self.assertRegex(line, r'^ [A-Za-z0-9_]+: "[^"\r\n]+"$')
         pp = (ROOT / 'src/sol_pp_compatibility_submod/in_game/common/scripted_effects/zz_A_SOL_economy_effects.txt').read_text(encoding='utf-8-sig')
-        refresh = next(n for n in parse(pp) if n.key == 'REPLACE:sol_refresh_country_substitution')
+        refresh = next(n for n in parse(pp) if n.key == 'REPLACE:sol_refresh_full_country_substitution')
         body = repr(refresh.value)
         self.assertNotIn('sol_sub_neutral_lumber', body)
         self.assertNotIn('sol_sub_multiplier_victuals', pp)

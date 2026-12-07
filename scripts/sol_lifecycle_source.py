@@ -75,6 +75,11 @@ def lifecycle_outputs(common, standalone):
 				sol_count_location_estate_buildings = yes
 				owner = {{ set_variable = {{ name = sol_needs_monthly_recalc value = 1 days = 62 }} }}
 			}}
+			else_if = {{
+				limit = {{ has_variable = sol_location_raw_demand_scale }}
+				set_variable = {{ name = sol_location_final_demand_scale value = var:sol_location_raw_demand_scale }}
+				set_variable = {{ name = sol_location_pop_demand_modifier_size value = {{ value = var:sol_location_raw_demand_scale subtract = 1 }} }}
+			}}
 			sol_apply_cached_location_modifiers = yes
 		}}
 	}}

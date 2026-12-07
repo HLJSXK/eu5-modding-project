@@ -73,6 +73,11 @@ sol_repair_location_modifiers_on_owner_change = {
 				sol_count_location_estate_buildings = yes
 				owner = { set_variable = { name = sol_needs_monthly_recalc value = 1 days = 62 } }
 			}
+			else_if = {
+				limit = { has_variable = sol_location_raw_demand_scale }
+				set_variable = { name = sol_location_final_demand_scale value = var:sol_location_raw_demand_scale }
+				set_variable = { name = sol_location_pop_demand_modifier_size value = { value = var:sol_location_raw_demand_scale subtract = 1 } }
+			}
 			sol_apply_cached_location_modifiers = yes
 		}
 	}
@@ -118,8 +123,7 @@ sol_estate_building_maintenance_yearly_pulse = {
 ### ============================================================
 ### SECTION: GDP to Development
 ### ============================================================
-# Applies a yearly location modifier sized by local_gdp.
-# Gated by sol_gdp_dev_is_on (CMM toggle).
+# Locations with no positive potential tax base let the previous year's bonus expire.
 
 gdp_to_development_pulse = {
 	trigger = {
@@ -128,14 +132,13 @@ gdp_to_development_pulse = {
 		sol_gdp_dev_is_on = yes
 	}
 	effect = {
-		every_province = {
-			every_location_in_province = {
-				add_location_modifier = {
-					modifier = gdp_to_development_modifier
-					years = 1
-					mode = replace
-					size = local_gdp
-				}
+		every_owned_location = {
+			limit = { is_land = yes location_potential_tax_base > 0 }
+			add_location_modifier = {
+				modifier = gdp_to_development_modifier
+				years = 1
+				mode = replace
+				size = location_potential_tax_base
 			}
 		}
 	}

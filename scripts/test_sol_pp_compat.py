@@ -106,6 +106,8 @@ class PPCompatibilityTests(unittest.TestCase):
         for effect in ("sol_refresh_country_substitution", "sol_clear_country_substitution"):
             body = pp._find_named_block_in_text(effects, "REPLACE:" + effect, str(pp.EFFECTS_OUTPUT))
             self.assertIn("remove_variable = sol_sub_size_lumber", body)
+        for effect in ("sol_refresh_full_country_substitution", "sol_clear_country_substitution"):
+            body = pp._find_named_block_in_text(effects, "REPLACE:" + effect, str(pp.EFFECTS_OUTPUT))
             self.assertIn("remove_variable = sol_sub_size_silk", body)
         self.assertNotIn("silk", (ROOT / "data/goods_weights.csv").read_text(encoding="utf-8"))
         for target in ("stable", "sol_standalone"):
@@ -211,6 +213,12 @@ class PPCompatibilityTests(unittest.TestCase):
         outputs = pp._render_outputs()
         for path in (pp.EFFECTS_OUTPUT, pp.LOCATION_GUI_OUTPUT, pp.SITUATION_GUI_OUTPUT):
             text = outputs[path]
+            if path == pp.EFFECTS_OUTPUT:
+                # The retired good is referenced once to clear old save data.
+                cleanup = pp._find_named_block_in_text(text, "REPLACE:sol_clear_country_substitution", str(path))
+                removal = "remove_variable = sol_good_effective_lumber"
+                self.assertEqual(cleanup.count(removal), 1)
+                text = text.replace(cleanup, cleanup.replace(removal, ""), 1)
             self.assertNotIn("sol_substitute_lumber", text)
             self.assertNotIn("sol_good_effective_lumber", text)
         self.assertNotIn("@lumber!", outputs[pp.LOCATION_GUI_OUTPUT])

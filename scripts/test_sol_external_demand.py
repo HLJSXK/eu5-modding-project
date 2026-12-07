@@ -43,8 +43,8 @@ class ExternalDemandTests(unittest.TestCase):
     def test_generated_external_multipliers_cache_refresh_and_disabled_lifecycle(self):
         rows = _load_good_rows()
         rt = Runtime(rows)
-        effect = parse(render_location_spending([("soap", 1, {p: 1 for p in POPS})], external_goods=("soap",)))[0]
-        rt.effects[effect.key] = effect.value
+        effects = parse(render_location_spending([("soap", 1, {p: 1 for p in POPS})], external_goods=("soap",)))
+        rt.effects.update((effect.key, effect.value) for effect in effects)
         country = Scope("country", external={"soap": .25})
         market = rt.market(dict.fromkeys(CORE, 1))
         loc = Scope("location", owner=country, market=market)

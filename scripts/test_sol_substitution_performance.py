@@ -152,7 +152,7 @@ class PerformanceTests(unittest.TestCase):
         rt = CadenceRuntime("stable")
         m = rt.market(dict.fromkeys(CORE, 1.) | {"cloth": .5})
         c = Scope("country", human=False, external={"cloth": -.75})
-        c.locations = [Scope("location", owner=c, market=m, pops=dict.fromkeys(POPS, 2))]
+        c.locations = [Scope("location", owner=c, market=m, pops=dict.fromkeys(POPS, 2)) for _ in range(5)]
         rt.countries = [c]
         rt.run("sol_refresh_country_substitution", c)
         self.assertNotEqual(rt.auto_strength("cloth", c), 0)

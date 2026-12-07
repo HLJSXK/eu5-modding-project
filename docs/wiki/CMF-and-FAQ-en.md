@@ -22,7 +22,7 @@ All settings in **Standard of Living** (except `SOL Standalone`, which runs with
 | **SOL-Economic Balance** | `Stabilization cost discount` | Slider (`−20%..0%`, step `1%`) | **`−5%`** | Maximum stability investment discount scaled by cultural tradition |
 | **SOL-Economic Balance** | `Diplomatic cost adjustment` | Slider (`−20%..0%`, step `1%`) | **`−5%`** | Diplomatic spending adjustment scaled by used diplomatic capacity |
 | **SOL-Economic Balance** | `Difficulty tax nerf` | Toggle | **ON** | Halves vanilla tax bonuses on AI Hard/Very Hard and Player Easy/Very Easy |
-| **SOL-Economic Balance** | `GDP-to-development` | Toggle | **ON** | Grants annual local monthly-development growth scaled by local GDP |
+| **SOL-Economic Balance** | `GDP-to-development` | Toggle | **ON** | Updates monthly development growth each year based on local potential tax base |
 | **SOL-Economic Balance** | `AI prosperity recovery` | Slider (`0%..2.0%`, step `0.1%`) | **`0.5%`** | Grants AI countries devastation recovery (`0%` disables) |
 | **SOL-War Acceleration** | `Enable SOL-War Acceleration?` | Toggle | **ON** | Master switch for trigger-gated war exhaustion rules below |
 | **SOL-War Acceleration** | `Higher war exhaustion` | Toggle | **ON** | Adds `+0.2` monthly war exhaustion while your capital is occupied during war |
