@@ -10,6 +10,21 @@ sol_obs_display_total_locations = {
 	}
 }
 
+sol_obs_spread_40_threshold = {
+	value = num_locations
+	multiply = 0.40
+}
+
+sol_obs_spread_20_threshold = {
+	value = num_locations
+	multiply = 0.20
+}
+
+sol_obs_spread_35_threshold = {
+	value = num_locations
+	multiply = 0.35
+}
+
 sol_obs_outcome_age_coffee = {
 	value = 0
 	if = {
@@ -118,11 +133,29 @@ sol_obs_display_hot20_coffee = {
 		limit = {
 			exists = this
 			has_variable = sol_obs_hot20_coffee
+			num_locations > 0
 		}
 		value = var:sol_obs_hot20_coffee
 		min = 0
-		max = sol_obs_display_total_locations
+		max = num_locations
 	}
+}
+
+sol_obs_display_hot20_share_coffee = {
+	value = 0
+	if = {
+		limit = {
+			exists = this
+			has_variable = sol_obs_hot20_coffee
+			num_locations > 0
+		}
+		value = var:sol_obs_hot20_coffee
+		min = 0
+		max = num_locations
+		divide = num_locations
+	}
+	min = 0
+	max = 1
 }
 
 sol_obs_display_hot45_coffee = {
@@ -131,17 +164,60 @@ sol_obs_display_hot45_coffee = {
 		limit = {
 			exists = this
 			has_variable = sol_obs_hot45_coffee
+			has_variable = sol_obs_hot20_coffee
+			num_locations > 0
 		}
 		value = var:sol_obs_hot45_coffee
 		min = 0
-		max = sol_obs_display_hot20_coffee
+		max = {
+			value = var:sol_obs_hot20_coffee
+			min = 0
+			max = num_locations
+		}
 	}
 }
 
-sol_obs_display_hot20_only_coffee = {
-	value = sol_obs_display_hot20_coffee
-	subtract = sol_obs_display_hot45_coffee
+sol_obs_display_hot45_share_coffee = {
+	value = 0
+	if = {
+		limit = {
+			exists = this
+			has_variable = sol_obs_hot45_coffee
+			has_variable = sol_obs_hot20_coffee
+			num_locations > 0
+		}
+		value = var:sol_obs_hot45_coffee
+		min = 0
+		max = {
+			value = var:sol_obs_hot20_coffee
+			min = 0
+			max = num_locations
+		}
+		divide = num_locations
+	}
 	min = 0
+	max = 1
+}
+
+sol_obs_display_hot20_only_coffee = {
+	value = 0
+	if = {
+		limit = {
+			exists = this
+			has_variable = sol_obs_hot20_coffee
+			num_locations > 0
+		}
+		value = var:sol_obs_hot20_coffee
+		min = 0
+		max = num_locations
+		if = {
+			limit = {
+				has_variable = sol_obs_hot45_coffee
+			}
+			subtract = { value = var:sol_obs_hot45_coffee min = 0 }
+		}
+		min = 0
+	}
 }
 
 sol_obs_display_cold_locations_coffee = {
@@ -152,7 +228,16 @@ sol_obs_display_cold_locations_coffee = {
 			num_locations > 0
 		}
 		value = num_locations
-		subtract = sol_obs_display_hot20_coffee
+		if = {
+			limit = {
+				has_variable = sol_obs_hot20_coffee
+			}
+			subtract = {
+				value = var:sol_obs_hot20_coffee
+				min = 0
+				max = num_locations
+			}
+		}
 		min = 0
 	}
 }
@@ -186,58 +271,32 @@ sol_obs_display_sub_multiplier_coffee = {
 	if = {
 		limit = {
 			exists = this
-			has_variable = sol_obs_outcome_coffee
 		}
 		if = {
 			limit = {
-				exists = this
-				var:sol_obs_outcome_coffee = -1
+				has_variable = sol_obs_outcome_coffee
 			}
-			value = 0.5
+			if = {
+				limit = {
+					var:sol_obs_outcome_coffee = -1
+				}
+				value = 0.5
+			}
+			else_if = {
+				limit = {
+					var:sol_obs_outcome_coffee = 1
+				}
+				value = 2.0
+			}
 		}
 		else_if = {
 			limit = {
-				exists = this
-				var:sol_obs_outcome_coffee = 1
+				has_variable = sol_obs_hot20_coffee
+				var:sol_obs_hot20_coffee > 0
 			}
-			value = 2.0
+			add = sol_obs_wave_demand_size_coffee
 		}
 	}
-	else_if = {
-		limit = {
-			exists = this
-			sol_obs_hot20_coffee > 0
-		}
-		add = sol_obs_wave_demand_size_coffee
-	}
-}
-
-sol_obs_display_hot20_share_coffee = {
-	value = 0
-	if = {
-		limit = {
-			exists = this
-			num_locations > 0
-		}
-		value = sol_obs_display_hot20_coffee
-		divide = num_locations
-	}
-	min = 0
-	max = 1
-}
-
-sol_obs_display_hot45_share_coffee = {
-	value = 0
-	if = {
-		limit = {
-			exists = this
-			num_locations > 0
-		}
-		value = sol_obs_display_hot45_coffee
-		divide = num_locations
-	}
-	min = 0
-	max = 1
 }
 
 sol_obs_wave_demand_size_coffee = {
@@ -300,14 +359,31 @@ sol_obs_display_market_price_coffee = {
 	min = 0
 }
 
+sol_obs_market_positive_demand_fulfillment_coffee = {
+	value = "goods_supply_in_market(goods:coffee)"
+	min = 0
+	max = "goods_demand_in_market(goods:coffee)"
+	divide = "goods_demand_in_market(goods:coffee)"
+	min = 0
+	max = 1
+}
+
 sol_obs_display_market_idle_coffee = {
 	value = 1
 	if = {
 		limit = {
 			exists = this
-			OR = { sol_obs_display_market_supply_coffee > 0 sol_obs_display_market_demand_coffee > 0 }
 		}
-		value = 0
+		capital ?= {
+			market ?= {
+				if = {
+					limit = {
+						OR = { "goods_supply_in_market(goods:coffee)" > 0 "goods_demand_in_market(goods:coffee)" > 0 }
+					}
+					value = 0
+				}
+			}
+		}
 	}
 }
 
@@ -321,19 +397,23 @@ sol_obs_display_market_fulfillment_coffee = {
 	if = {
 		limit = {
 			exists = this
-			sol_obs_display_market_demand_coffee > 0
 		}
-		value = sol_obs_display_market_supply_coffee
-		divide = sol_obs_display_market_demand_coffee
-		min = 0
-		max = 1
-	}
-	else_if = {
-		limit = {
-			exists = this
-			sol_obs_display_market_supply_coffee > 0
+		capital ?= {
+			market ?= {
+				if = {
+					limit = {
+						"goods_demand_in_market(goods:coffee)" > 0
+					}
+					value = sol_obs_market_positive_demand_fulfillment_coffee
+				}
+				else_if = {
+					limit = {
+						"goods_supply_in_market(goods:coffee)" > 0
+					}
+					value = 1
+				}
+			}
 		}
-		value = 1
 	}
 }
 
@@ -341,21 +421,32 @@ sol_obs_stance_spread_coffee = {
 	value = 0
 	if = {
 		limit = {
-			sol_obs_display_hot45_share_coffee >= 0.40
+			exists = this
+			num_locations > 0
+			has_variable = sol_obs_hot20_coffee
 		}
-		add = 0.8
-	}
-	else_if = {
-		limit = {
-			sol_obs_display_hot45_share_coffee >= 0.20
+		if = {
+			limit = {
+				has_variable = sol_obs_hot45_coffee
+				var:sol_obs_hot45_coffee >= sol_obs_spread_40_threshold
+				var:sol_obs_hot20_coffee >= sol_obs_spread_40_threshold
+			}
+			add = 0.8
 		}
-		add = 0.4
-	}
-	else_if = {
-		limit = {
-			sol_obs_display_hot20_share_coffee >= 0.35
+		else_if = {
+			limit = {
+				has_variable = sol_obs_hot45_coffee
+				var:sol_obs_hot45_coffee >= sol_obs_spread_20_threshold
+				var:sol_obs_hot20_coffee >= sol_obs_spread_20_threshold
+			}
+			add = 0.4
 		}
-		add = 0.25
+		else_if = {
+			limit = {
+				var:sol_obs_hot20_coffee >= sol_obs_spread_35_threshold
+			}
+			add = 0.25
+		}
 	}
 }
 
@@ -363,17 +454,35 @@ sol_obs_stance_market_coffee = {
 	value = 0
 	if = {
 		limit = {
-			sol_obs_display_market_supply_coffee > 0
-			sol_obs_display_market_fulfillment_coffee >= 0.85
+			exists = this
 		}
-		add = 0.2
-	}
-	else_if = {
-		limit = {
-			sol_obs_display_market_demand_coffee > 0
-			sol_obs_display_market_fulfillment_coffee < 0.35
+		capital ?= {
+			market ?= {
+				if = {
+					limit = {
+						"goods_demand_in_market(goods:coffee)" > 0
+					}
+					if = {
+						limit = {
+							sol_obs_market_positive_demand_fulfillment_coffee >= 0.85
+						}
+						add = 0.2
+					}
+					else_if = {
+						limit = {
+							sol_obs_market_positive_demand_fulfillment_coffee < 0.35
+						}
+						add = -0.3
+					}
+				}
+				else_if = {
+					limit = {
+						"goods_supply_in_market(goods:coffee)" > 0
+					}
+					add = 0.2
+				}
+			}
 		}
-		add = -0.3
 	}
 }
 
@@ -651,27 +760,45 @@ sol_obs_display_projected_outcome_coffee = {
 	if = {
 		limit = {
 			exists = this
-			sol_obs_display_stance_coffee >= 100
+			has_variable = sol_obs_stance_coffee
+			var:sol_obs_stance_coffee >= 100
 		}
 		value = 1
 	}
 	else_if = {
 		limit = {
 			exists = this
-			sol_obs_display_stance_coffee <= -100
+			has_variable = sol_obs_stance_coffee
+			var:sol_obs_stance_coffee <= -100
 		}
 		value = -1
 	}
 }
 
 sol_obs_display_active_node_coffee = {
-	value = sol_obs_display_projected_outcome_coffee
+	value = 0
 	if = {
 		limit = {
 			exists = this
 			has_variable = sol_obs_outcome_coffee
 		}
 		value = var:sol_obs_outcome_coffee
+	}
+	else_if = {
+		limit = {
+			exists = this
+			has_variable = sol_obs_stance_coffee
+			var:sol_obs_stance_coffee >= 100
+		}
+		value = 1
+	}
+	else_if = {
+		limit = {
+			exists = this
+			has_variable = sol_obs_stance_coffee
+			var:sol_obs_stance_coffee <= -100
+		}
+		value = -1
 	}
 }
 
@@ -791,11 +918,29 @@ sol_obs_display_hot20_tea = {
 		limit = {
 			exists = this
 			has_variable = sol_obs_hot20_tea
+			num_locations > 0
 		}
 		value = var:sol_obs_hot20_tea
 		min = 0
-		max = sol_obs_display_total_locations
+		max = num_locations
 	}
+}
+
+sol_obs_display_hot20_share_tea = {
+	value = 0
+	if = {
+		limit = {
+			exists = this
+			has_variable = sol_obs_hot20_tea
+			num_locations > 0
+		}
+		value = var:sol_obs_hot20_tea
+		min = 0
+		max = num_locations
+		divide = num_locations
+	}
+	min = 0
+	max = 1
 }
 
 sol_obs_display_hot45_tea = {
@@ -804,17 +949,60 @@ sol_obs_display_hot45_tea = {
 		limit = {
 			exists = this
 			has_variable = sol_obs_hot45_tea
+			has_variable = sol_obs_hot20_tea
+			num_locations > 0
 		}
 		value = var:sol_obs_hot45_tea
 		min = 0
-		max = sol_obs_display_hot20_tea
+		max = {
+			value = var:sol_obs_hot20_tea
+			min = 0
+			max = num_locations
+		}
 	}
 }
 
-sol_obs_display_hot20_only_tea = {
-	value = sol_obs_display_hot20_tea
-	subtract = sol_obs_display_hot45_tea
+sol_obs_display_hot45_share_tea = {
+	value = 0
+	if = {
+		limit = {
+			exists = this
+			has_variable = sol_obs_hot45_tea
+			has_variable = sol_obs_hot20_tea
+			num_locations > 0
+		}
+		value = var:sol_obs_hot45_tea
+		min = 0
+		max = {
+			value = var:sol_obs_hot20_tea
+			min = 0
+			max = num_locations
+		}
+		divide = num_locations
+	}
 	min = 0
+	max = 1
+}
+
+sol_obs_display_hot20_only_tea = {
+	value = 0
+	if = {
+		limit = {
+			exists = this
+			has_variable = sol_obs_hot20_tea
+			num_locations > 0
+		}
+		value = var:sol_obs_hot20_tea
+		min = 0
+		max = num_locations
+		if = {
+			limit = {
+				has_variable = sol_obs_hot45_tea
+			}
+			subtract = { value = var:sol_obs_hot45_tea min = 0 }
+		}
+		min = 0
+	}
 }
 
 sol_obs_display_cold_locations_tea = {
@@ -825,7 +1013,16 @@ sol_obs_display_cold_locations_tea = {
 			num_locations > 0
 		}
 		value = num_locations
-		subtract = sol_obs_display_hot20_tea
+		if = {
+			limit = {
+				has_variable = sol_obs_hot20_tea
+			}
+			subtract = {
+				value = var:sol_obs_hot20_tea
+				min = 0
+				max = num_locations
+			}
+		}
 		min = 0
 	}
 }
@@ -859,58 +1056,32 @@ sol_obs_display_sub_multiplier_tea = {
 	if = {
 		limit = {
 			exists = this
-			has_variable = sol_obs_outcome_tea
 		}
 		if = {
 			limit = {
-				exists = this
-				var:sol_obs_outcome_tea = -1
+				has_variable = sol_obs_outcome_tea
 			}
-			value = 0.5
+			if = {
+				limit = {
+					var:sol_obs_outcome_tea = -1
+				}
+				value = 0.5
+			}
+			else_if = {
+				limit = {
+					var:sol_obs_outcome_tea = 1
+				}
+				value = 2.0
+			}
 		}
 		else_if = {
 			limit = {
-				exists = this
-				var:sol_obs_outcome_tea = 1
+				has_variable = sol_obs_hot20_tea
+				var:sol_obs_hot20_tea > 0
 			}
-			value = 2.0
+			add = sol_obs_wave_demand_size_tea
 		}
 	}
-	else_if = {
-		limit = {
-			exists = this
-			sol_obs_hot20_tea > 0
-		}
-		add = sol_obs_wave_demand_size_tea
-	}
-}
-
-sol_obs_display_hot20_share_tea = {
-	value = 0
-	if = {
-		limit = {
-			exists = this
-			num_locations > 0
-		}
-		value = sol_obs_display_hot20_tea
-		divide = num_locations
-	}
-	min = 0
-	max = 1
-}
-
-sol_obs_display_hot45_share_tea = {
-	value = 0
-	if = {
-		limit = {
-			exists = this
-			num_locations > 0
-		}
-		value = sol_obs_display_hot45_tea
-		divide = num_locations
-	}
-	min = 0
-	max = 1
 }
 
 sol_obs_wave_demand_size_tea = {
@@ -973,14 +1144,31 @@ sol_obs_display_market_price_tea = {
 	min = 0
 }
 
+sol_obs_market_positive_demand_fulfillment_tea = {
+	value = "goods_supply_in_market(goods:tea)"
+	min = 0
+	max = "goods_demand_in_market(goods:tea)"
+	divide = "goods_demand_in_market(goods:tea)"
+	min = 0
+	max = 1
+}
+
 sol_obs_display_market_idle_tea = {
 	value = 1
 	if = {
 		limit = {
 			exists = this
-			OR = { sol_obs_display_market_supply_tea > 0 sol_obs_display_market_demand_tea > 0 }
 		}
-		value = 0
+		capital ?= {
+			market ?= {
+				if = {
+					limit = {
+						OR = { "goods_supply_in_market(goods:tea)" > 0 "goods_demand_in_market(goods:tea)" > 0 }
+					}
+					value = 0
+				}
+			}
+		}
 	}
 }
 
@@ -994,19 +1182,23 @@ sol_obs_display_market_fulfillment_tea = {
 	if = {
 		limit = {
 			exists = this
-			sol_obs_display_market_demand_tea > 0
 		}
-		value = sol_obs_display_market_supply_tea
-		divide = sol_obs_display_market_demand_tea
-		min = 0
-		max = 1
-	}
-	else_if = {
-		limit = {
-			exists = this
-			sol_obs_display_market_supply_tea > 0
+		capital ?= {
+			market ?= {
+				if = {
+					limit = {
+						"goods_demand_in_market(goods:tea)" > 0
+					}
+					value = sol_obs_market_positive_demand_fulfillment_tea
+				}
+				else_if = {
+					limit = {
+						"goods_supply_in_market(goods:tea)" > 0
+					}
+					value = 1
+				}
+			}
 		}
-		value = 1
 	}
 }
 
@@ -1014,21 +1206,32 @@ sol_obs_stance_spread_tea = {
 	value = 0
 	if = {
 		limit = {
-			sol_obs_display_hot45_share_tea >= 0.40
+			exists = this
+			num_locations > 0
+			has_variable = sol_obs_hot20_tea
 		}
-		add = 0.8
-	}
-	else_if = {
-		limit = {
-			sol_obs_display_hot45_share_tea >= 0.20
+		if = {
+			limit = {
+				has_variable = sol_obs_hot45_tea
+				var:sol_obs_hot45_tea >= sol_obs_spread_40_threshold
+				var:sol_obs_hot20_tea >= sol_obs_spread_40_threshold
+			}
+			add = 0.8
 		}
-		add = 0.4
-	}
-	else_if = {
-		limit = {
-			sol_obs_display_hot20_share_tea >= 0.35
+		else_if = {
+			limit = {
+				has_variable = sol_obs_hot45_tea
+				var:sol_obs_hot45_tea >= sol_obs_spread_20_threshold
+				var:sol_obs_hot20_tea >= sol_obs_spread_20_threshold
+			}
+			add = 0.4
 		}
-		add = 0.25
+		else_if = {
+			limit = {
+				var:sol_obs_hot20_tea >= sol_obs_spread_35_threshold
+			}
+			add = 0.25
+		}
 	}
 }
 
@@ -1036,17 +1239,35 @@ sol_obs_stance_market_tea = {
 	value = 0
 	if = {
 		limit = {
-			sol_obs_display_market_supply_tea > 0
-			sol_obs_display_market_fulfillment_tea >= 0.85
+			exists = this
 		}
-		add = 0.2
-	}
-	else_if = {
-		limit = {
-			sol_obs_display_market_demand_tea > 0
-			sol_obs_display_market_fulfillment_tea < 0.35
+		capital ?= {
+			market ?= {
+				if = {
+					limit = {
+						"goods_demand_in_market(goods:tea)" > 0
+					}
+					if = {
+						limit = {
+							sol_obs_market_positive_demand_fulfillment_tea >= 0.85
+						}
+						add = 0.2
+					}
+					else_if = {
+						limit = {
+							sol_obs_market_positive_demand_fulfillment_tea < 0.35
+						}
+						add = -0.3
+					}
+				}
+				else_if = {
+					limit = {
+						"goods_supply_in_market(goods:tea)" > 0
+					}
+					add = 0.2
+				}
+			}
 		}
-		add = -0.3
 	}
 }
 
@@ -1324,27 +1545,45 @@ sol_obs_display_projected_outcome_tea = {
 	if = {
 		limit = {
 			exists = this
-			sol_obs_display_stance_tea >= 100
+			has_variable = sol_obs_stance_tea
+			var:sol_obs_stance_tea >= 100
 		}
 		value = 1
 	}
 	else_if = {
 		limit = {
 			exists = this
-			sol_obs_display_stance_tea <= -100
+			has_variable = sol_obs_stance_tea
+			var:sol_obs_stance_tea <= -100
 		}
 		value = -1
 	}
 }
 
 sol_obs_display_active_node_tea = {
-	value = sol_obs_display_projected_outcome_tea
+	value = 0
 	if = {
 		limit = {
 			exists = this
 			has_variable = sol_obs_outcome_tea
 		}
 		value = var:sol_obs_outcome_tea
+	}
+	else_if = {
+		limit = {
+			exists = this
+			has_variable = sol_obs_stance_tea
+			var:sol_obs_stance_tea >= 100
+		}
+		value = 1
+	}
+	else_if = {
+		limit = {
+			exists = this
+			has_variable = sol_obs_stance_tea
+			var:sol_obs_stance_tea <= -100
+		}
+		value = -1
 	}
 }
 
@@ -1464,11 +1703,29 @@ sol_obs_display_hot20_tobacco = {
 		limit = {
 			exists = this
 			has_variable = sol_obs_hot20_tobacco
+			num_locations > 0
 		}
 		value = var:sol_obs_hot20_tobacco
 		min = 0
-		max = sol_obs_display_total_locations
+		max = num_locations
 	}
+}
+
+sol_obs_display_hot20_share_tobacco = {
+	value = 0
+	if = {
+		limit = {
+			exists = this
+			has_variable = sol_obs_hot20_tobacco
+			num_locations > 0
+		}
+		value = var:sol_obs_hot20_tobacco
+		min = 0
+		max = num_locations
+		divide = num_locations
+	}
+	min = 0
+	max = 1
 }
 
 sol_obs_display_hot45_tobacco = {
@@ -1477,17 +1734,60 @@ sol_obs_display_hot45_tobacco = {
 		limit = {
 			exists = this
 			has_variable = sol_obs_hot45_tobacco
+			has_variable = sol_obs_hot20_tobacco
+			num_locations > 0
 		}
 		value = var:sol_obs_hot45_tobacco
 		min = 0
-		max = sol_obs_display_hot20_tobacco
+		max = {
+			value = var:sol_obs_hot20_tobacco
+			min = 0
+			max = num_locations
+		}
 	}
 }
 
-sol_obs_display_hot20_only_tobacco = {
-	value = sol_obs_display_hot20_tobacco
-	subtract = sol_obs_display_hot45_tobacco
+sol_obs_display_hot45_share_tobacco = {
+	value = 0
+	if = {
+		limit = {
+			exists = this
+			has_variable = sol_obs_hot45_tobacco
+			has_variable = sol_obs_hot20_tobacco
+			num_locations > 0
+		}
+		value = var:sol_obs_hot45_tobacco
+		min = 0
+		max = {
+			value = var:sol_obs_hot20_tobacco
+			min = 0
+			max = num_locations
+		}
+		divide = num_locations
+	}
 	min = 0
+	max = 1
+}
+
+sol_obs_display_hot20_only_tobacco = {
+	value = 0
+	if = {
+		limit = {
+			exists = this
+			has_variable = sol_obs_hot20_tobacco
+			num_locations > 0
+		}
+		value = var:sol_obs_hot20_tobacco
+		min = 0
+		max = num_locations
+		if = {
+			limit = {
+				has_variable = sol_obs_hot45_tobacco
+			}
+			subtract = { value = var:sol_obs_hot45_tobacco min = 0 }
+		}
+		min = 0
+	}
 }
 
 sol_obs_display_cold_locations_tobacco = {
@@ -1498,7 +1798,16 @@ sol_obs_display_cold_locations_tobacco = {
 			num_locations > 0
 		}
 		value = num_locations
-		subtract = sol_obs_display_hot20_tobacco
+		if = {
+			limit = {
+				has_variable = sol_obs_hot20_tobacco
+			}
+			subtract = {
+				value = var:sol_obs_hot20_tobacco
+				min = 0
+				max = num_locations
+			}
+		}
 		min = 0
 	}
 }
@@ -1532,58 +1841,32 @@ sol_obs_display_sub_multiplier_tobacco = {
 	if = {
 		limit = {
 			exists = this
-			has_variable = sol_obs_outcome_tobacco
 		}
 		if = {
 			limit = {
-				exists = this
-				var:sol_obs_outcome_tobacco = -1
+				has_variable = sol_obs_outcome_tobacco
 			}
-			value = 0.5
+			if = {
+				limit = {
+					var:sol_obs_outcome_tobacco = -1
+				}
+				value = 0.5
+			}
+			else_if = {
+				limit = {
+					var:sol_obs_outcome_tobacco = 1
+				}
+				value = 2.0
+			}
 		}
 		else_if = {
 			limit = {
-				exists = this
-				var:sol_obs_outcome_tobacco = 1
+				has_variable = sol_obs_hot20_tobacco
+				var:sol_obs_hot20_tobacco > 0
 			}
-			value = 2.0
+			add = sol_obs_wave_demand_size_tobacco
 		}
 	}
-	else_if = {
-		limit = {
-			exists = this
-			sol_obs_hot20_tobacco > 0
-		}
-		add = sol_obs_wave_demand_size_tobacco
-	}
-}
-
-sol_obs_display_hot20_share_tobacco = {
-	value = 0
-	if = {
-		limit = {
-			exists = this
-			num_locations > 0
-		}
-		value = sol_obs_display_hot20_tobacco
-		divide = num_locations
-	}
-	min = 0
-	max = 1
-}
-
-sol_obs_display_hot45_share_tobacco = {
-	value = 0
-	if = {
-		limit = {
-			exists = this
-			num_locations > 0
-		}
-		value = sol_obs_display_hot45_tobacco
-		divide = num_locations
-	}
-	min = 0
-	max = 1
 }
 
 sol_obs_wave_demand_size_tobacco = {
@@ -1646,14 +1929,31 @@ sol_obs_display_market_price_tobacco = {
 	min = 0
 }
 
+sol_obs_market_positive_demand_fulfillment_tobacco = {
+	value = "goods_supply_in_market(goods:tobacco)"
+	min = 0
+	max = "goods_demand_in_market(goods:tobacco)"
+	divide = "goods_demand_in_market(goods:tobacco)"
+	min = 0
+	max = 1
+}
+
 sol_obs_display_market_idle_tobacco = {
 	value = 1
 	if = {
 		limit = {
 			exists = this
-			OR = { sol_obs_display_market_supply_tobacco > 0 sol_obs_display_market_demand_tobacco > 0 }
 		}
-		value = 0
+		capital ?= {
+			market ?= {
+				if = {
+					limit = {
+						OR = { "goods_supply_in_market(goods:tobacco)" > 0 "goods_demand_in_market(goods:tobacco)" > 0 }
+					}
+					value = 0
+				}
+			}
+		}
 	}
 }
 
@@ -1667,19 +1967,23 @@ sol_obs_display_market_fulfillment_tobacco = {
 	if = {
 		limit = {
 			exists = this
-			sol_obs_display_market_demand_tobacco > 0
 		}
-		value = sol_obs_display_market_supply_tobacco
-		divide = sol_obs_display_market_demand_tobacco
-		min = 0
-		max = 1
-	}
-	else_if = {
-		limit = {
-			exists = this
-			sol_obs_display_market_supply_tobacco > 0
+		capital ?= {
+			market ?= {
+				if = {
+					limit = {
+						"goods_demand_in_market(goods:tobacco)" > 0
+					}
+					value = sol_obs_market_positive_demand_fulfillment_tobacco
+				}
+				else_if = {
+					limit = {
+						"goods_supply_in_market(goods:tobacco)" > 0
+					}
+					value = 1
+				}
+			}
 		}
-		value = 1
 	}
 }
 
@@ -1687,21 +1991,32 @@ sol_obs_stance_spread_tobacco = {
 	value = 0
 	if = {
 		limit = {
-			sol_obs_display_hot45_share_tobacco >= 0.40
+			exists = this
+			num_locations > 0
+			has_variable = sol_obs_hot20_tobacco
 		}
-		add = 0.8
-	}
-	else_if = {
-		limit = {
-			sol_obs_display_hot45_share_tobacco >= 0.20
+		if = {
+			limit = {
+				has_variable = sol_obs_hot45_tobacco
+				var:sol_obs_hot45_tobacco >= sol_obs_spread_40_threshold
+				var:sol_obs_hot20_tobacco >= sol_obs_spread_40_threshold
+			}
+			add = 0.8
 		}
-		add = 0.4
-	}
-	else_if = {
-		limit = {
-			sol_obs_display_hot20_share_tobacco >= 0.35
+		else_if = {
+			limit = {
+				has_variable = sol_obs_hot45_tobacco
+				var:sol_obs_hot45_tobacco >= sol_obs_spread_20_threshold
+				var:sol_obs_hot20_tobacco >= sol_obs_spread_20_threshold
+			}
+			add = 0.4
 		}
-		add = 0.25
+		else_if = {
+			limit = {
+				var:sol_obs_hot20_tobacco >= sol_obs_spread_35_threshold
+			}
+			add = 0.25
+		}
 	}
 }
 
@@ -1709,17 +2024,35 @@ sol_obs_stance_market_tobacco = {
 	value = 0
 	if = {
 		limit = {
-			sol_obs_display_market_supply_tobacco > 0
-			sol_obs_display_market_fulfillment_tobacco >= 0.85
+			exists = this
 		}
-		add = 0.2
-	}
-	else_if = {
-		limit = {
-			sol_obs_display_market_demand_tobacco > 0
-			sol_obs_display_market_fulfillment_tobacco < 0.35
+		capital ?= {
+			market ?= {
+				if = {
+					limit = {
+						"goods_demand_in_market(goods:tobacco)" > 0
+					}
+					if = {
+						limit = {
+							sol_obs_market_positive_demand_fulfillment_tobacco >= 0.85
+						}
+						add = 0.2
+					}
+					else_if = {
+						limit = {
+							sol_obs_market_positive_demand_fulfillment_tobacco < 0.35
+						}
+						add = -0.3
+					}
+				}
+				else_if = {
+					limit = {
+						"goods_supply_in_market(goods:tobacco)" > 0
+					}
+					add = 0.2
+				}
+			}
 		}
-		add = -0.3
 	}
 }
 
@@ -2003,27 +2336,45 @@ sol_obs_display_projected_outcome_tobacco = {
 	if = {
 		limit = {
 			exists = this
-			sol_obs_display_stance_tobacco >= 100
+			has_variable = sol_obs_stance_tobacco
+			var:sol_obs_stance_tobacco >= 100
 		}
 		value = 1
 	}
 	else_if = {
 		limit = {
 			exists = this
-			sol_obs_display_stance_tobacco <= -100
+			has_variable = sol_obs_stance_tobacco
+			var:sol_obs_stance_tobacco <= -100
 		}
 		value = -1
 	}
 }
 
 sol_obs_display_active_node_tobacco = {
-	value = sol_obs_display_projected_outcome_tobacco
+	value = 0
 	if = {
 		limit = {
 			exists = this
 			has_variable = sol_obs_outcome_tobacco
 		}
 		value = var:sol_obs_outcome_tobacco
+	}
+	else_if = {
+		limit = {
+			exists = this
+			has_variable = sol_obs_stance_tobacco
+			var:sol_obs_stance_tobacco >= 100
+		}
+		value = 1
+	}
+	else_if = {
+		limit = {
+			exists = this
+			has_variable = sol_obs_stance_tobacco
+			var:sol_obs_stance_tobacco <= -100
+		}
+		value = -1
 	}
 }
 

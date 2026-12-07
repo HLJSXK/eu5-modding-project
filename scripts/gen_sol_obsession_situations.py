@@ -592,34 +592,50 @@ def guarded_value(field, variable, *operations, default=0, global_=False):
                       f"value = {prefix}var:{variable}", *operations))
 
 
+def spread_display_values(good):
+    hot20 = obs(f"hot20_{good}")
+    hot45 = obs(f"hot45_{good}")
+    landed = "exists = this\nnum_locations > 0"
+    has_hot20 = f"has_variable = {hot20}"
+    has_hot45 = f"has_variable = {hot45}"
+    hot20_ops = (f"value = var:{hot20}", "min = 0", "max = num_locations")
+    hot45_ops = (f"value = var:{hot45}", "min = 0", block("max", *hot20_ops))
+    for field, ops, guards in (
+        ("hot20", hot20_ops, has_hot20),
+        ("hot45", hot45_ops, f"{has_hot45}\n{has_hot20}"),
+    ):
+        limit = f"exists = this\n{guards}\nnum_locations > 0"
+        yield block(obs(f"display_{field}_{good}"), "value = 0", when(limit, *ops))
+        yield block(obs(f"display_{field}_share_{good}"), "value = 0",
+                    when(limit, *ops, "divide = num_locations"), "min = 0", "max = 1")
+    # max(hot20 - max(raw hot45, 0), 0) also subtracts at most hot20.
+    yield block(obs(f"display_hot20_only_{good}"), "value = 0",
+                when(f"exists = this\n{has_hot20}\nnum_locations > 0", *hot20_ops,
+                     when(has_hot45, inline("subtract", f"value = var:{hot45} min = 0")),
+                     "min = 0"))
+    yield block(obs(f"display_cold_locations_{good}"), "value = 1",
+                when(landed, "value = num_locations", when(has_hot20, block("subtract", *hot20_ops)), "min = 0"))
+
+
 def display_values(good):
     for field in (*WORLD_COUNTERS, "stance", "policy", "outcome"):
         yield guarded_value(f"{field}_{good}", obs(f"{field}_{good}"),
                             default=3 if field == "outcome" else 0,
                             global_=field in WORLD_COUNTERS)
-    hot = obs(f"display_hot20_{good}")
-    established = obs(f"display_hot45_{good}")
     # Cached counts can outlive an ownership change until the monthly refresh.
-    yield guarded_value(f"hot20_{good}", obs(f"hot20_{good}"), "min = 0", "max = sol_obs_display_total_locations")
-    yield guarded_value(f"hot45_{good}", obs(f"hot45_{good}"), "min = 0", f"max = {hot}")
-    yield block(obs(f"display_hot20_only_{good}"), f"value = {hot}", f"subtract = {established}", "min = 0")
-    yield block(obs(f"display_cold_locations_{good}"), "value = 1",
-                when("exists = this\nnum_locations > 0",
-                     "value = num_locations", f"subtract = {hot}", "min = 0"))
+    yield from spread_display_values(good)
     yield guarded_value(f"wave_years_{good}", obs(f"wave_months_{good}"), "divide = 12")
     yield guarded_value(f"sit_years_{good}", obs(f"sit_age_{good}"), "divide = 12", global_=True)
     outcome = f"sol_obs_outcome_{good}"
     resolved = f"exists = this\nhas_variable = {outcome}"
+    hot20 = obs(f"hot20_{good}")
     yield block(obs(f"display_sub_multiplier_{good}"), "value = 1",
-                when(resolved,
-                     when(f"exists = this\nvar:{outcome} = -1", "value = 0.5"),
-                     when(f"exists = this\nvar:{outcome} = 1", "value = 2.0", key="else_if")),
-                when(f"exists = this\nsol_obs_hot20_{good} > 0",
-                     f"add = sol_obs_wave_demand_size_{good}", key="else_if"))
-    for threshold, count in (("hot20", hot), ("hot45", established)):
-        yield block(obs(f"display_{threshold}_share_{good}"), "value = 0",
-                    when("exists = this\nnum_locations > 0", f"value = {count}", "divide = num_locations"),
-                    "min = 0", "max = 1")
+                when("exists = this",
+                     when(f"has_variable = {outcome}",
+                          when(f"var:{outcome} = -1", "value = 0.5"),
+                          when(f"var:{outcome} = 1", "value = 2.0", key="else_if")),
+                     when(f"has_variable = {hot20}\nvar:{hot20} > 0",
+                          f"add = sol_obs_wave_demand_size_{good}", key="else_if")))
     yield block(obs(f"wave_demand_size_{good}"), "value = 0",
                 when("exists = this", f"value = {obs(f'display_hot20_share_{good}')}",
                      block("add", f"value = {obs(f'display_hot45_share_{good}')}", "multiply = 1.5"),
@@ -627,25 +643,26 @@ def display_values(good):
     yield from market_display_values(good)
     yield from stance_values(good)
     yield from ai_policy_values(good)
-    stance = f"sol_obs_display_stance_{good}"
-    projected = f"sol_obs_display_projected_outcome_{good}"
-    yield block(projected, "value = 0",
-                when(f"exists = this\n{stance} >= {STANCE_THRESHOLD}", "value = 1"),
-                when(f"exists = this\n{stance} <= {-STANCE_THRESHOLD}", "value = -1", key="else_if"))
-    yield block(f"sol_obs_display_active_node_{good}", f"value = {projected}",
-                when(resolved, f"value = var:{outcome}"))
+    stance = f"sol_obs_stance_{good}"
+    has_stance = f"exists = this\nhas_variable = {stance}"
+    positive = f"{has_stance}\nvar:{stance} >= {STANCE_THRESHOLD}"
+    negative = when(f"{has_stance}\nvar:{stance} <= {-STANCE_THRESHOLD}", "value = -1", key="else_if")
+    yield block(f"sol_obs_display_projected_outcome_{good}", "value = 0", when(positive, "value = 1"), negative)
+    yield block(f"sol_obs_display_active_node_{good}", "value = 0",
+                when(resolved, f"value = var:{outcome}"), when(positive, "value = 1", key="else_if"), negative)
     for side, sign in (("left", -1), ("right", 1)):
         yield block(f"sol_obs_display_track_{side}_{good}", "value = 0",
                     when(resolved, when(f"var:{outcome} = {sign}", "value = 1")),
-                    block("else", f"value = {stance}", f"divide = {sign * STANCE_THRESHOLD}"),
+                    block("else", f"value = sol_obs_display_stance_{good}", f"divide = {sign * STANCE_THRESHOLD}"),
                     "min = 0", "max = 1")
 
 
 def stance_values(good):
-    hot = obs(f"display_hot20_share_{good}")
-    established = obs(f"display_hot45_share_{good}")
-    supply, demand, fulfillment = (obs(f"display_market_{field}_{good}")
-                                   for field in ("supply", "demand", "fulfillment"))
+    hot20 = obs(f"hot20_{good}")
+    hot45 = obs(f"hot45_{good}")
+    supply = market_good("supply", good)
+    demand = market_good("demand", good)
+    fraction = obs(f"market_positive_demand_fulfillment_{good}")
     affinity = obs(f"affinity_{good}")
     stance = obs(f"stance_{good}")
     natural = obs(f"natural_stance_{good}")
@@ -655,13 +672,26 @@ def stance_values(good):
     resistance = f"{affinity} < 0.9"
     if good in DRINKS:
         resistance = inline("OR", f"{resistance} sol_obs_wine_background = yes")
+    # A positive threshold <= 1 is met by the clamped hot45 share iff both raw
+    # counts meet it. Multiplying an integer location count by these thresholds
+    # is exact, and truncating the old ratio cannot move it across the threshold.
+    def at_least(count, threshold):
+        return f"var:{count} >= sol_obs_spread_{threshold}_threshold"
+
+    def established_at_least(threshold):
+        return f"has_variable = {hot45}\n{at_least(hot45, threshold)}\n{at_least(hot20, threshold)}"
+
     yield block(spread, "value = 0",
-                when(f"{established} >= 0.40", "add = 0.8"),
-                when(f"{established} >= 0.20", "add = 0.4", key="else_if"),
-                when(f"{hot} >= 0.35", "add = 0.25", key="else_if"))
-    yield block(market, "value = 0",
-                when(f"{supply} > 0\n{fulfillment} >= 0.85", "add = 0.2"),
-                when(f"{demand} > 0\n{fulfillment} < 0.35", "add = -0.3", key="else_if"))
+                when(f"exists = this\nnum_locations > 0\nhas_variable = {hot20}",
+                     when(established_at_least(40), "add = 0.8"),
+                     when(established_at_least(20), "add = 0.4", key="else_if"),
+                     when(at_least(hot20, 35), "add = 0.25", key="else_if")))
+    # With positive demand, meeting 0.85 already implies positive supply.
+    yield block(market, "value = 0", capital_market(
+        when(f"{demand} > 0",
+             when(f"{fraction} >= 0.85", "add = 0.2"),
+             when(f"{fraction} < 0.35", "add = -0.3", key="else_if")),
+        when(f"{supply} > 0", "add = 0.2", key="else_if")))
     yield block(culture, "value = 0",
                 when("exists = this",
                      when(f"capital ?= {{ {affinity} >= 1.4 }}", "add = 0.3"),
@@ -737,24 +767,32 @@ def outcome_age(good):
                  when(f"exists = this\nhas_variable = {month}", "value = sol_obs_clock", f"subtract = var:{month}"))
 
 
+def capital_market(*body):
+    return when("exists = this", block("capital ?=", block("market ?=", *body)))
+
+
+def market_good(field, good):
+    return f'"goods_{field}_in_market(goods:{good})"'
+
+
 def market_display_values(good):
     for field, accessor in (("supply", "goods_supply_in_market"), ("demand", "goods_demand_in_market"),
                             ("price", "market_price")):
         yield block(obs(f"display_market_{field}_{good}"), "value = 0",
-                    when("exists = this",
-                         block("capital ?=", block("market ?=", f'value = "{accessor}(goods:{good})"'))),
+                    capital_market(f'value = "{accessor}(goods:{good})"'),
                     "min = 0")
-    supply = obs(f"display_market_supply_{good}")
-    demand = obs(f"display_market_demand_{good}")
-    fulfillment = obs(f"display_market_fulfillment_{good}")
-    activity = inline("OR", f"{supply} > 0 {demand} > 0")
+    supply = market_good("supply", good)
+    demand = market_good("demand", good)
+    fraction = obs(f"market_positive_demand_fulfillment_{good}")
+    yield block(fraction, f"value = {supply}", "min = 0", f"max = {demand}",
+                f"divide = {demand}", "min = 0", "max = 1")
     yield block(obs(f"display_market_idle_{good}"), "value = 1",
-                when(f"exists = this\n{activity}", "value = 0"))
-    yield block(obs(f"display_market_balance_{good}"), f"value = {supply}", f"subtract = {demand}")
-    yield block(fulfillment, "value = 0",
-                when(f"exists = this\n{demand} > 0",
-                     f"value = {supply}", f"divide = {demand}", "min = 0", "max = 1"),
-                when(f"exists = this\n{supply} > 0", "value = 1", key="else_if"))
+                capital_market(when(inline("OR", f"{supply} > 0 {demand} > 0"), "value = 0")))
+    yield block(obs(f"display_market_balance_{good}"), f"value = sol_obs_display_market_supply_{good}",
+                f"subtract = sol_obs_display_market_demand_{good}")
+    yield block(obs(f"display_market_fulfillment_{good}"), "value = 0", capital_market(
+        when(f"{demand} > 0", f"value = {fraction}"),
+        when(f"{supply} > 0", "value = 1", key="else_if")))
 
 
 def gui_block(name, *body):
@@ -931,20 +969,37 @@ def progressbar(good, name, field, color, x, *, inverted=False):
     )
 
 
-def medallion(state, good, center, emblem, active):
-    inactive = f"Not({active})"
-    disc = f'texture = "{ART_DIR}/sol_obs_medal_{state}.dds" size = {{ 64 64 }} texture_density = 2'
-    emblem_art = f'texture = "{emblem}" position = {{ 16 16 }} size = {{ 32 32 }}'
+def medallion(good, center, code, state, emblem, width, color):
+    active = matches("active_node", code, good)
+    half_width = width // 2
+    bounds = f"position = {{ {center - half_width} -4 }}\nsize = {{ {width} 100 }}"
+    disc = (f'texture = "{ART_DIR}/sol_obs_medal_{state}.dds" position = {{ {half_width - 32} 10 }} '
+            'size = { 64 64 } texture_density = 2 alwaystransparent = yes')
+    emblem_art = (f'texture = "{emblem}" position = {{ {half_width - 16} 26 }} '
+                  'size = { 32 32 } alwaystransparent = yes')
     key = state.upper()
-    return block(
-        "widget", f'name = "sol_obs_node_{state}_{good}"', f"position = {{ {center - 32} 6 }}", "size = { 64 64 }",
-        "alwaystransparent = no",
-        tooltip(f"SOL_OBS_OUTCOME_{key}", emblem, "sol_obs_outcome", tooltip_text(f"SOL_OBS_NODE_TT_{key}")),
-        inline("icon", f'{disc} visible = "[{active}]" alwaystransparent = yes'),
-        block("icon", disc, f'visible = "[{inactive}]"', "alwaystransparent = yes",
-              inline("modify_texture", "color = { 0.54 0.52 0.52 1 } blend_mode = multiply")),
-        inline("icon", f'{emblem_art} visible = "[{active}]" alwaystransparent = yes'),
-        inline("icon", f'{emblem_art} visible = "[{inactive}]" alpha = 0.50 alwaystransparent = yes'),
+
+    def label(style):
+        return inline("text_single", f'position = {{ 0 78 }} size = {{ {width} 22 }} autoresize = no '
+                      f'align = center|nobaseline fontsize = 13 text = "SOL_OBS_NODE_{key}" '
+                      f'default_format = "{style}" alwaystransparent = yes')
+
+    return (
+        block("widget", f'name = "sol_obs_node_{state}_{good}_active"', bounds, "alwaystransparent = yes",
+              f'visible = "[{active}]"',
+              block("icon", f'name = "sol_obs_medal_glow_{state}_{good}"',
+                    f'texture = "{ART_DIR}/sol_obs_medal_glow.dds"', f"position = {{ {half_width - 42} 0 }}",
+                    "size = { 84 84 }", "texture_density = 2", "alwaystransparent = yes", "alpha = 0.80",
+                    inline("modify_texture", f"color = {{ {OUTCOME_GLOW_TINTS[state]} 1 }} blend_mode = multiply")),
+              inline("icon", disc), inline("icon", emblem_art), label(color)),
+        block("widget", f'name = "sol_obs_node_{state}_{good}_inactive"', bounds, "alwaystransparent = yes",
+              f'visible = "[Not({active})]"',
+              block("icon", disc, inline("modify_texture", "color = { 0.54 0.52 0.52 1 } blend_mode = multiply")),
+              inline("icon", f'{emblem_art} alpha = 0.50'), label("#subtle_name")),
+        # Both sets of visuals share the original, always-visible tooltip hitbox.
+        block("widget", f'name = "sol_obs_node_{state}_{good}"', f"position = {{ {center - 32} 6 }}",
+              "size = { 64 64 }", "alwaystransparent = no",
+              tooltip(f"SOL_OBS_OUTCOME_{key}", emblem, "sol_obs_outcome", tooltip_text(f"SOL_OBS_NODE_TT_{key}"))),
     )
 
 
@@ -962,25 +1017,6 @@ def outcome_track(good, goods_icon):
         (0, "tradition", POLICIES[1].texture, 100, "#Y"),
         (1, "obsession", goods_icon, 84, "#G"),
     )
-    glows = []
-    medallions = []
-    labels = []
-    for center, (code, state, emblem, width, color) in zip(OUTCOME_CENTERS, nodes):
-        active = matches("active_node", code, good)
-        glows.append(block(
-            "icon", f'name = "sol_obs_medal_glow_{state}_{good}"',
-            f'texture = "{ART_DIR}/sol_obs_medal_glow.dds"', f"position = {{ {center - 42} -4 }}",
-            "size = { 84 84 }", "texture_density = 2", "alwaystransparent = yes", "alpha = 0.80",
-            f'visible = "[{active}]"',
-            inline("modify_texture", f"color = {{ {OUTCOME_GLOW_TINTS[state]} 1 }} blend_mode = multiply"),
-        ))
-        medallions.append(medallion(state, good, center, emblem, active))
-        for condition, style in ((active, color), (f"Not({active})", "#subtle_name")):
-            labels.append(inline(
-                "text_single", f'position = {{ {center - width // 2} 74 }} size = {{ {width} 22 }} autoresize = no '
-                f'align = center|nobaseline fontsize = 13 text = "SOL_OBS_NODE_{state.upper()}" '
-                f'default_format = "{style}" visible = "[{condition}]" alwaystransparent = yes',
-            ))
     left, center, right = OUTCOME_CENTERS
     return block(
         "widget", f'name = "sol_obs_outcome_track_{good}"', f"size = {{ {POLICY_ROW_WIDTH} 100 }}",
@@ -992,7 +1028,7 @@ def outcome_track(good, goods_icon):
               inline("background", "using = tooltip_table_field_texture alpha = 0.55")),
         progressbar(good, "stance_neg", "track_left", "red", left, inverted=True),
         progressbar(good, "stance_pos", "track_right", "green", center),
-        *glows, *medallions, *labels,
+        *(layer for x, node in zip(OUTCOME_CENTERS, nodes) for layer in medallion(good, x, *node)),
     )
 
 
@@ -1376,6 +1412,8 @@ def generated_files():
         f"{common}/script_values/SOL_obs_situation_values.txt": [
             block("sol_obs_display_total_locations", "value = 0",
                   when("exists = this", "value = num_locations", "min = 0")),
+            *(block(f"sol_obs_spread_{percent}_threshold", "value = num_locations",
+                    f"multiply = {percent / 100:.2f}") for percent in (40, 20, 35)),
             *(outcome_age(good) for good in GOODS),
             *(value for good in GOODS for value in display_values(good)),
         ],

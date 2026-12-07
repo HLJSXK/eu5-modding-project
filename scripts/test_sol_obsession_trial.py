@@ -558,20 +558,15 @@ def test_heat_map_stripes_only_owned_land_with_obsession_or_rejection(good):
     # water and unowned locations match neither.
     assert stripes == parse(f"""
         if = {{
-            limit = {{
-                is_land = yes
-                has_owner = yes
-                owner ?= {{ has_variable = {outcome} var:{outcome} = 1 }}
+            limit = {{ is_land = yes has_owner = yes }}
+            if = {{
+                limit = {{ owner ?= {{ has_variable = {outcome} var:{outcome} = 1 }} }}
+                value = rgb {{ 235 190 65 }}
             }}
-            value = rgb {{ 235 190 65 }}
-        }}
-        else_if = {{
-            limit = {{
-                is_land = yes
-                has_owner = yes
-                owner ?= {{ has_variable = {outcome} var:{outcome} = -1 }}
+            else_if = {{
+                limit = {{ owner ?= {{ has_variable = {outcome} var:{outcome} = -1 }} }}
+                value = rgb {{ 196 58 58 }}
             }}
-            value = rgb {{ 196 58 58 }}
         }}
     """)
 

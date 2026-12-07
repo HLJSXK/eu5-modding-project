@@ -1,7 +1,9 @@
 """Check generated situation packages and execute their lifecycle and policy scripts."""
 
 import codecs
+from decimal import Decimal
 from functools import cache
+from itertools import product
 import json
 import re
 import struct
@@ -17,7 +19,7 @@ import gen_sol_obsession_situations as situations
 import gen_sol_obsession_trial as trial
 from dds_image_lib import flatten_rgba, read_dds, read_image_rgba
 from icon_keying import alpha_bbox
-from test_sol_obsession_trial import Mirror, Scope, mirror_country, parse
+from test_sol_obsession_trial import COMPARE, Mirror, Scope, fixed5, mirror_country, parse
 from validate import parse_script
 
 
@@ -105,6 +107,8 @@ class SituationMirror(Mirror):
 
     def condition(self, item, scope, prev):
         key, op, rhs = item
+        if op in ("<", "<=", ">", ">=") and isinstance(rhs, tuple):
+            return COMPARE[op](self.value(key, scope, prev), self.value(rhs, scope, prev))
         if key == "current_age_or_later":
             assert op == "="
             ((parameter, assignment, age),) = rhs
@@ -382,6 +386,8 @@ def test_situations_have_native_hooks_and_share_heat_and_outcome_stripes(target)
     generated = fields(parse(read(target, SITUATIONS)))
     map_modes = fields(parse(read(target, MAPS)))
     assert set(generated) == {f"sol_obs_{good}" for good in trial.GOODS}
+    mirror = Mirror()
+    mirror.values.update({"rgb { 235 190 65 }": "1", "rgb { 196 58 58 }": "-1"})
     for good in trial.GOODS:
         key = f"sol_obs_{good}"
         situation = fields(generated[key])
@@ -394,6 +400,19 @@ def test_situations_have_native_hooks_and_share_heat_and_outcome_stripes(target)
         assert [node for node in generated[key] if node[0] in shared_keys] == [
             node for node in map_modes[key] if node[0] in shared_keys
         ]
+        stripe = situation["secondary_map_color"]
+        ((branch, op, body),) = stripe
+        assert (branch, op, body[0]) == ("if", "=", ("limit", "=", (
+            ("is_land", "=", "yes"), ("has_owner", "=", "yes"),
+        )))
+        for is_land, has_owner, outcome in product((False, True), (False, True), (None, -1, 0, 1)):
+            location = Scope(is_land=is_land, yes=True)
+            if has_owner:
+                location.links["owner"] = Scope()
+                if outcome is not None:
+                    location.links["owner"].variables[f"sol_obs_outcome_{good}"] = outcome
+            expected = (outcome or 0) if is_land and has_owner else 0
+            assert mirror.value(stripe, location, None) == expected
 
 
 @pytest.mark.parametrize("target", situations.TARGETS)
@@ -1448,6 +1467,8 @@ def test_spread_market_card_twin_rings_and_legends(target, good):
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_stance_track_layers_bipolar_bars_behind_medallions(target, good):
     source = read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui")
+    assert source.count(f"ScriptValue('sol_obs_display_active_node_{good}')") == 6
+    assert source.count("ScriptValue(") <= 62 - (21 - 6)
     panel, = parse_script(source)
     track_node = next(node for node in walk(panel) if node.is_block()
                       and any(prop.key == "name" and prop.value == f"sol_obs_outcome_track_{good}"
@@ -1465,9 +1486,9 @@ def test_stance_track_layers_bipolar_bars_behind_medallions(target, good):
     visual_layers = [(key, body) for key, _, body in track
                      if key not in {"name", "size", "alwaystransparent", "tooltipwidget"}]
     layers = [(key, fields(body)) for key, body in visual_layers]
-    assert [key for key, _ in layers] == (
-        ["widget", "progressbar", "progressbar"] + ["icon"] * 3 + ["widget"] * 3 + ["text_single"] * 6
-    )
+    assert [key for key, _ in layers] == ["widget", "progressbar", "progressbar"] + ["widget"] * 9
+    sibling_names = [props["name"] for _, props in layers]
+    assert len(set(sibling_names)) == len(sibling_names)
     rail = layers[0][1]
     assert vector(rail, "position") == (74, 29)
     assert vector(rail, "size") == (320, 18)
@@ -1493,20 +1514,12 @@ def test_stance_track_layers_bipolar_bars_behind_medallions(target, good):
         ("obsession", 394, 84, "#G", f"gfx/interface/icons/trade_goods/icon_goods_{good}.dds", ("0.48", "0.94", "0.56")),
     )):
         active = situations.matches("active_node", index - 1, good)
-        inactive = f"Not({active})"
-        glow = layers[3 + index][1]
-        assert glow["name"] == f"sol_obs_medal_glow_{state}_{good}"
-        assert (glow["texture"], glow["texture_density"]) == (GLOW_TEXTURE, "2")
-        assert (glow["visible"], glow["alwaystransparent"], glow["alpha"]) == (f"[{active}]", "yes", "0.80")
-        assert vector(glow, "position") == (center - 42, -4)
-        assert vector(glow, "size") == (84, 84)
-        glow_tint = fields(glow["modify_texture"])
-        assert glow_tint["blend_mode"] == "multiply"
-        assert tuple(item for item, _, _ in glow_tint["color"]) == (*tint, "1")
-
-        node = layers[6 + index][1]
-        assert node["name"] == f"sol_obs_node_{state}_{good}"
+        name = f"sol_obs_node_{state}_{good}"
+        start = 3 + 3 * index
+        node = layers[start + 2][1]
+        assert node["name"] == name
         assert node["alwaystransparent"] == "no"
+        assert "visible" not in node
         assert vector(node, "position") == (center - 32, 6)
         assert vector(node, "size") == (64, 64)
         tooltip = fields(fields(node["tooltipwidget"])["ContextualTooltipType"])
@@ -1516,33 +1529,58 @@ def test_stance_track_layers_bipolar_bars_behind_medallions(target, good):
         assert prose_key(fields(tooltip["blockoverride:tooltip_content"])["TooltipTextBlock"]) == (
             f"SOL_OBS_NODE_TT_{state.upper()}"
         )
-        front, dimmed, emblem, dimmed_emblem = [
-            fields(body) for key, _, body in visual_layers[6 + index][1] if key == "icon"
-        ]
-        for disc, condition in ((front, active), (dimmed, inactive)):
+        for offset, (state_suffix, style, condition, icons) in enumerate((
+            ("active", color, active, ["icon"] * 3),
+            ("inactive", "#subtle_name", f"Not({active})", ["icon"] * 2),
+        )):
+            group = layers[start + offset][1]
+            assert group["name"] == f"{name}_{state_suffix}"
+            assert group["visible"] == f"[{condition}]"
+            assert group["alwaystransparent"] == "yes"
+            assert vector(group, "size") == (width, 100)
+            origin = vector(group, "position")
+            assert origin == (center - width // 2, -4)
+            visuals = [(key, fields(body)) for key, _, body in visual_layers[start + offset][1]
+                       if key in {"icon", "text_single"}]
+            assert [key for key, _ in visuals] == [*icons, "text_single"]
+            for _, visual in visuals:
+                assert "visible" not in visual
+                assert visual["alwaystransparent"] == "yes"
+
+            def position(visual):
+                x, y = vector(visual, "position")
+                return origin[0] + x, origin[1] + y
+
+            if state_suffix == "active":
+                _, glow = visuals[0]
+                assert glow["name"] == f"sol_obs_medal_glow_{state}_{good}"
+                assert (glow["texture"], glow["texture_density"], glow["alpha"]) == (GLOW_TEXTURE, "2", "0.80")
+                assert position(glow) == (center - 42, -4)
+                assert vector(glow, "size") == (84, 84)
+                glow_tint = fields(glow["modify_texture"])
+                assert glow_tint["blend_mode"] == "multiply"
+                assert tuple(item for item, _, _ in glow_tint["color"]) == (*tint, "1")
+
+            (_, disc), (_, emblem), (_, label) = visuals[-3:]
             assert disc["texture"] == f"gfx/interface/sol_obs/sol_obs_medal_{state}.dds"
             assert vector(disc, "size") == (64, 64)
-            assert (disc["texture_density"], disc["visible"]) == ("2", f"[{condition}]")
+            assert position(disc) == (center - 32, 6)
+            assert disc["texture_density"] == "2"
             assert "alpha" not in disc
-        assert "modify_texture" not in front
-        dim_tint = fields(dimmed["modify_texture"])
-        assert dim_tint["blend_mode"] == "multiply"
-        assert tuple(item for item, _, _ in dim_tint["color"]) == ("0.54", "0.52", "0.52", "1")
-
-        for icon, condition in ((emblem, active), (dimmed_emblem, inactive)):
-            assert icon["texture"] == texture and icon["visible"] == f"[{condition}]"
-            assert vector(icon, "size") == (32, 32) and vector(icon, "position") == (16, 16)
-            assert icon["alwaystransparent"] == "yes"
-        assert "alpha" not in emblem and dimmed_emblem["alpha"] == "0.50"
-        for (_, label), style, visible in zip(
-            layers[9 + 2 * index:11 + 2 * index], (color, "#subtle_name"), (active, inactive),
-        ):
-            assert vector(label, "position") == (center - width // 2, 74)
+            if state_suffix == "inactive":
+                dim_tint = fields(disc["modify_texture"])
+                assert dim_tint["blend_mode"] == "multiply"
+                assert tuple(item for item, _, _ in dim_tint["color"]) == ("0.54", "0.52", "0.52", "1")
+                assert emblem["alpha"] == "0.50"
+            else:
+                assert "modify_texture" not in disc
+                assert "alpha" not in emblem
+            assert emblem["texture"] == texture and vector(emblem, "size") == (32, 32)
+            assert position(emblem) == (center - 16, 22)
+            assert position(label) == (center - width // 2, 74)
             assert vector(label, "size") == (width, 22)
             assert label["text"] == f"SOL_OBS_NODE_{state.upper()}"
             assert label["default_format"] == style
-            assert label["visible"] == f"[{visible}]"
-            assert label["alwaystransparent"] == "yes"
 
 
 @pytest.mark.parametrize("target", trial.TARGETS)
@@ -2245,8 +2283,9 @@ def test_display_value_limits_guard_country_scope(target):
                 guarded = guarded or bool(child.value and shape(child.value[0]) == ("exists", "=", "this"))
                 if not guarded:
                     yield child.line
-            # Nested branches in the same scope inherit the enclosing guard.
-            yield from unguarded_limits(child, guarded and child.key in {"if", "else_if", "else", "limit"})
+            # A guarded branch or an optional scope supplies a valid current scope.
+            safe_scope = child.op == "?=" or (guarded and child.key in {"if", "else_if", "else", "limit"})
+            yield from unguarded_limits(child, safe_scope)
 
     missing = []
     for path in (trial.ROOT / "src" / target / COMMON / "script_values").glob("*.txt"):
@@ -2358,14 +2397,72 @@ def test_display_values_guard_reads_and_normalize_spread(good):
     assert display("hot45_share") == 0
 
 
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_stance_spread_uses_shared_named_thresholds(target):
+    source = read(target, VALUES)
+    assert not re.search(r"var:\w+\s*[<>]=?\s*\{", source)
+
+    definitions = parse_script(source)
+    for percent, multiplier in ((40, "0.40"), (20, "0.20"), (35, "0.35")):
+        threshold, = (node for node in definitions if node.key == f"sol_obs_spread_{percent}_threshold")
+        assert [(node.key, node.op, node.value) for node in threshold.value] == [
+            ("value", "=", "num_locations"), ("multiply", "=", multiplier),
+        ]
+
+    for good in trial.GOODS:
+        spread, = (node for node in definitions if node.key == f"sol_obs_stance_spread_{good}")
+        hot20 = f"var:sol_obs_hot20_{good}"
+        hot45 = f"var:sol_obs_hot45_{good}"
+        assert [(node.key, node.op, node.value) for node in walk(spread)
+                if node.key in {hot20, hot45}] == [
+            (hot45, ">=", "sol_obs_spread_40_threshold"),
+            (hot20, ">=", "sol_obs_spread_40_threshold"),
+            (hot45, ">=", "sol_obs_spread_20_threshold"),
+            (hot20, ">=", "sol_obs_spread_20_threshold"),
+            (hot20, ">=", "sol_obs_spread_35_threshold"),
+        ]
+
+
 @pytest.mark.parametrize("good", trial.GOODS)
 @pytest.mark.parametrize("target", situations.TARGETS)
-def test_fashion_multiplier_guards_every_limit(target, good):
-    value, = (node for node in parse_script(read(target, VALUES))
-              if node.key == f"sol_obs_display_sub_multiplier_{good}")
-    limits = [node for node in walk(value) if node.key == "limit"]
-    assert len(limits) == 4
-    assert all(shape(limit.value[0]) == ("exists", "=", "this") for limit in limits)
+def test_spread_and_fashion_multiplier_fixed_point_boundaries(target, good):
+    mirror = situation_mirror(target, fixed_point=True)
+    hot20_var, hot45_var, outcome_var = (f"sol_obs_{field}_{good}" for field in ("hot20", "hot45", "outcome"))
+    counts = (
+        (0, None, None), (0, 60, 30), (100, None, 60), (100, 34, None),
+        (100, 35, None), (100, -1, 50), (100, 50, -1),
+        (100, 19.99999, 60), (100, 20, 60), (100, 39.99999, 60), (100, 40, 60),
+        (100, 34.99999, 19), (100, 35, 19), (100, 90, 19.99999), (100, 90, 20),
+        (100, 90, 39.99999), (100, 90, 40), (40, 60, 50),
+        (3, 1, 1), (7, 3, 2), (101, 42, 41),
+    )
+    for (locations, raw20, raw45), outcome in product(counts, (None, -1, 0, 1)):
+        country = Scope(num_locations=locations)
+        country.variables.update({name: value for name, value in
+                                  ((hot20_var, raw20), (hot45_var, raw45), (outcome_var, outcome))
+                                  if value is not None})
+        hot20 = min(max(Decimal(str(raw20 or 0)), 0), locations)
+        hot45 = min(max(Decimal(str(raw45 or 0)), 0), hot20)
+        share20 = fixed5(Decimal(hot20) / locations) if locations else Decimal(0)
+        share45 = fixed5(Decimal(hot45) / locations) if locations else Decimal(0)
+        spread = 0
+        if share45 >= Decimal("0.40"):
+            spread = 0.8
+        elif share45 >= Decimal("0.20"):
+            spread = 0.4
+        elif share20 >= Decimal("0.35"):
+            spread = 0.25
+        wave_size = share20 + fixed5(share45 * Decimal("1.5"))
+        multiplier = {-1: 0.5, 0: 1, 1: 2, None: 1 + wave_size}[outcome]
+        for field, expected in {
+            "hot20": hot20, "hot45": hot45, "hot20_only": hot20 - hot45,
+            "cold_locations": locations - hot20 if locations else 1,
+            "hot20_share": share20, "hot45_share": share45, "sub_multiplier": multiplier,
+        }.items():
+            assert mirror.resolve(f"sol_obs_display_{field}_{good}", country, None) == float(expected), (
+                field, locations, raw20, raw45, outcome,
+            )
+        assert mirror.resolve(f"sol_obs_stance_spread_{good}", country, None) == spread
 
 
 @pytest.mark.parametrize("target", situations.TARGETS)
@@ -2383,10 +2480,20 @@ def test_fashion_multiplier_tooltip_localization(target, language, title):
 
 @pytest.mark.parametrize("good", trial.GOODS)
 @pytest.mark.parametrize("target", situations.TARGETS)
-def test_capital_market_values_guard_scopes_and_fill_idle_slice(target, good):
-    mirror = Mirror()
-    definitions = parse(read(target, VALUES))
-    mirror.values.update(fields(definitions))
+def test_capital_market_values_guard_scopes_and_fill_idle_slice(target, good, monkeypatch):
+    mirror = Mirror(fixed_point=True)
+    source = read(target, VALUES)
+    mirror.values.update(fields(parse(source)))
+    arithmetic = mirror.arithmetic
+
+    def bounded_arithmetic(operation, left, right):
+        if operation == "divide":
+            # Check the operands before the fixed-point mirror computes the quotient.
+            # This bounds the intermediate at 1 independently of the storage limit.
+            assert right > 0 and 0 <= left <= right
+        return arithmetic(operation, left, right)
+
+    monkeypatch.setattr(mirror, "arithmetic", bounded_arithmetic)
     country = Scope()
     capital = Scope()
     market = Scope()
@@ -2395,6 +2502,14 @@ def test_capital_market_values_guard_scopes_and_fill_idle_slice(target, good):
         "demand": f'"goods_demand_in_market(goods:{good})"',
         "price": f'"market_price(goods:{good})"',
     }
+    assert mirror.values[f"sol_obs_market_positive_demand_fulfillment_{good}"] == (
+        ("value", "=", accessors["supply"]),
+        ("min", "=", "0"),
+        ("max", "=", accessors["demand"]),
+        ("divide", "=", accessors["demand"]),
+        ("min", "=", "0"),
+        ("max", "=", "1"),
+    )
     for field, accessor in accessors.items():
         assert mirror.values[f"sol_obs_display_market_{field}_{good}"] == (
             ("value", "=", "0"),
@@ -2404,48 +2519,51 @@ def test_capital_market_values_guard_scopes_and_fill_idle_slice(target, good):
             )),
             ("min", "=", "0"),
         )
-    supply_key = f"sol_obs_display_market_supply_{good}"
-    demand_key = f"sol_obs_display_market_demand_{good}"
-    idle_key = f"sol_obs_display_market_idle_{good}"
-    idle, = [body for key, _, body in definitions if key == idle_key]
-    assert idle == (
-        ("value", "=", "1"),
-        ("if", "=", (
-            ("limit", "=", (("exists", "=", "this"),
-                            ("OR", "=", ((supply_key, ">", "0"), (demand_key, ">", "0"))))),
-            ("value", "=", "0"),
-        )),
-    )
+    for name in (f"sol_obs_display_market_idle_{good}", f"sol_obs_stance_market_{good}",
+                 f"sol_obs_display_market_fulfillment_{good}"):
+        definition, = (node for node in parse_script(source) if node.key == name)
+        links = [(node.key, node.op) for node in walk(definition) if node.key in {"capital", "market"}]
+        assert links == [("capital", "?="), ("market", "?=")]
+        assert not any(isinstance(node.value, str) and node.value.startswith("sol_obs_display_market_")
+                       for node in walk(definition))
 
     def market_values():
         values = tuple(mirror.resolve(f"sol_obs_display_market_{field}_{good}", country, None)
                        for field in ("supply", "demand", "idle", "balance", "fulfillment", "price"))
         assert sum(values[:3]) > 0
-        return values
+        return (*values, mirror.resolve(f"sol_obs_stance_market_{good}", country, None))
 
-    assert market_values() == (0, 0, 1, 0, 0, 0)
+    assert market_values() == (0, 0, 1, 0, 0, 0, 0)
     country.links["capital"] = capital
-    assert market_values() == (0, 0, 1, 0, 0, 0)
+    assert market_values() == (0, 0, 1, 0, 0, 0, 0)
     capital.links["market"] = market
     for supply, demand, price, expected in (
-        (-1, -2, -3, (0, 0, 1, 0, 0, 0)),
-        (0, 0, 4.85, (0, 0, 1, 0, 0, 4.85)),
-        (3, 0, 4.85, (3, 0, 0, 3, 1, 4.85)),
-        (0, 4, 4.85, (0, 4, 0, -4, 0, 4.85)),
-        (1.99, 4, 6.40, (1.99, 4, 0, -2.01, 0.4975, 6.40)),
-        (2, 4, 6.40, (2, 4, 0, -2, 0.5, 6.40)),
-        (11.5, 16, 4.85, (11.5, 16, 0, -4.5, 0.71875, 4.85)),
-        (4, 4, 3.10, (4, 4, 0, 0, 1, 3.10)),
-        (24.8, 18.2, 3.10, (24.8, 18.2, 0, 6.6, 1, 3.10)),
+        (-1, -2, -3, (0, 0, 1, 0, 0, 0, 0)),
+        (-1, 4, 4.85, (0, 4, 0, -4, 0, 4.85, -0.3)),
+        (0, 0, 4.85, (0, 0, 1, 0, 0, 4.85, 0)),
+        (3, 0, 4.85, (3, 0, 0, 3, 1, 4.85, 0.2)),
+        (3, -1, 4.85, (3, 0, 0, 3, 1, 4.85, 0.2)),
+        (0, 4, 4.85, (0, 4, 0, -4, 0, 4.85, -0.3)),
+        (34, 100, 6.40, (34, 100, 0, -66, 0.34, 6.40, -0.3)),
+        (35, 100, 6.40, (35, 100, 0, -65, 0.35, 6.40, 0)),
+        (84, 100, 6.40, (84, 100, 0, -16, 0.84, 6.40, 0)),
+        (85, 100, 6.40, (85, 100, 0, -15, 0.85, 6.40, 0.2)),
+        (0.34999, 1, 6.40, (0.34999, 1, 0, -0.65001, 0.34999, 6.40, -0.3)),
+        (0.84999, 1, 6.40, (0.84999, 1, 0, -0.15001, 0.84999, 6.40, 0)),
+        (11.5, 16, 4.85, (11.5, 16, 0, -4.5, 0.71875, 4.85, 0)),
+        (4, 4, 3.10, (4, 4, 0, 0, 1, 3.10, 0.2)),
+        (24.8, 18.2, 3.10, (24.8, 18.2, 0, 6.6, 1, 3.10, 0.2)),
+        (100_000, 0.001, 3.10, (100_000, 0.001, 0, 99_999.999, 1.0, 3.10, 0.2)),
     ):
         market.links.update({accessors["supply"]: supply, accessors["demand"]: demand, accessors["price"]: price})
-        assert market_values() == pytest.approx(expected)
+        assert market_values() == expected
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
-def test_display_stance_thresholds_and_bar_clamps(good):
-    mirror = Mirror()
-    mirror.values.update(fields(parse(read("stable", VALUES))))
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_display_stance_thresholds_and_bar_clamps(target, good):
+    mirror = Mirror(fixed_point=True)
+    mirror.values.update(fields(parse(read(target, VALUES))))
     country = Scope()
     cases = (
         (None, 0, 0, 0), (-120, 1, 0, -1), (-100, 1, 0, -1), (-99, 0.99, 0, 0),
@@ -2456,18 +2574,20 @@ def test_display_stance_thresholds_and_bar_clamps(good):
     def display(field):
         return mirror.resolve(f"sol_obs_display_{field}_{good}", country, None)
 
-    for stance, negative, positive, projected in cases:
+    stance_var = f"sol_obs_stance_{good}"
+    outcome_var = f"sol_obs_outcome_{good}"
+    active = mirror.values[f"sol_obs_display_active_node_{good}"]
+    assert [key for key, _, _ in active] == ["value", "if", "else_if", "else_if"]
+    assert active[1][2][-1] == ("value", "=", f"var:{outcome_var}")
+    assert f"sol_obs_display_projected_outcome_{good}" not in str(active)
+    for (stance, negative, positive, projected), outcome in product(cases, (None, -1, 0, 1)):
+        country.variables.clear()
         if stance is not None:
-            country.variables[f"sol_obs_stance_{good}"] = stance
-        assert display("track_left") == pytest.approx(negative)
-        assert display("track_right") == pytest.approx(positive)
-        assert display("projected_outcome") == display("active_node") == projected
-
-    for stance, outcome, left, right, projected in (
-        (120, -1, 1, 0, 1), (-120, 0, 0, 0, -1), (-120, 1, 0, 1, -1),
-    ):
-        country.variables.update({f"sol_obs_stance_{good}": stance, f"sol_obs_outcome_{good}": outcome})
+            country.variables[stance_var] = stance
+        if outcome is not None:
+            country.variables[outcome_var] = outcome
+            negative, positive = int(outcome == -1), int(outcome == 1)
         assert display("projected_outcome") == projected
-        assert display("active_node") == outcome
-        assert display("track_left") == left
-        assert display("track_right") == right
+        assert display("active_node") == (outcome if outcome is not None else projected)
+        assert display("track_left") == negative
+        assert display("track_right") == positive
