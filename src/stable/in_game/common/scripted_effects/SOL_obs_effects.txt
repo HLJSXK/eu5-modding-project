@@ -81,6 +81,7 @@ sol_obs_initialize = {
 	}
 	every_country = {
 		limit = {
+			NOT = { var:sol_obs_outcome_tea ?= -1 }
 			capital ?= {
 				market ?= {
 					location ?= {
@@ -1064,6 +1065,24 @@ sol_obs_resolve_outcome_coffee = {
 			set_variable = { name = sol_obs_outcome_coffee value = 0 }
 		}
 		set_variable = { name = sol_obs_outcome_month_coffee value = sol_obs_clock }
+		if = {
+			limit = {
+				sol_obs_incumbent = 1
+				var:sol_obs_outcome_coffee ?= -1
+			}
+			if = {
+				limit = {
+					has_variable = sol_obs_incumbent
+				}
+				remove_variable = sol_obs_incumbent
+			}
+			if = {
+				limit = {
+					has_variable = sol_obs_incumbent_since
+				}
+				remove_variable = sol_obs_incumbent_since
+			}
+		}
 		sol_obs_clear_policy_coffee = yes
 		if = {
 			limit = {
@@ -1172,6 +1191,24 @@ sol_obs_resolve_outcome_tea = {
 			set_variable = { name = sol_obs_outcome_tea value = 0 }
 		}
 		set_variable = { name = sol_obs_outcome_month_tea value = sol_obs_clock }
+		if = {
+			limit = {
+				sol_obs_incumbent = 2
+				var:sol_obs_outcome_tea ?= -1
+			}
+			if = {
+				limit = {
+					has_variable = sol_obs_incumbent
+				}
+				remove_variable = sol_obs_incumbent
+			}
+			if = {
+				limit = {
+					has_variable = sol_obs_incumbent_since
+				}
+				remove_variable = sol_obs_incumbent_since
+			}
+		}
 		sol_obs_clear_policy_tea = yes
 		if = {
 			limit = {
@@ -1344,175 +1381,185 @@ sol_obs_apply_outcome_demand_tobacco = {
 }
 
 sol_obs_tea_trade_pivot = {
-	set_variable = { name = sol_obs_tea_pivot_done value = 1 }
-	set_variable = { name = sol_obs_incumbent value = 2 }
-	set_variable = { name = sol_obs_incumbent_since value = { value = sol_obs_clock } }
-	set_variable = { name = sol_obs_tea_mult_until value = { value = sol_obs_clock add = 60 } }
 	if = {
 		limit = {
-			has_global_variable = sol_obs_tea_pivot_total
+			NOT = { var:sol_obs_outcome_tea ?= -1 }
 		}
-		change_global_variable = { name = sol_obs_tea_pivot_total add = 1 }
-	}
-	else = {
-		set_global_variable = { name = sol_obs_tea_pivot_total value = 1 }
-	}
-	every_owned_location = {
+		set_variable = { name = sol_obs_tea_pivot_done value = 1 }
+		set_variable = { name = sol_obs_incumbent value = 2 }
+		set_variable = { name = sol_obs_incumbent_since value = { value = sol_obs_clock } }
+		set_variable = { name = sol_obs_tea_mult_until value = { value = sol_obs_clock add = 60 } }
 		if = {
 			limit = {
-				has_variable = sol_obs_x_coffee
+				has_global_variable = sol_obs_tea_pivot_total
 			}
-			set_local_variable = { name = sol_obs_pivot_heat value = { value = var:sol_obs_x_coffee multiply = 0.45 } }
-			sol_obs_commit_heat_coffee = { heat = local_var:sol_obs_pivot_heat }
-			remove_local_variable = sol_obs_pivot_heat
+			change_global_variable = { name = sol_obs_tea_pivot_total add = 1 }
 		}
-		if = {
-			limit = {
-				has_variable = sol_obs_x_tea sol_obs_f_tea < 100
-			}
-			add_to_local_variable_list = { name = sol_obs_pivot_tea_nodes target = this }
+		else = {
+			set_global_variable = { name = sol_obs_tea_pivot_total value = 1 }
 		}
-	}
-	if = {
-		limit = {
-			has_local_variable_list = sol_obs_pivot_tea_nodes
-		}
-		every_in_local_list = {
-			variable = sol_obs_pivot_tea_nodes
-			set_local_variable = { name = sol_obs_pivot_heat value = { value = var:sol_obs_x_tea add = 8 max = 100 } }
-			sol_obs_commit_heat_tea = { heat = local_var:sol_obs_pivot_heat }
+		every_owned_location = {
 			if = {
 				limit = {
-					local_var:sol_obs_pivot_heat >= 20
+					has_variable = sol_obs_x_coffee
 				}
-				every_neighbor_location = {
+				set_local_variable = { name = sol_obs_pivot_heat value = { value = var:sol_obs_x_coffee multiply = 0.45 } }
+				sol_obs_commit_heat_coffee = { heat = local_var:sol_obs_pivot_heat }
+				remove_local_variable = sol_obs_pivot_heat
+			}
+			if = {
+				limit = {
+					has_variable = sol_obs_x_tea sol_obs_f_tea < 100
+				}
+				add_to_local_variable_list = { name = sol_obs_pivot_tea_nodes target = this }
+			}
+		}
+		if = {
+			limit = {
+				has_local_variable_list = sol_obs_pivot_tea_nodes
+			}
+			every_in_local_list = {
+				variable = sol_obs_pivot_tea_nodes
+				set_local_variable = { name = sol_obs_pivot_heat value = { value = var:sol_obs_x_tea add = 8 max = 100 } }
+				sol_obs_commit_heat_tea = { heat = local_var:sol_obs_pivot_heat }
+				if = {
 					limit = {
-						has_owner = yes
-						NOT = { has_variable = sol_obs_x_tea }
-						sol_obs_f_tea < 100
+						local_var:sol_obs_pivot_heat >= 20
 					}
-					set_local_variable = { name = sol_obs_ignition_mult value = {
-						value = 1
-						if = {
-							limit = {
-								has_global_variable = sol_obs_month
-							}
-							value = sol_obs_mult_tea
+					every_neighbor_location = {
+						limit = {
+							has_owner = yes
+							NOT = { has_variable = sol_obs_x_tea }
+							sol_obs_f_tea < 100
 						}
-						else = {
+						set_local_variable = { name = sol_obs_ignition_mult value = {
 							value = 1
 							if = {
 								limit = {
-									owner ?= { sol_obs_tea_mult_until > sol_obs_clock }
+									has_global_variable = sol_obs_month
 								}
-								value = 1.25
+								value = sol_obs_mult_tea
 							}
-							if = {
-								limit = {
-									owner ?= { has_variable = sol_obs_policy_tea }
+							else = {
+								value = 1
+								if = {
+									limit = {
+										owner ?= { sol_obs_tea_mult_until > sol_obs_clock }
+									}
+									value = 1.25
 								}
 								if = {
 									limit = {
-										owner.var:sol_obs_policy_tea = -1
+										owner ?= { has_variable = sol_obs_policy_tea }
 									}
-									multiply = 0.65
-								}
-								else_if = {
-									limit = {
-										owner.var:sol_obs_policy_tea = 1
+									if = {
+										limit = {
+											owner.var:sol_obs_policy_tea = -1
+										}
+										multiply = 0.65
 									}
-									multiply = 1.35
+									else_if = {
+										limit = {
+											owner.var:sol_obs_policy_tea = 1
+										}
+										multiply = 1.35
+									}
 								}
 							}
+						} }
+						set_local_variable = { name = sol_obs_ignition value = { value = 0.12136 multiply = sol_obs_affinity_tea multiply = local_var:sol_obs_ignition_mult } }
+						sol_obs_commit_heat_tea = { heat = local_var:sol_obs_ignition }
+						if = {
+							limit = {
+								has_variable = sol_obs_x_tea
+							}
+							add_to_global_variable_list = { name = sol_obs_active_tea target = this }
 						}
-					} }
-					set_local_variable = { name = sol_obs_ignition value = { value = 0.12136 multiply = sol_obs_affinity_tea multiply = local_var:sol_obs_ignition_mult } }
-					sol_obs_commit_heat_tea = { heat = local_var:sol_obs_ignition }
-					if = {
-						limit = {
-							has_variable = sol_obs_x_tea
-						}
-						add_to_global_variable_list = { name = sol_obs_active_tea target = this }
+						remove_local_variable = sol_obs_ignition
+						remove_local_variable = sol_obs_ignition_mult
 					}
-					remove_local_variable = sol_obs_ignition
-					remove_local_variable = sol_obs_ignition_mult
 				}
+				remove_local_variable = sol_obs_pivot_heat
 			}
-			remove_local_variable = sol_obs_pivot_heat
+			clear_local_variable_list = sol_obs_pivot_tea_nodes
 		}
-		clear_local_variable_list = sol_obs_pivot_tea_nodes
+		debug_log = "SOL_OBS_TEA_PIVOT;[GetDateString]"
+		debug_log_scopes = no
 	}
-	debug_log = "SOL_OBS_TEA_PIVOT;[GetDateString]"
-	debug_log_scopes = no
 }
 
 sol_obs_coffee_trade_pivot = {
-	set_variable = { name = sol_obs_tea_pivot_done value = 1 }
-	set_variable = { name = sol_obs_incumbent value = 1 }
-	set_variable = { name = sol_obs_incumbent_since value = { value = sol_obs_clock } }
-	set_variable = { name = sol_obs_coffee_mult_until value = { value = sol_obs_clock add = 60 } }
 	if = {
 		limit = {
-			has_global_variable = sol_obs_coffee_pivot_total
+			NOT = { var:sol_obs_outcome_coffee ?= -1 }
 		}
-		change_global_variable = { name = sol_obs_coffee_pivot_total add = 1 }
-	}
-	else = {
-		set_global_variable = { name = sol_obs_coffee_pivot_total value = 1 }
-	}
-	every_owned_location = {
+		set_variable = { name = sol_obs_tea_pivot_done value = 1 }
+		set_variable = { name = sol_obs_incumbent value = 1 }
+		set_variable = { name = sol_obs_incumbent_since value = { value = sol_obs_clock } }
+		set_variable = { name = sol_obs_coffee_mult_until value = { value = sol_obs_clock add = 60 } }
 		if = {
 			limit = {
-				has_variable = sol_obs_x_tea
+				has_global_variable = sol_obs_coffee_pivot_total
 			}
-			set_local_variable = { name = sol_obs_pivot_heat value = { value = var:sol_obs_x_tea multiply = 0.45 } }
-			sol_obs_commit_heat_tea = { heat = local_var:sol_obs_pivot_heat }
-			remove_local_variable = sol_obs_pivot_heat
+			change_global_variable = { name = sol_obs_coffee_pivot_total add = 1 }
 		}
-		if = {
-			limit = {
-				has_variable = sol_obs_x_coffee sol_obs_f_coffee < 100
-			}
-			add_to_local_variable_list = { name = sol_obs_pivot_coffee_nodes target = this }
+		else = {
+			set_global_variable = { name = sol_obs_coffee_pivot_total value = 1 }
 		}
-	}
-	if = {
-		limit = {
-			has_local_variable_list = sol_obs_pivot_coffee_nodes
-		}
-		every_in_local_list = {
-			variable = sol_obs_pivot_coffee_nodes
-			set_local_variable = { name = sol_obs_pivot_heat value = { value = var:sol_obs_x_coffee add = 8 max = 100 } }
-			sol_obs_commit_heat_coffee = { heat = local_var:sol_obs_pivot_heat }
+		every_owned_location = {
 			if = {
 				limit = {
-					local_var:sol_obs_pivot_heat >= 20
+					has_variable = sol_obs_x_tea
 				}
-				every_neighbor_location = {
-					limit = {
-						has_owner = yes
-						NOT = { has_variable = sol_obs_x_coffee }
-						sol_obs_f_coffee < 100
-					}
-					set_local_variable = { name = sol_obs_ignition_mult value = { value = sol_obs_mult_coffee } }
-					set_local_variable = { name = sol_obs_ignition value = { value = 0.12136 multiply = sol_obs_affinity_coffee multiply = local_var:sol_obs_ignition_mult } }
-					sol_obs_commit_heat_coffee = { heat = local_var:sol_obs_ignition }
-					if = {
-						limit = {
-							has_variable = sol_obs_x_coffee
-						}
-						add_to_global_variable_list = { name = sol_obs_active_coffee target = this }
-					}
-					remove_local_variable = sol_obs_ignition
-					remove_local_variable = sol_obs_ignition_mult
-				}
+				set_local_variable = { name = sol_obs_pivot_heat value = { value = var:sol_obs_x_tea multiply = 0.45 } }
+				sol_obs_commit_heat_tea = { heat = local_var:sol_obs_pivot_heat }
+				remove_local_variable = sol_obs_pivot_heat
 			}
-			remove_local_variable = sol_obs_pivot_heat
+			if = {
+				limit = {
+					has_variable = sol_obs_x_coffee sol_obs_f_coffee < 100
+				}
+				add_to_local_variable_list = { name = sol_obs_pivot_coffee_nodes target = this }
+			}
 		}
-		clear_local_variable_list = sol_obs_pivot_coffee_nodes
+		if = {
+			limit = {
+				has_local_variable_list = sol_obs_pivot_coffee_nodes
+			}
+			every_in_local_list = {
+				variable = sol_obs_pivot_coffee_nodes
+				set_local_variable = { name = sol_obs_pivot_heat value = { value = var:sol_obs_x_coffee add = 8 max = 100 } }
+				sol_obs_commit_heat_coffee = { heat = local_var:sol_obs_pivot_heat }
+				if = {
+					limit = {
+						local_var:sol_obs_pivot_heat >= 20
+					}
+					every_neighbor_location = {
+						limit = {
+							has_owner = yes
+							NOT = { has_variable = sol_obs_x_coffee }
+							sol_obs_f_coffee < 100
+						}
+						set_local_variable = { name = sol_obs_ignition_mult value = { value = sol_obs_mult_coffee } }
+						set_local_variable = { name = sol_obs_ignition value = { value = 0.12136 multiply = sol_obs_affinity_coffee multiply = local_var:sol_obs_ignition_mult } }
+						sol_obs_commit_heat_coffee = { heat = local_var:sol_obs_ignition }
+						if = {
+							limit = {
+								has_variable = sol_obs_x_coffee
+							}
+							add_to_global_variable_list = { name = sol_obs_active_coffee target = this }
+						}
+						remove_local_variable = sol_obs_ignition
+						remove_local_variable = sol_obs_ignition_mult
+					}
+				}
+				remove_local_variable = sol_obs_pivot_heat
+			}
+			clear_local_variable_list = sol_obs_pivot_coffee_nodes
+		}
+		debug_log = "SOL_OBS_COFFEE_PIVOT;[GetDateString]"
+		debug_log_scopes = no
 	}
-	debug_log = "SOL_OBS_COFFEE_PIVOT;[GetDateString]"
-	debug_log_scopes = no
 }
 
 sol_obs_update_country_coffee = {
@@ -1623,6 +1670,32 @@ sol_obs_update_country_coffee = {
 		set_local_variable = { name = sol_obs_count45_tea value = { value = sol_obs_hot45_tea multiply = 100 } }
 		if = {
 			limit = {
+				OR = {
+					AND = {
+						sol_obs_incumbent = 1
+						var:sol_obs_outcome_coffee ?= -1
+					}
+					AND = {
+						sol_obs_incumbent = 2
+						var:sol_obs_outcome_tea ?= -1
+					}
+				}
+			}
+			if = {
+				limit = {
+					has_variable = sol_obs_incumbent
+				}
+				remove_variable = sol_obs_incumbent
+			}
+			if = {
+				limit = {
+					has_variable = sol_obs_incumbent_since
+				}
+				remove_variable = sol_obs_incumbent_since
+			}
+		}
+		if = {
+			limit = {
 				sol_obs_incumbent = 2
 				NOT = { has_variable = sol_obs_tea_pivot_done }
 				NOT = { has_variable = sol_obs_tea_pivot_offered }
@@ -1701,6 +1774,7 @@ sol_obs_update_country_coffee = {
 		else_if = {
 			limit = {
 				sol_obs_incumbent = 1
+				NOT = { var:sol_obs_outcome_tea ?= -1 }
 				local_var:sol_obs_count20_coffee < local_var:sol_obs_active_floor local_var:sol_obs_count20_tea >= local_var:sol_obs_acquire20
 			}
 			set_variable = { name = sol_obs_cap_coffee value = 0.3 }
@@ -1713,7 +1787,13 @@ sol_obs_update_country_coffee = {
 			if = {
 				limit = {
 					NOT = { has_variable = sol_obs_wave_seen_coffee }
-					local_var:sol_obs_count20_coffee >= local_var:sol_obs_acquire20
+					OR = {
+						local_var:sol_obs_count20_coffee >= local_var:sol_obs_acquire20
+						AND = {
+							capital ?= { has_owner = yes owner = prev sol_obs_x_coffee >= 20 }
+							local_var:sol_obs_count20_coffee >= local_var:sol_obs_acquire_cap
+						}
+					}
 				}
 				set_variable = { name = sol_obs_wave_seen_coffee value = 1 }
 			}
@@ -1732,11 +1812,9 @@ sol_obs_update_country_coffee = {
 			}
 			if = {
 				limit = {
-					OR = {
-						sol_obs_hot20_coffee > 0
-						has_variable = sol_obs_wave_seen_coffee
-						has_variable = sol_obs_policy_coffee
-					}
+					sol_obs_hot20_coffee > 0
+					sol_obs_stance_coffee > -100
+					sol_obs_stance_coffee < 100
 				}
 				set_variable = { name = sol_obs_stance_coffee value = { value = sol_obs_stance_coffee add = { value = sol_obs_display_stance_drift_coffee multiply = 3 } min = -100 max = 100 } }
 			}
@@ -1948,6 +2026,32 @@ sol_obs_update_country_tea = {
 		set_local_variable = { name = sol_obs_count45_tea value = { value = sol_obs_hot45_tea multiply = 100 } }
 		if = {
 			limit = {
+				OR = {
+					AND = {
+						sol_obs_incumbent = 2
+						var:sol_obs_outcome_tea ?= -1
+					}
+					AND = {
+						sol_obs_incumbent = 1
+						var:sol_obs_outcome_coffee ?= -1
+					}
+				}
+			}
+			if = {
+				limit = {
+					has_variable = sol_obs_incumbent
+				}
+				remove_variable = sol_obs_incumbent
+			}
+			if = {
+				limit = {
+					has_variable = sol_obs_incumbent_since
+				}
+				remove_variable = sol_obs_incumbent_since
+			}
+		}
+		if = {
+			limit = {
 				sol_obs_incumbent = 1
 				NOT = { has_variable = sol_obs_tea_pivot_done }
 				NOT = { has_variable = sol_obs_tea_pivot_offered }
@@ -2025,6 +2129,7 @@ sol_obs_update_country_tea = {
 		else_if = {
 			limit = {
 				sol_obs_incumbent = 2
+				NOT = { var:sol_obs_outcome_coffee ?= -1 }
 				local_var:sol_obs_count20_tea < local_var:sol_obs_active_floor local_var:sol_obs_count20_coffee >= local_var:sol_obs_acquire20
 			}
 			set_variable = { name = sol_obs_cap_tea value = 0.3 }
@@ -2037,7 +2142,13 @@ sol_obs_update_country_tea = {
 			if = {
 				limit = {
 					NOT = { has_variable = sol_obs_wave_seen_tea }
-					local_var:sol_obs_count20_tea >= local_var:sol_obs_acquire20
+					OR = {
+						local_var:sol_obs_count20_tea >= local_var:sol_obs_acquire20
+						AND = {
+							capital ?= { has_owner = yes owner = prev sol_obs_x_tea >= 20 }
+							local_var:sol_obs_count20_tea >= local_var:sol_obs_acquire_cap
+						}
+					}
 				}
 				set_variable = { name = sol_obs_wave_seen_tea value = 1 }
 			}
@@ -2056,11 +2167,9 @@ sol_obs_update_country_tea = {
 			}
 			if = {
 				limit = {
-					OR = {
-						sol_obs_hot20_tea > 0
-						has_variable = sol_obs_wave_seen_tea
-						has_variable = sol_obs_policy_tea
-					}
+					sol_obs_hot20_tea > 0
+					sol_obs_stance_tea > -100
+					sol_obs_stance_tea < 100
 				}
 				set_variable = { name = sol_obs_stance_tea value = { value = sol_obs_stance_tea add = { value = sol_obs_display_stance_drift_tea multiply = 3 } min = -100 max = 100 } }
 			}
@@ -2239,6 +2348,7 @@ sol_obs_update_country_tobacco = {
 	}
 	else = {
 		set_local_variable = { name = sol_obs_acquire20 value = { value = num_locations multiply = 20 } }
+		set_local_variable = { name = sol_obs_acquire_cap value = { value = num_locations multiply = 5 } }
 		set_local_variable = { name = sol_obs_count20_tobacco value = { value = sol_obs_hot20_tobacco multiply = 100 } }
 		if = {
 			limit = {
@@ -2247,7 +2357,13 @@ sol_obs_update_country_tobacco = {
 			if = {
 				limit = {
 					NOT = { has_variable = sol_obs_wave_seen_tobacco }
-					local_var:sol_obs_count20_tobacco >= local_var:sol_obs_acquire20
+					OR = {
+						local_var:sol_obs_count20_tobacco >= local_var:sol_obs_acquire20
+						AND = {
+							capital ?= { has_owner = yes owner = prev sol_obs_x_tobacco >= 20 }
+							local_var:sol_obs_count20_tobacco >= local_var:sol_obs_acquire_cap
+						}
+					}
 				}
 				set_variable = { name = sol_obs_wave_seen_tobacco value = 1 }
 			}
@@ -2266,11 +2382,9 @@ sol_obs_update_country_tobacco = {
 			}
 			if = {
 				limit = {
-					OR = {
-						sol_obs_hot20_tobacco > 0
-						has_variable = sol_obs_wave_seen_tobacco
-						has_variable = sol_obs_policy_tobacco
-					}
+					sol_obs_hot20_tobacco > 0
+					sol_obs_stance_tobacco > -100
+					sol_obs_stance_tobacco < 100
 				}
 				set_variable = { name = sol_obs_stance_tobacco value = { value = sol_obs_stance_tobacco add = { value = sol_obs_display_stance_drift_tobacco multiply = 3 } min = -100 max = 100 } }
 			}
@@ -2358,6 +2472,7 @@ sol_obs_update_country_tobacco = {
 			}
 		} }
 		remove_local_variable = sol_obs_acquire20
+		remove_local_variable = sol_obs_acquire_cap
 		remove_local_variable = sol_obs_count20_tobacco
 	}
 }
@@ -2797,12 +2912,21 @@ sol_obs_export_contact_coffee = {
 	every_market_in_world = {
 		limit = {
 			exists = location
-			location = { sol_obs_mkt_contact_coffee >= 20 }
+			OR = {
+				location = { sol_obs_mkt_contact_coffee >= 20 }
+				AND = {
+					OR = {
+						has_global_variable = sol_obs_coffee_origin_loc
+						has_global_variable = sol_obs_coffee_origin_done
+					}
+					is_produced_in_market = goods:coffee
+				}
+				location = { owner ?= { var:sol_obs_outcome_coffee ?= 1 } }
+			}
 		}
 		save_temporary_scope_as = sol_obs_trade_market
 		every_export = {
 			limit = {
-				goods = goods:coffee
 				trade_capacity > 0
 				to_market ?= {
 					this != scope:sol_obs_trade_market
@@ -2813,20 +2937,63 @@ sol_obs_export_contact_coffee = {
 					}
 				}
 			}
-			set_local_variable = { name = sol_obs_trade_cap value = { value = trade_capacity } }
-			to_market.location = {
-				set_local_variable = { name = sol_obs_effort value = { value = local_var:sol_obs_trade_cap multiply = 0.25 multiply = sol_obs_remote_affinity_coffee divide = sol_obs_denominator_coffee } }
-				random = {
-					chance = { value = local_var:sol_obs_effort multiply = 100 divide = { value = 1 add = { value = local_var:sol_obs_effort multiply = 0.5 } } max = 100 }
-					set_local_variable = { name = sol_obs_dose value = 1.6 }
-					sol_obs_pulse_coffee = yes
-					remove_local_variable = sol_obs_dose
-					set_variable = { name = sol_obs_mkt_pending_coffee value = { value = sol_obs_mkt_pending_coffee add = 0.35 } }
+			if = {
+				limit = {
+					goods = goods:coffee
 				}
-				remove_local_variable = sol_obs_effort
+				set_local_variable = { name = sol_obs_trade_cap value = { value = trade_capacity } }
+				to_market.location = {
+					set_local_variable = { name = sol_obs_effort value = { value = local_var:sol_obs_trade_cap multiply = 0.1 multiply = sol_obs_remote_affinity_coffee divide = sol_obs_denominator_coffee } }
+					random = {
+						chance = { value = local_var:sol_obs_effort multiply = 100 divide = { value = 1 add = { value = local_var:sol_obs_effort multiply = 0.5 } } max = 100 }
+						set_local_variable = { name = sol_obs_dose value = 1.6 }
+						sol_obs_pulse_coffee = yes
+						remove_local_variable = sol_obs_dose
+						set_variable = { name = sol_obs_mkt_pending_coffee value = { value = sol_obs_mkt_pending_coffee add = 0.35 } }
+					}
+					remove_local_variable = sol_obs_effort
+				}
+				remove_local_variable = sol_obs_trade_cap
 			}
-			remove_local_variable = sol_obs_trade_cap
+			else_if = {
+				limit = {
+					to_market = {
+						NOT = { is_target_in_local_variable_list = { name = sol_obs_pair_seen target = this } }
+						NOT = { is_target_in_local_variable_list = { name = sol_obs_spill_hit target = this } }
+					}
+				}
+				to_market = {
+					save_temporary_scope_as = sol_obs_dest_market
+					add_to_local_variable_list = { name = sol_obs_pair_seen target = this }
+				}
+				set_local_variable = { name = sol_obs_trade_cap value = { value = trade_capacity max = 3 } }
+				to_market.location = {
+					set_local_variable = { name = sol_obs_effort value = { value = local_var:sol_obs_trade_cap multiply = 0.015 multiply = sol_obs_remote_affinity_coffee divide = sol_obs_denominator_coffee } }
+					random = {
+						chance = { value = local_var:sol_obs_effort multiply = 100 divide = { value = 1 add = { value = local_var:sol_obs_effort multiply = 0.5 } } max = 100 }
+						set_local_variable = { name = sol_obs_dose value = 1.6 }
+						sol_obs_pulse_coffee = yes
+						remove_local_variable = sol_obs_dose
+						set_variable = { name = sol_obs_mkt_pending_coffee value = { value = sol_obs_mkt_pending_coffee add = 0.35 } }
+						add_to_local_variable_list = { name = sol_obs_spill_hit target = scope:sol_obs_dest_market }
+					}
+					remove_local_variable = sol_obs_effort
+				}
+				remove_local_variable = sol_obs_trade_cap
+			}
 		}
+		if = {
+			limit = {
+				has_local_variable_list = sol_obs_pair_seen
+			}
+			clear_local_variable_list = sol_obs_pair_seen
+		}
+	}
+	if = {
+		limit = {
+			has_local_variable_list = sol_obs_spill_hit
+		}
+		clear_local_variable_list = sol_obs_spill_hit
 	}
 }
 
@@ -3365,12 +3532,15 @@ sol_obs_export_contact_tea = {
 	every_market_in_world = {
 		limit = {
 			exists = location
-			location = { sol_obs_mkt_contact_tea >= 20 }
+			OR = {
+				location = { sol_obs_mkt_contact_tea >= 20 }
+				is_produced_in_market = goods:tea
+				location = { owner ?= { var:sol_obs_outcome_tea ?= 1 } }
+			}
 		}
 		save_temporary_scope_as = sol_obs_trade_market
 		every_export = {
 			limit = {
-				goods = goods:tea
 				trade_capacity > 0
 				to_market ?= {
 					this != scope:sol_obs_trade_market
@@ -3381,20 +3551,63 @@ sol_obs_export_contact_tea = {
 					}
 				}
 			}
-			set_local_variable = { name = sol_obs_trade_cap value = { value = trade_capacity } }
-			to_market.location = {
-				set_local_variable = { name = sol_obs_effort value = { value = local_var:sol_obs_trade_cap multiply = 0.25 multiply = sol_obs_remote_affinity_tea divide = sol_obs_denominator_tea } }
-				random = {
-					chance = { value = local_var:sol_obs_effort multiply = 100 divide = { value = 1 add = { value = local_var:sol_obs_effort multiply = 0.5 } } max = 100 }
-					set_local_variable = { name = sol_obs_dose value = 1.6 }
-					sol_obs_pulse_tea = yes
-					remove_local_variable = sol_obs_dose
-					set_variable = { name = sol_obs_mkt_pending_tea value = { value = sol_obs_mkt_pending_tea add = 0.35 } }
+			if = {
+				limit = {
+					goods = goods:tea
 				}
-				remove_local_variable = sol_obs_effort
+				set_local_variable = { name = sol_obs_trade_cap value = { value = trade_capacity } }
+				to_market.location = {
+					set_local_variable = { name = sol_obs_effort value = { value = local_var:sol_obs_trade_cap multiply = 0.1 multiply = sol_obs_remote_affinity_tea divide = sol_obs_denominator_tea } }
+					random = {
+						chance = { value = local_var:sol_obs_effort multiply = 100 divide = { value = 1 add = { value = local_var:sol_obs_effort multiply = 0.5 } } max = 100 }
+						set_local_variable = { name = sol_obs_dose value = 1.6 }
+						sol_obs_pulse_tea = yes
+						remove_local_variable = sol_obs_dose
+						set_variable = { name = sol_obs_mkt_pending_tea value = { value = sol_obs_mkt_pending_tea add = 0.35 } }
+					}
+					remove_local_variable = sol_obs_effort
+				}
+				remove_local_variable = sol_obs_trade_cap
 			}
-			remove_local_variable = sol_obs_trade_cap
+			else_if = {
+				limit = {
+					to_market = {
+						NOT = { is_target_in_local_variable_list = { name = sol_obs_pair_seen target = this } }
+						NOT = { is_target_in_local_variable_list = { name = sol_obs_spill_hit target = this } }
+					}
+				}
+				to_market = {
+					save_temporary_scope_as = sol_obs_dest_market
+					add_to_local_variable_list = { name = sol_obs_pair_seen target = this }
+				}
+				set_local_variable = { name = sol_obs_trade_cap value = { value = trade_capacity max = 3 } }
+				to_market.location = {
+					set_local_variable = { name = sol_obs_effort value = { value = local_var:sol_obs_trade_cap multiply = 0.015 multiply = sol_obs_remote_affinity_tea divide = sol_obs_denominator_tea } }
+					random = {
+						chance = { value = local_var:sol_obs_effort multiply = 100 divide = { value = 1 add = { value = local_var:sol_obs_effort multiply = 0.5 } } max = 100 }
+						set_local_variable = { name = sol_obs_dose value = 1.6 }
+						sol_obs_pulse_tea = yes
+						remove_local_variable = sol_obs_dose
+						set_variable = { name = sol_obs_mkt_pending_tea value = { value = sol_obs_mkt_pending_tea add = 0.35 } }
+						add_to_local_variable_list = { name = sol_obs_spill_hit target = scope:sol_obs_dest_market }
+					}
+					remove_local_variable = sol_obs_effort
+				}
+				remove_local_variable = sol_obs_trade_cap
+			}
 		}
+		if = {
+			limit = {
+				has_local_variable_list = sol_obs_pair_seen
+			}
+			clear_local_variable_list = sol_obs_pair_seen
+		}
+	}
+	if = {
+		limit = {
+			has_local_variable_list = sol_obs_spill_hit
+		}
+		clear_local_variable_list = sol_obs_spill_hit
 	}
 }
 
@@ -3975,12 +4188,15 @@ sol_obs_export_contact_tobacco = {
 	every_market_in_world = {
 		limit = {
 			exists = location
-			location = { sol_obs_mkt_contact_tobacco >= 20 }
+			OR = {
+				location = { sol_obs_mkt_contact_tobacco >= 20 }
+				is_produced_in_market = goods:tobacco
+				location = { owner ?= { var:sol_obs_outcome_tobacco ?= 1 } }
+			}
 		}
 		save_temporary_scope_as = sol_obs_trade_market
 		every_export = {
 			limit = {
-				goods = goods:tobacco
 				trade_capacity > 0
 				to_market ?= {
 					this != scope:sol_obs_trade_market
@@ -3991,20 +4207,63 @@ sol_obs_export_contact_tobacco = {
 					}
 				}
 			}
-			set_local_variable = { name = sol_obs_trade_cap value = { value = trade_capacity } }
-			to_market.location = {
-				set_local_variable = { name = sol_obs_effort value = { value = local_var:sol_obs_trade_cap multiply = 0.25 multiply = sol_obs_remote_affinity_tobacco divide = sol_obs_denominator_tobacco } }
-				random = {
-					chance = { value = local_var:sol_obs_effort multiply = 100 divide = { value = 1 add = { value = local_var:sol_obs_effort multiply = 0.5 } } max = 100 }
-					set_local_variable = { name = sol_obs_dose value = 1.6 }
-					sol_obs_pulse_tobacco = yes
-					remove_local_variable = sol_obs_dose
-					set_variable = { name = sol_obs_mkt_pending_tobacco value = { value = sol_obs_mkt_pending_tobacco add = 0.35 } }
+			if = {
+				limit = {
+					goods = goods:tobacco
 				}
-				remove_local_variable = sol_obs_effort
+				set_local_variable = { name = sol_obs_trade_cap value = { value = trade_capacity } }
+				to_market.location = {
+					set_local_variable = { name = sol_obs_effort value = { value = local_var:sol_obs_trade_cap multiply = 0.1 multiply = sol_obs_remote_affinity_tobacco divide = sol_obs_denominator_tobacco } }
+					random = {
+						chance = { value = local_var:sol_obs_effort multiply = 100 divide = { value = 1 add = { value = local_var:sol_obs_effort multiply = 0.5 } } max = 100 }
+						set_local_variable = { name = sol_obs_dose value = 1.6 }
+						sol_obs_pulse_tobacco = yes
+						remove_local_variable = sol_obs_dose
+						set_variable = { name = sol_obs_mkt_pending_tobacco value = { value = sol_obs_mkt_pending_tobacco add = 0.35 } }
+					}
+					remove_local_variable = sol_obs_effort
+				}
+				remove_local_variable = sol_obs_trade_cap
 			}
-			remove_local_variable = sol_obs_trade_cap
+			else_if = {
+				limit = {
+					to_market = {
+						NOT = { is_target_in_local_variable_list = { name = sol_obs_pair_seen target = this } }
+						NOT = { is_target_in_local_variable_list = { name = sol_obs_spill_hit target = this } }
+					}
+				}
+				to_market = {
+					save_temporary_scope_as = sol_obs_dest_market
+					add_to_local_variable_list = { name = sol_obs_pair_seen target = this }
+				}
+				set_local_variable = { name = sol_obs_trade_cap value = { value = trade_capacity max = 3 } }
+				to_market.location = {
+					set_local_variable = { name = sol_obs_effort value = { value = local_var:sol_obs_trade_cap multiply = 0.015 multiply = sol_obs_remote_affinity_tobacco divide = sol_obs_denominator_tobacco } }
+					random = {
+						chance = { value = local_var:sol_obs_effort multiply = 100 divide = { value = 1 add = { value = local_var:sol_obs_effort multiply = 0.5 } } max = 100 }
+						set_local_variable = { name = sol_obs_dose value = 1.6 }
+						sol_obs_pulse_tobacco = yes
+						remove_local_variable = sol_obs_dose
+						set_variable = { name = sol_obs_mkt_pending_tobacco value = { value = sol_obs_mkt_pending_tobacco add = 0.35 } }
+						add_to_local_variable_list = { name = sol_obs_spill_hit target = scope:sol_obs_dest_market }
+					}
+					remove_local_variable = sol_obs_effort
+				}
+				remove_local_variable = sol_obs_trade_cap
+			}
 		}
+		if = {
+			limit = {
+				has_local_variable_list = sol_obs_pair_seen
+			}
+			clear_local_variable_list = sol_obs_pair_seen
+		}
+	}
+	if = {
+		limit = {
+			has_local_variable_list = sol_obs_spill_hit
+		}
+		clear_local_variable_list = sol_obs_spill_hit
 	}
 }
 

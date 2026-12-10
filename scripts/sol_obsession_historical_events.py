@@ -80,10 +80,6 @@ def market_stock(good):
     return inline("OR", f"is_produced_in_market = goods:{good} is_traded_in_market = goods:{good}")
 
 
-def situation_active(good):
-    return block(f"situation:sol_obs_{good} ?=", "situation_is_active = yes")
-
-
 def unlock(kind, name):
     return inline(f"unlock_{kind}_effect", f"type = {obs(name)}")
 
@@ -216,7 +212,7 @@ def events():
                "The story is poorly documented, but coffee did reach Europe through trade with the Ottoman world.",
                "后世流传着教皇克雷芒八世在1600年前后品尝并认可咖啡的故事。这一说法缺乏可靠记载，但咖啡确实经由与奥斯曼世界的贸易进入了欧洲。"),
               (unresolved("coffee"),
-               block("OR", situation_active("coffee"), block("location:rome", block("market ?=", market_stock("coffee"))),
+               block("OR", block("location:rome", block("market ?=", market_stock("coffee"))),
                      block("any_country", CATHOLIC, EUROPE, "sol_obs_hot20_coffee > 0")),
                block("any_country", inline("NOT", CHRISTIAN),
                      block("OR", "sol_obs_hot20_coffee > 0", outcome("coffee", 1)))),

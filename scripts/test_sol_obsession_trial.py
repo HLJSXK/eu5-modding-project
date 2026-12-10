@@ -200,7 +200,7 @@ class Mirror:
             return rhs in self.globals
         if key in ("has_local_variable_list", "has_global_variable_list"):
             return bool(self.lists.get(rhs))
-        if key == "is_target_in_global_variable_list":
+        if key in ("is_target_in_global_variable_list", "is_target_in_local_variable_list"):
             arguments = {arg: expr for arg, _, expr in rhs}
             target = self.resolve(arguments["target"], scope, prev)
             return target in self.lists.get(arguments["name"], [])
@@ -478,21 +478,21 @@ def test_export_contact_scales_with_absolute_trade_capacity_and_guards_destinati
     source.links["location"].variables[contact] = 20
     cold.links["location"].variables[contact] = 19.99999
     valid = [Scope(location=Scope(owner=owner)) for _ in range(4)]
-    blocked = [Scope(location=Scope(owner=owner)) for _ in range(5)]
+    blocked = [Scope(location=Scope(owner=owner)) for _ in range(4)]
     blocked[0].links["location"].variables[fatigue] = 100
     unowned = Scope(location=Scope())
 
-    def trade(destination, capacity, goods=f"goods:{good}"):
-        return Scope(to_market=destination, trade_capacity=capacity, goods=goods)
+    def trade(destination, capacity):
+        return Scope(to_market=destination, trade_capacity=capacity, goods=f"goods:{good}")
 
     capacities = (1, 3, 6, 8)
     source.links["every_export"] = [
         *(trade(market, capacity) for market, capacity in zip(valid, capacities)),
         trade(source, 8), trade(blocked[0], 8), trade(blocked[1], 0), trade(blocked[2], -1),
-        trade(blocked[3], 8, "goods:beer"), trade(unowned, 8), trade(missing_center, 8), trade(None, 8),
+        trade(unowned, 8), trade(missing_center, 8), trade(None, 8),
     ]
-    cold.links["every_export"] = [trade(blocked[4], 8)]
-    missing_center.links["every_export"] = [trade(blocked[4], 8)]
+    cold.links["every_export"] = [trade(blocked[3], 8)]
+    missing_center.links["every_export"] = [trade(blocked[3], 8)]
     world = Scope(every_market_in_world=[source, cold, missing_center])
 
     mirror.effect(effect, world)
@@ -500,7 +500,7 @@ def test_export_contact_scales_with_absolute_trade_capacity_and_guards_destinati
     center = valid[0].links["location"]
     affinity = mirror.resolve(f"sol_obs_remote_affinity_{good}", center, None)
     denominator = mirror.resolve(f"sol_obs_denominator_{good}", center, None)
-    efforts = [capacity * .25 * affinity / denominator for capacity in capacities]
+    efforts = [capacity * .10 * affinity / denominator for capacity in capacities]
     assert mirror.random_chances == pytest.approx([min(100, 100 * e / (1 + .5 * e)) for e in efforts])
     assert mirror.lists[f"sol_obs_active_{good}"] == [market.links["location"] for market in valid]
     for market in valid:
@@ -508,6 +508,80 @@ def test_export_contact_scales_with_absolute_trade_capacity_and_guards_destinati
     for market in (source, cold, unowned, *blocked):
         assert {heat, pending}.isdisjoint(market.links["location"].variables)
     assert not mirror.local
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_export_sources_follow_current_production_and_obsessed_market_owners(good):
+    mirror = Mirror()
+    effect = f"sol_obs_export_contact_{good}"
+    pending = f"sol_obs_mkt_pending_{good}"
+    outcome = f"sol_obs_outcome_{good}"
+    producer = Scope(location=Scope(owner=Scope()), is_produced_in_market=f"goods:{good}")
+    hub = Scope(location=Scope(owner=Scope()))
+    owner = hub.links["location"].links["owner"]
+    sources = [producer, hub]
+    world = Scope(every_market_in_world=sources)
+
+    def contact():
+        destinations = [Scope(location=Scope(owner=Scope())) for _ in sources]
+        for source, destination in zip(sources, destinations):
+            source.links["every_export"] = [Scope(to_market=destination, trade_capacity=8, goods="goods:beer")]
+        mirror.effect(effect, world)
+        return tuple(market.links["location"].variables.get(pending, 0) for market in destinations)
+
+    if good == "coffee":
+        assert contact() == (0, 0)
+        mirror.globals["sol_obs_coffee_origin_loc"] = producer.links["location"]
+    owner.variables[outcome] = 1
+    assert contact() == (.35, .35)
+
+    if good == "coffee":
+        del mirror.globals["sol_obs_coffee_origin_loc"]
+        mirror.globals["sol_obs_coffee_origin_done"] = 1
+    for rejected_or_traditional in (-1, 0):
+        owner.variables[outcome] = rejected_or_traditional
+        assert contact() == (.35, 0)
+    del producer.links["is_produced_in_market"]
+    assert contact() == (0, 0)
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_general_cargo_rolls_once_per_pair_and_hits_once_per_destination_each_quarter(good):
+    mirror = Mirror()
+    center = Scope(owner=Scope())
+    destination = Scope(location=center)
+    contact, pending = (f"sol_obs_mkt_{field}_{good}" for field in ("contact", "pending"))
+
+    def trade(capacity, goods):
+        return Scope(to_market=destination, trade_capacity=capacity, goods=f"goods:{goods}")
+
+    sources = [Scope(location=Scope(owner=Scope()), every_export=exports) for exports in (
+        [trade(1, "beer"), trade(8, "wine")],
+        [trade(8, "wine"), trade(8, "beer")],
+        [trade(8, "beer"), trade(8, good)],
+    )]
+    for source in sources:
+        source.links["location"].variables[contact] = 20
+    world = Scope(every_market_in_world=sources)
+    affinity = mirror.resolve(f"sol_obs_remote_affinity_{good}", center, None)
+    denominator = mirror.resolve(f"sol_obs_denominator_{good}", center, None)
+
+    def chance(capacity, rate):
+        effort = capacity * rate * affinity / denominator
+        return min(100, 100 * effort / (1 + .5 * effort))
+
+    expected = [chance(1, .015), chance(3, .015), chance(8, .10)]
+    # The first route misses. Its duplicate skips the roll, so the second route can hit.
+    mirror.random_choice = sum(expected[:2]) / 2
+    for quarter in (1, 2):
+        mirror.random_chances.clear()
+        mirror.effect(f"sol_obs_export_contact_{good}", world)
+        assert mirror.random_chances == pytest.approx(expected)
+        # A spillover hit suppresses further cargo rolls to this destination, while direct trade still lands.
+        assert center.variables[pending] == pytest.approx(quarter * .7)
+        assert center.variables[f"sol_obs_x_{good}"] == pytest.approx(quarter * 3.2)
+        assert mirror.lists == {f"sol_obs_active_{good}": [center]}
+        assert not mirror.local
 
 
 def test_economy_map_mode_columns():
@@ -815,7 +889,6 @@ def test_coffee_origin_uses_quarterly_dose():
 
 def test_neighbor_heat_uses_direct_variable_access():
     source = (trial.TRIAL / f"{COMMON}/scripted_effects/SOL_obs_effects.txt").read_text(encoding="utf-8-sig")
-    assert "is_target_in_local_variable_list" not in source
     assert "sol_obs_senders_" not in source
     effects = definitions(f"{COMMON}/scripted_effects/SOL_obs_effects.txt")
     for good in trial.GOODS:
@@ -829,6 +902,7 @@ def test_neighbor_heat_uses_direct_variable_access():
             )),
         )
         service = effects[f"sol_obs_service_node_{good}"][0][2]
+        assert "is_target_in_local_variable_list" not in repr(service)
         limits = [body[0][2] for key, _, body in service if key == "if"]
         assert adjacency_limit in limits
 
@@ -911,7 +985,8 @@ def test_p2_identity_logs_use_current_scope():
         ("debug_log_scopes", "=", "no"),
     )
     for good in trial.DRINKS:
-        assert effects[f"sol_obs_{good}_trade_pivot"][-2:] == (
+        pivot = effects[f"sol_obs_{good}_trade_pivot"][0][2]
+        assert pivot[-2:] == (
             ("debug_log", "=", f'"SOL_OBS_{good.upper()}_PIVOT;[GetDateString]"'),
             ("debug_log_scopes", "=", "no"),
         )
@@ -1485,10 +1560,12 @@ def test_initialize_grants_incumbency_to_countries_in_tea_origin_markets():
     tea_center.links["market"] = secondary_capital.links["market"] = tea_market
     tobacco_center.links["market"] = tobacco_market
     tea_countries = [Scope(capital=capital) for capital in (tea_center, secondary_capital)]
+    rejected = Scope(capital=secondary_capital)
+    rejected.variables["sol_obs_outcome_tea"] = -1
     other_countries = [Scope(capital=tobacco_center), Scope(capital=Scope()),
                        Scope(capital=Scope(market=Scope())), Scope()]
     world = Scope(every_market_in_world=[tea_market, tobacco_market],
-                  every_country=tea_countries + other_countries)
+                  every_country=tea_countries + [rejected] + other_countries)
     mirror.globals["sol_obs_tobacco_old_world_reached"] = 1
 
     mirror.effect("sol_obs_initialize", world)
@@ -1501,6 +1578,7 @@ def test_initialize_grants_incumbency_to_countries_in_tea_origin_markets():
     assert tobacco_center.variables["sol_obs_mkt_origin_tobacco"] == 1
     for country in tea_countries:
         assert country.variables == {"sol_obs_incumbent": 2, "sol_obs_incumbent_since": 0}
+    assert rejected.variables == {"sol_obs_outcome_tea": -1}
     for country in other_countries:
         assert not country.variables
 
@@ -1510,7 +1588,7 @@ def test_initialize_grants_incumbency_to_countries_in_tea_origin_markets():
     (None, None, None, .06),
     (239, None, None, .06),
     (240, None, None, 1),
-    (None, -1, None, .06),
+    (None, -1, None, 1),
     (None, 0, None, .06),
     (None, 1, None, 1),
     (None, None, -1, 1),
@@ -1532,8 +1610,29 @@ def test_preempted_fatigue_scale_releases(dominant, rival, rival_months, dominan
             country.variables[f"sol_obs_{field}"] = value
     mirror.effect("sol_obs_update_country", country)
     assert country.variables[scale] == expected_scale
-    assert country.variables[f"sol_obs_cap_{rival}"] == .30
+    expected_cap = 1 if dominant_outcome == -1 else .30
+    assert country.variables[f"sol_obs_cap_{rival}"] == expected_cap
     assert country.variables[f"sol_obs_fscale_{dominant}"] == 1
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_wave_latches_at_five_percent_only_with_hot_owned_capital(good):
+    mirror = Mirror(fixed_point=True)
+    country, locations = mirror_country([0] * 100, [0] * 100)
+    capital = locations[0]
+    heat, hot, seen = (f"sol_obs_{field}_{good}" for field in ("x", "hot20", "wave_seen"))
+    for count, capital_heat, owner, latched in (
+        (4, 20, country, False),
+        (5, 19.99999, country, False),
+        (5, 20, Scope(), False),
+        (5, 20, country, True),
+    ):
+        country.variables[hot] = count
+        capital.variables[heat] = capital_heat
+        capital.links["owner"] = owner
+        mirror.effect(f"sol_obs_update_country_{good}", country)
+        assert (seen in country.variables) == latched
+        assert not mirror.local
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
@@ -1588,6 +1687,36 @@ def test_wave_latches_at_twenty_percent_and_settles_as_tradition_after_minimum_w
     assert all(f"sol_obs_{drink}_mult_until" not in country.variables for drink in trial.DRINKS)
     assert mirror.resolve(result, country, None) == 0
     assert not mirror.local
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+@pytest.mark.parametrize("latched,hot,months,ended,settles", [
+    (False, 0, 0, False, False),
+    (False, 0, 24, True, False),
+    (True, 1, 24, False, False),
+    (True, 1, 24, True, False),
+    (True, 0, 18, False, False),
+    (True, 0, 21, False, True),
+    (True, 0, 3, True, True),
+])
+def test_ebb_settlement_requires_a_latched_cold_wave_and_age_or_global_end(good, latched, hot, months, ended, settles):
+    mirror = Mirror()
+    country = Scope(num_locations=100)
+    hot20, wave, age, stance, outcome = (
+        f"sol_obs_{field}_{good}" for field in ("hot20", "wave_seen", "wave_months", "stance", "outcome")
+    )
+    country.variables.update({hot20: hot, age: months, stance: -45})
+    if latched:
+        country.variables[wave] = 1
+    if ended:
+        mirror.globals[f"sol_obs_sit_ended_{good}"] = 1
+
+    mirror.effect(f"sol_obs_update_country_{good}", country)
+
+    assert (wave in country.variables) == latched
+    assert country.variables[age] == months + (trial.QUARTER_MONTHS if latched else 0)
+    assert country.variables.get(outcome) == (0 if settles else None)
+    assert country.variables[stance] == -45
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
@@ -1646,6 +1775,42 @@ def test_resolver_sets_outcome_and_saturates_fatigue_on_settlement(good, preempt
     mirror.effect(resolver, country)
     assert country.variables[f"sol_obs_outcome_month_{good}"] == 123
     assert fatigue not in acquired_later.variables
+
+
+@pytest.mark.parametrize("good,rival", [("coffee", "tea"), ("tea", "coffee")])
+def test_rejected_incumbent_releases_rival_caps_and_cannot_reacquire(good, rival):
+    mirror = Mirror()
+    mirror.globals["sol_obs_month"] = 120
+    heat = {good: [50] * 8 + [0] * 12, rival: [0] * 20}
+    country, locations = mirror_country(*(heat[drink] for drink in trial.DRINKS), good, 90)
+    incumbent_keys = {"sol_obs_incumbent", "sol_obs_incumbent_since"}
+
+    def rival_caps():
+        return tuple(country.variables[f"sol_obs_{field}_{rival}"] for field in ("cap", "sub", "fscale", "cap_x"))
+
+    mirror.effect(f"sol_obs_update_country_{rival}", country)
+    assert rival_caps() == (0.3, 0.2, 0.06, 30)
+
+    country.variables[f"sol_obs_stance_{good}"] = -100
+    mirror.effect(f"sol_obs_resolve_outcome_{good}", country)
+    assert country.variables[f"sol_obs_outcome_{good}"] == -1
+    assert incumbent_keys.isdisjoint(country.variables)
+
+    mirror.effect(f"sol_obs_update_country_{rival}", country)
+    assert rival_caps() == (1, 0, 1, 100)
+    assert incumbent_keys.isdisjoint(country.variables)  # The rejected drink still has qualifying heat.
+
+    locations[0].variables[f"sol_obs_x_{rival}"] = 60
+    country.variables.update({f"sol_obs_hot20_{rival}": 1, f"sol_obs_hot45_{rival}": 1})
+    mirror.effect(f"sol_obs_update_country_{rival}", country)
+    assert country.variables["sol_obs_incumbent"] == trial.DRINKS.index(rival) + 1
+    assert country.variables["sol_obs_incumbent_since"] == 120
+    assert rival_caps() == (1, 0, 1, 100)  # Residual rejected heat cannot cap a fledgling incumbent.
+
+    before = country.variables.copy()
+    mirror.effect(f"sol_obs_{good}_trade_pivot", country)
+    assert country.variables == before
+    assert mirror.globals[f"sol_obs_{good}_pivot_total"] == 0
 
 
 @pytest.mark.parametrize("rival,good", [("coffee", "tea"), ("tea", "coffee")])

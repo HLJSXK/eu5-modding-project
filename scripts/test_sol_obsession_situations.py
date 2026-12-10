@@ -38,6 +38,8 @@ VALUES = f"{COMMON}/script_values/SOL_obs_situation_values.txt"
 RUNTIME_VALUES = f"{COMMON}/script_values/SOL_obs_values.txt"
 TRIGGERS = f"{COMMON}/scripted_triggers/SOL_obs_situation_triggers.txt"
 EVENTS = "in_game/events/SOL_obs_events.txt"
+HISTORICAL_EVENTS = "in_game/events/SOL_obs_historical_events.txt"
+HISTORICAL_EVENTS = "in_game/events/SOL_obs_historical_events.txt"
 GENERIC_EVENTS = "in_game/events/SOL_obs_generic_events.txt"
 LEGACY_EVENTS = "in_game/events/SOL_obs_legacy_events.txt"
 LEGACY_ON_ACTIONS = f"{COMMON}/on_action/SOL_obs_legacy_on_actions.txt"
@@ -889,7 +891,7 @@ def test_generic_event_delayed_trigger_and_shared_effects(good):
     offset = EVENT_OFFSETS[good]
     country = Scope(num_locations=1)
     capital = Scope(owner=country)
-    capital.variables[f"sol_obs_x_{good}"] = 10
+    capital.variables[f"sol_obs_x_{good}"] = 20
     country.links["capital"] = capital
 
     def run_first_option_effect(number):
@@ -899,9 +901,9 @@ def test_generic_event_delayed_trigger_and_shared_effects(good):
 
     court = fields(events[f"sol_obs_gen.{offset + 2}"])
     assert mirror.conditions(court["trigger"], country, None)
-    capital.variables.pop(f"sol_obs_x_{good}")
-    assert not mirror.conditions(court["trigger"], country, None)
     capital.variables[f"sol_obs_x_{good}"] = 10
+    assert not mirror.conditions(court["trigger"], country, None)
+    capital.variables[f"sol_obs_x_{good}"] = 20
     country.variables[f"sol_obs_outcome_{good}"] = 0
     assert not mirror.conditions(court["trigger"], country, None)
     del country.variables[f"sol_obs_outcome_{good}"]
@@ -909,7 +911,7 @@ def test_generic_event_delayed_trigger_and_shared_effects(good):
     assert not mirror.conditions(court["trigger"], country, None)
 
     run_first_option_effect(1)
-    assert capital.variables[f"sol_obs_x_{good}"] == 22
+    assert capital.variables[f"sol_obs_x_{good}"] == 32
     assert "sol_obs_dose" not in mirror.local
     run_first_option_effect(2)
     assert country.variables[f"sol_obs_stance_{good}"] == 15
@@ -929,7 +931,7 @@ def test_generic_event_delayed_trigger_and_shared_effects(good):
     assert country.variables[stance] == -100
     del country.links["capital"]
     run_first_option_effect(1)
-    assert capital.variables[f"sol_obs_x_{good}"] == 22
+    assert capital.variables[f"sol_obs_x_{good}"] == 32
     assert "sol_obs_dose" not in mirror.local
 
 
@@ -1043,7 +1045,7 @@ def test_panels_use_native_read_only_widgets(target, good):
             "hot20", "market_supply", "market_demand", "market_balance", "market_fulfillment",
             "market_price", "market_idle", "sub_multiplier",
                 "stance", "policy", "active_node", "track_left", "track_right",
-            "stance_policy", "stance_spread", "stance_market", "stance_culture", "stance_values", "stance_decay",
+            "stance_base", "stance_policy", "stance_spread", "stance_market", "stance_culture", "stance_values",
         )
     } | {"sol_obs_display_total_locations"}
     assert player_bindings == expected
@@ -1083,7 +1085,16 @@ def test_panels_use_native_read_only_widgets(target, good):
         )
         policy_keys = ("CARD_TITLE", "RESTRICT", "IGNORE", "PROMOTE")
         assert tuple(strings[f"SOL_OBS_POLICY_{key}"] for key in policy_keys) == policy_labels
-        assert "1%" in strings["SOL_OBS_TT_STANCE_DECAY"]
+        assert "SOL_OBS_TT_STANCE_DECAY" not in strings
+        assert strings["SOL_OBS_TT_STANCE_SPREAD"] == (
+            "国内普及基础" if language == "simp_chinese" else "Domestic Spread Base"
+        )
+        assert strings["SOL_OBS_TT_STANCE_BASE"] == (
+            "自然态度基线" if language == "simp_chinese" else "Base Attitude"
+        )
+        for policy, percent in (("restrict", "−200%"), ("promote", "+100%")):
+            description = strings[f"sol_obs_{good}_{policy}_desc"]
+            assert percent in description and "1.5" not in description
         assert strings["SOL_OBS_TT_STANCE_VALUES"] == (
             "社会价值观" if language == "simp_chinese" else "Societal Values"
         )
@@ -1185,13 +1196,13 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
         ), ("SOL_OBS_DEMAND_TT",)),
         "SOL_OBS_COUNTRY_STANCE": ("sol_obs_stance", stance_header, (
             ("SOL_OBS_COUNTRY_STANCE", f'{display("stance", "+=0")} / {situations.STANCE_THRESHOLD}'),
-            ("SOL_OBS_TT_STANCE_POLICY", display("stance_policy", "+=2")),
             ("SOL_OBS_TT_STANCE_SPREAD", display("stance_spread", "+=2")),
-            ("SOL_OBS_TT_STANCE_MARKET", display("stance_market", "+=2")),
+            ("SOL_OBS_TT_STANCE_BASE", display("stance_base", "+=0%")),
+            ("SOL_OBS_TT_STANCE_POLICY", display("stance_policy", "+=0%")),
+            ("SOL_OBS_TT_STANCE_MARKET", display("stance_market", "+=0%")),
             ("SOL_OBS_TT_STANCE_INCUMBENCY" if good in trial.DRINKS else "SOL_OBS_TT_STANCE_AFFINITY",
-             display("stance_culture", "+=2")),
-            ("SOL_OBS_TT_STANCE_VALUES", display("stance_values", "+=2")),
-            ("SOL_OBS_TT_STANCE_DECAY", display("stance_decay", "+=2")),
+             display("stance_culture", "+=0%")),
+            ("SOL_OBS_TT_STANCE_VALUES", display("stance_values", "+=0%")),
         ), ("SOL_OBS_STANCE_SETTLEMENT_TT",)),
         **{f"SOL_OBS_OUTCOME_{state.upper()}": ("sol_obs_outcome", None, (), (f"SOL_OBS_NODE_TT_{state.upper()}",))
            for state in MEDALLION_STATES},
@@ -1614,13 +1625,15 @@ def test_global_wave_ends_after_consecutive_quiet_months_and_resolves_stragglers
     country.variables.update({f"sol_obs_wave_seen_{good}": 1, f"sol_obs_stance_{good}": 25, policy: -1})
     never_latched = Scope(is_human=False, yes=True)
     never_latched.variables[policy] = -1
+    warm = Scope(is_human=False, yes=True, num_locations=100)
+    warm.variables.update({f"sol_obs_wave_seen_{good}": 1, f"sol_obs_hot20_{good}": 1})
     settled = Scope(is_human=False, yes=True)
     settled.variables[f"sol_obs_outcome_{good}"] = 1
     permanent = {f"sol_obs_{good}_obsession_mod": 1}
     settled.modifiers.update(permanent)
     for participant in (country, never_latched, settled):
         participant.modifiers.update(temporary_modifiers)
-    world = Scope(every_country=[country, never_latched, settled])
+    world = Scope(every_country=[country, never_latched, warm, settled])
     hot = f"sol_obs_world_hot_countries_{good}"
     assert not mirror.conditions(situation["can_start"], world, None)
     mirror.globals[hot] = 1
@@ -1653,6 +1666,10 @@ def test_global_wave_ends_after_consecutive_quiet_months_and_resolves_stragglers
     assert policy not in country.variables and not country.modifiers
     assert f"sol_obs_outcome_{good}" not in never_latched.variables
     assert policy not in never_latched.variables and not never_latched.modifiers
+    assert f"sol_obs_outcome_{good}" not in warm.variables
+    warm.variables[f"sol_obs_hot20_{good}"] = 0
+    mirror.effect(f"sol_obs_update_country_{good}", warm)
+    assert warm.variables[f"sol_obs_outcome_{good}"] == 0
     assert settled.variables[f"sol_obs_outcome_{good}"] == 1
     assert settled.modifiers == permanent
     mirror.globals[hot] = 1
@@ -1729,7 +1746,11 @@ def test_policy_switches_apply_only_state_and_modifiers(target, good):
     actor.variables[wave] = 1
     assert available() == {"restrict", "promote"}
     del actor.variables[wave]
-    actor.links["capital"].variables[f"sol_obs_x_{good}"] = 0.5
+    capital = actor.links["capital"]
+    for spark in (0.65, 1.07, 19.99999):
+        capital.variables[f"sol_obs_x_{good}"] = spark
+        assert not available()
+    capital.variables[f"sol_obs_x_{good}"] = 20
     assert available() == {"restrict", "promote"}
     actor.links["num_locations"] = 0
     assert not available()
@@ -1741,19 +1762,23 @@ def test_policy_switches_apply_only_state_and_modifiers(target, good):
     assert actor.modifiers == {f"sol_obs_{good}_promote_mod": 1}
     assert societal_drift() == (0, 0.025)
     assert available() == {"restrict", "ignore"}
+    actor.variables[hot] = 1
+    mirror.values[f"sol_obs_affinity_{good}"] = "1"
+    promoted_stance = 10 + 3 * (2 * (1 + 1))
     mirror.effect("sol_obs_update_country", actor)
-    assert actor.variables[stance] == 14.5
+    assert actor.variables[stance] == pytest.approx(promoted_stance)
+    demand = f"sol_obs_{good}_wave_demand_mod"
     perform("restrict")
-    assert (actor.variables[stance], actor.variables[policy]) == (14.5, -1)
-    assert actor.modifiers == {f"sol_obs_{good}_restrict_mod": 1}
+    assert actor.variables[stance] == pytest.approx(promoted_stance)
+    assert actor.variables[policy] == -1
+    assert actor.modifiers == {f"sol_obs_{good}_restrict_mod": 1, demand: 1}
     assert societal_drift() == (0.025, 0)
     assert available() == {"ignore", "promote"}
-    actor.variables[hot] = 1
     perform("ignore")
-    assert policy not in actor.variables and not actor.modifiers
+    assert policy not in actor.variables and actor.modifiers == {demand: 1}
     assert societal_drift() == (0, 0)
     assert available() == {"restrict", "promote"}
-    assert actor.variables[stance] == 14.5
+    assert actor.variables[stance] == pytest.approx(promoted_stance)
 
     for outcome in (-1, 0, 1):
         actor.variables[result] = outcome
@@ -1762,15 +1787,75 @@ def test_policy_switches_apply_only_state_and_modifiers(target, good):
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
-def test_unlatched_policy_retires_when_early_heat_disappears(good):
+def test_unlatched_policy_retires_when_capital_heat_falls_below_visibility(good):
     mirror = situation_mirror()
     country, _ = mirror_country([0], [0])
-    country.variables[f"sol_obs_policy_{good}"] = 1
-    country.modifiers[f"sol_obs_{good}_promote_mod"] = 1
+    country.links["capital"].variables[f"sol_obs_x_{good}"] = 1.07
+    country.variables[f"sol_obs_policy_{good}"] = -1
+    country.modifiers[f"sol_obs_{good}_restrict_mod"] = 1
+    visibility = mirror.triggers[f"sol_obs_country_visible_{good}"]
+    assert not mirror.conditions(visibility, country, None)
     mirror.effect("sol_obs_update_country", country)
     assert f"sol_obs_policy_{good}" not in country.variables and not country.modifiers
     assert f"sol_obs_stance_{good}" not in country.variables
     assert f"sol_obs_outcome_{good}" not in country.variables
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("good", trial.GOODS)
+@pytest.mark.parametrize("policy,monthly", [(None, 0.003), (0, 0.003), (-1, -0.003), (1, 0.006)])
+def test_tiny_border_spark_moves_stance_without_latching_or_settling(target, good, policy, monthly):
+    mirror = situation_mirror(target, fixed_point=True)
+    country = Scope(num_locations=1000)
+    wave, months, stance, hot20, hot45, policy_key, outcome = (
+        f"sol_obs_{field}_{good}"
+        for field in ("wave_seen", "wave_months", "stance", "hot20", "hot45", "policy", "outcome")
+    )
+    country.variables.update({hot20: 1, hot45: 1, stance: 40})
+    if policy is not None:
+        country.variables[policy_key] = policy
+
+    drift = f"sol_obs_display_stance_drift_{good}"
+    update = f"sol_obs_update_country_{good}"
+    assert mirror.resolve(drift, country, None) == monthly
+    mirror.effect(update, country)
+    expected_stance = 40 + trial.QUARTER_MONTHS * monthly
+    assert country.variables[stance] == pytest.approx(expected_stance)
+    assert country.variables.get(policy_key) == policy
+    assert {wave, months, outcome}.isdisjoint(country.variables)
+
+    country.variables.update({hot20: 0, hot45: 0})
+    assert mirror.resolve(drift, country, None) == 0
+    mirror.effect(update, country)
+    assert country.variables[stance] == pytest.approx(expected_stance)
+    assert {wave, months, outcome}.isdisjoint(country.variables)
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+@pytest.mark.parametrize("code", [-1, 1])
+@pytest.mark.parametrize("already_at_threshold", [False, True])
+def test_stance_settles_at_threshold_without_a_latched_domestic_wave(good, code, already_at_threshold):
+    mirror = situation_mirror()
+    country, locations = mirror_country([0] * 100, [0] * 100)
+    stance, policy, hot, wave, outcome, month = (
+        f"sol_obs_{field}_{good}" for field in ("stance", "policy", "hot20", "wave_seen", "outcome", "outcome_month")
+    )
+    heat = f"sol_obs_x_{good}"
+    fatigue = f"sol_obs_f_{good}"
+    locations[0].variables[heat] = 1.07
+    locations[0].variables[fatigue] = 42
+    locations[-1].variables[heat] = 20
+    start, direction = (100, -code) if already_at_threshold else (99.99, code)
+    country.variables.update({stance: start * code, policy: direction, hot: 1})
+
+    mirror.effect(f"sol_obs_update_country_{good}", country)
+
+    assert country.variables[stance] == 100 * code
+    assert wave not in country.variables
+    assert country.variables[outcome] == code
+    assert country.variables[month] == 0
+    expected_fatigue = [100] * 100 if code == -1 else [42] + [0] * 99
+    assert [loc.variables.get(fatigue, 0) for loc in locations] == expected_fatigue
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
@@ -1783,8 +1868,7 @@ def test_threshold_settles_and_removes_temporary_modifiers_with_heat(good, code)
     )
     modifier = f"sol_obs_{good}_{'restrict' if code == -1 else 'promote'}_mod"
     demand = f"sol_obs_{good}_{'rejection' if code == -1 else 'obsession'}_mod"
-    # Leave room for both decay and local resistance before the threshold check.
-    country.variables.update({stance: 99.9 * code, policy: code, hot: 1})
+    country.variables.update({stance: 99.9 * code, policy: code, hot: 2})
     country.modifiers.update({modifier: 1, f"sol_obs_{good}_wave_demand_mod": 0.5})
     mirror.globals["sol_obs_month"] = 150
     resolver = mirror.effects[f"sol_obs_resolve_outcome_{good}"]
@@ -1792,8 +1876,41 @@ def test_threshold_settles_and_removes_temporary_modifiers_with_heat(good, code)
 
     mirror.effect("sol_obs_update_country", country)
     assert (country.variables[stance], country.variables[outcome], country.variables[month]) == (100 * code, code, 150)
-    assert country.variables[hot] == 1
+    assert country.variables[hot] == 2
     assert policy not in country.variables and country.modifiers == {demand: 1}
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_baptism_of_coffee_requires_rome_market_stock_or_european_catholic_heat(target):
+    mirror = situation_mirror(target)
+    baptism = fields(fields(parse(read(target, HISTORICAL_EVENTS)))["sol_obs_dhe.1"])["trigger"]
+    catholic = Scope(group="religion_group:christian")
+    rome_market = Scope()
+    catholic_country = Scope(religion=catholic, capital=Scope(continent="continent:europe"),
+                             **{"religion:catholic": catholic})
+    yemen = Scope(religion=Scope(group="religion_group:muslim"))
+    papacy = Scope(**{
+        "location:rome": Scope(market=rome_market),
+        "situation:sol_obs_coffee": Scope(situation_is_active="yes", yes="yes"),
+        "any_country": [yemen, catholic_country],
+    })
+    yemen.variables["sol_obs_hot20_coffee"] = 1
+    assert not mirror.conditions(baptism, papacy, None)
+
+    for stock in ("is_produced_in_market", "is_traded_in_market"):
+        rome_market.links[stock] = "goods:coffee"
+        assert mirror.conditions(baptism, papacy, None)
+        del rome_market.links[stock]
+
+    catholic_country.variables["sol_obs_hot20_coffee"] = 1
+    assert mirror.conditions(baptism, papacy, None)
+    catholic_country.links["capital"].links["continent"] = "continent:asia"
+    assert not mirror.conditions(baptism, papacy, None)
+    catholic_country.links["capital"].links["continent"] = "continent:europe"
+    del yemen.variables["sol_obs_hot20_coffee"]
+    assert not mirror.conditions(baptism, papacy, None)
+    yemen.variables["sol_obs_outcome_coffee"] = 1
+    assert mirror.conditions(baptism, papacy, None)
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
@@ -1836,6 +1953,8 @@ def test_country_visibility_and_action_potential_use_same_local_window(good):
     country.variables[f"sol_obs_policy_{good}"] = -1
     expect(False)
     capital.variables[f"sol_obs_x_{good}"] = 0.01
+    expect(False)
+    capital.variables[f"sol_obs_x_{good}"] = 20
     expect(True)
     capital.variables.clear()
     country.variables[f"sol_obs_wave_seen_{good}"] = 1
@@ -1883,25 +2002,17 @@ def test_policy_spread_multipliers_compose_with_drink_pivots_and_stay_out_of_tri
     assert "('multiply', '=', 'local_var:sol_obs_mult')" in service
 
 
-@pytest.mark.parametrize("hot,deep,stance,policy,supply,demand,affinity,wine,incumbent,expected", [
-    (40, 40, 10, None, 85, 100, 1.4, True, 0, 1.2),
-    (35, 20, 10, None, 34, 100, 1, True, 2, -0.75),
-    (35, 19, 10, None, 35, 100, 0.89, False, 0, -0.1),
-    (34, 19, 10, None, 84, 100, 0.9, False, 0, -0.1),
-    # Pure decay across the former 10% spread cutoff and with an active policy.
-    (9, 0, 50, None, 0, 0, 1, False, 0, -0.5),
-    (10, 0, 50, None, 0, 0, 1, False, 0, -0.5),
-    (9, 0, -50, -1, 0, 0, 1, False, 0, 0.5),
-    (0, 0, 100, None, 0, 0, 1, False, 0, -1),
-    (0, 0, 0, None, 0, 0, 1, False, 0, 0),
-    (9, 0, 0.14, None, 0, 0, 1, False, 0, -0.0014),
-    (0, 0, 0, 1, 3, 0, 1, False, 0, 0.2),
-    # Supply or shortage can balance decay even at zero hot locations.
-    (0, 0, 20, None, 85, 100, 1, False, 0, 0),
-    (0, 0, -30, None, 34, 100, 1, False, 0, 0),
+@pytest.mark.parametrize("hot,deep,policy,supply,demand,affinity,wine,incumbent,market,culture", [
+    (40, 40, None, 85, 100, 1.4, True, 0, 0.3, 0.5),
+    (35, 20, 1, 34, 100, 1, True, 2, -0.6, -1.6),
+    (35, 19, None, 35, 100, 0.89, False, 0, 0, -0.6),
+    (34, 19, -1, 84, 100, 0.9, False, 0, 0, 0),
+    (9, 0, 0, 0, 0, 1, False, 2, 0, -1),
+    (9, 0, -1, 3, 0, 1.4, False, 2, 0.3, -0.5),
+    (9, 0, 1, 0, 0, 1, False, 1, 0, 0),
 ])
-def test_natural_stance_and_displayed_drift_use_same_monthly_inputs(
-        hot, deep, stance, policy, supply, demand, affinity, wine, incumbent, expected):
+def test_stance_drift_multiplies_spread_by_the_sum_of_attitude_rows(
+        hot, deep, policy, supply, demand, affinity, wine, incumbent, market, culture):
     mirror = situation_mirror(fixed_point=True)
     country, _ = mirror_country([0] * 100, [0] * 100)
     capital = country.links["capital"]
@@ -1910,34 +2021,29 @@ def test_natural_stance_and_displayed_drift_use_same_monthly_inputs(
                          test_affinity=affinity, test_wine=float(wine))
     mirror.values["sol_obs_affinity_coffee"] = "test_affinity"
     mirror.triggers["sol_obs_wine_background"] = (("test_wine", "=", "1"),)
-    country.variables.update(sol_obs_hot20_coffee=hot, sol_obs_hot45_coffee=deep, sol_obs_stance_coffee=stance,
-                             sol_obs_incumbent=incumbent, sol_obs_wave_seen_coffee=1)
+    country.variables.update(sol_obs_hot20_coffee=hot, sol_obs_hot45_coffee=deep, sol_obs_incumbent=incumbent)
     if policy is not None:
         country.variables["sol_obs_policy_coffee"] = policy
-    components = ("spread", "market", "culture", "values", "decay")
-    natural = [mirror.resolve(f"sol_obs_stance_{part}_coffee", country, None) for part in components]
-    displayed = [mirror.resolve(f"sol_obs_display_stance_{part}_coffee", country, None) for part in components]
-    assert displayed == natural
-    assert sum(natural) == pytest.approx(expected)
-    assert mirror.resolve("sol_obs_natural_stance_coffee", country, None) == pytest.approx(expected)
-    drift = expected + (policy or 0) * 1.5
-    display_policy = mirror.resolve("sol_obs_display_stance_policy_coffee", country, None)
-    assert sum(displayed) + display_policy == pytest.approx(drift)
-    assert mirror.resolve("sol_obs_display_stance_drift_coffee", country, None) == pytest.approx(drift)
-    mirror.effect("sol_obs_update_country", country)
-    assert country.variables["sol_obs_stance_coffee"] == pytest.approx(stance + 3 * drift)
-    country.variables["sol_obs_stance_coffee"] = stance
-    country.links["societal_value:traditionalist_vs_innovative"] = 100
-    assert mirror.resolve("sol_obs_display_stance_drift_coffee", country, None) == pytest.approx(drift + 0.3)
-    mirror.effect("sol_obs_update_country", country)
-    assert country.variables["sol_obs_stance_coffee"] == pytest.approx(stance + 3 * (drift + 0.3))
-    country.variables["sol_obs_outcome_coffee"] = 0
-    assert mirror.resolve("sol_obs_display_stance_drift_coffee", country, None) == 0
+    spread = (2 * hot + deep) / 100
+    policy_modifier = {-1: -2, 1: 1}.get(policy, 0)
+    for stance, traditionalism, values in ((40, 0, 0), (-40, 0, 0), (40, 100, 0.4)):
+        country.variables["sol_obs_stance_coffee"] = stance
+        country.links["societal_value:traditionalist_vs_innovative"] = traditionalism
+        drift = spread * (1 + policy_modifier + market + culture + values)
+        for field, expected in {
+            "spread": spread, "base": 1, "policy": policy_modifier, "market": market,
+            "culture": culture, "values": values, "drift": drift,
+        }.items():
+            assert mirror.resolve(f"sol_obs_display_stance_{field}_coffee", country, None) == pytest.approx(
+                expected, abs=1e-10
+            )
+        mirror.effect("sol_obs_update_country_coffee", country)
+        assert country.variables["sol_obs_stance_coffee"] == pytest.approx(stance + 3 * drift)
 
 
 @pytest.mark.parametrize("target", situations.TARGETS)
 @pytest.mark.parametrize("good", trial.GOODS)
-def test_stance_components_and_participation_guards(target, good):
+def test_stance_display_components_require_land_heat_and_an_unsettled_outcome(target, good):
     mirror = situation_mirror(target, fixed_point=True, age=3)
     country = Scope(num_locations=100, capital=Scope(
         test_affinity=0.8, market=Scope(**{
@@ -1951,23 +2057,28 @@ def test_stance_components_and_participation_guards(target, good):
         f"sol_obs_stance_{good}": -22, f"sol_obs_policy_{good}": 1,
         "sol_obs_incumbent": 2 if good == "coffee" else 1,
     })
-    parts = ("spread", "market", "culture", "values", "decay")
-    expected = (0.25, -0.3, -0.75 if good in trial.DRINKS else -0.25, 0.3, 0.22)
+    parts = ("spread", "market", "culture", "values")
+    expected = (0.89, -0.6, -1.6 if good in trial.DRINKS else -0.6, 0.425)
     for part, value in zip(parts, expected):
         assert mirror.resolve(f"sol_obs_stance_{part}_{good}", country, None) == pytest.approx(value)
         assert mirror.resolve(f"sol_obs_display_stance_{part}_{good}", country, None) == pytest.approx(value)
-    assert mirror.resolve(f"sol_obs_natural_stance_{good}", country, None) == pytest.approx(sum(expected))
-    assert mirror.resolve(f"sol_obs_display_stance_drift_{good}", country, None) == pytest.approx(sum(expected) + 1.5)
-
-    country.variables[f"sol_obs_hot20_{good}"] = 0
-    for part in parts:
-        assert mirror.resolve(f"sol_obs_display_stance_{part}_{good}", country, None) == 0
-    # A policy can already affect stance while the country only has capital heat.
-    assert mirror.resolve(f"sol_obs_display_stance_policy_{good}", country, None) == 1.5
-    assert mirror.resolve(f"sol_obs_display_stance_drift_{good}", country, None) == 1.5
-    country.variables[f"sol_obs_outcome_{good}"] = 0
-    for part in (*parts, "policy", "drift"):
-        assert mirror.resolve(f"sol_obs_display_stance_{part}_{good}", country, None) == 0
+    assert not any("stance_decay" in name for name in mirror.values)
+    assert f"sol_obs_wave_seen_{good}" not in country.variables
+    country.variables[f"sol_obs_wave_seen_{good}"] = 1
+    hot = f"sol_obs_hot20_{good}"
+    outcome = f"sol_obs_outcome_{good}"
+    for scope, locations, heat, result in (
+        (None, 100, 35, None), (country, 0, 35, None), (country, 100, None, None),
+        (country, 100, 0, None), *((country, 100, 35, result) for result in (-1, 0, 1)),
+    ):
+        country.links["num_locations"] = locations
+        for key, value in ((hot, heat), (outcome, result)):
+            if value is None:
+                country.variables.pop(key, None)
+            else:
+                country.variables[key] = value
+        for part in (*parts, "base", "policy", "drift"):
+            assert mirror.resolve(f"sol_obs_display_stance_{part}_{good}", scope, None) == 0
 
 
 @pytest.mark.parametrize("target", situations.TARGETS)
@@ -1982,25 +2093,25 @@ def test_societal_value_stance_and_ai_score(target, good):
     base, historical, societal = mirror.values[score]
     assert base == ("value", "=", roll)
     assert all(term[:2] == ("add", "=") for term in (historical, societal))
-    for body, bound in ((historical[2], 35), (societal[2], 25), (mirror.values[stance], 0.5)):
+    for body, bound in ((historical[2], 35), (societal[2], 25), (mirror.values[stance], 0.6)):
         assert body[-2:] == (("min", "=", str(-bound)), ("max", "=", str(bound)))
     assert mirror.resolve(stance, None, None) == 0
     assert mirror.value(societal[2], None, None) == 0
     country.variables[roll] = 50
     for age, tradition, outward, spirituality, expected_stance, expected_bias in (
         (1, 0, 0, 0, 0, 0),
-        (2, 100, -100, 0, 0.3, 12),
-        (2, -100, 100, 0, -0.3, -12),
+        (2, 100, -100, 0, 0.4, 12),
+        (2, -100, 100, 0, -0.4, -12),
         (2, 0, 0, 100, 0, 5),
-        (3, 0, -100, 0, 0.2, 8),
-        (3, 0, 100, 0, -0.2, -8),
+        (3, 0, -100, 0, 0.3, 8),
+        (3, 0, 100, 0, -0.3, -8),
         (3, 0, 0, -100, 0, -5),
-        (3, 100, -100, 100, 0.5, 25),
-        (4, -100, 100, -100, -0.5, -25),
-        (5, 40, 60, 25, 0, 1.25),
+        (3, 100, -100, 100, 0.6, 25),
+        (4, -100, 100, -100, -0.6, -25),
+        (5, 40, 60, 25, -0.02, 1.25),
         # Deliberately exceed vanilla's axes to exercise both clamps.
-        (6, 200, -200, 200, 0.5, 25),
-        (6, -200, 200, -200, -0.5, -25),
+        (6, 200, -200, 200, 0.6, 25),
+        (6, -200, 200, -200, -0.6, -25),
     ):
         mirror.age = age
         country.links.update({
@@ -2024,10 +2135,13 @@ def test_ai_roll_uses_ten_equal_buckets_and_persists_after_visibility_gap(good):
     assert roll not in country.variables and mirror.random_rolls == 0
     capital.variables[heat] = 0.1
     mirror.effect("sol_obs_update_country", country)
+    assert roll not in country.variables and mirror.random_rolls == 0
+    capital.variables[heat] = 20
+    mirror.effect("sol_obs_update_country", country)
     assert country.variables[roll] == 75 and mirror.random_rolls == 1
     del capital.variables[heat]
     mirror.effect("sol_obs_update_country", country)
-    capital.variables[heat] = 0.1
+    capital.variables[heat] = 20
     mirror.effect("sol_obs_update_country", country)
     assert country.variables[roll] == 75 and mirror.random_rolls == 1
     update = mirror.effects[f"sol_obs_update_country_{good}"]
@@ -2223,6 +2337,26 @@ def test_pivot_offer_accepts_incumbent_strength_and_respects_challenger_outcome(
     assert bool(mirror.queued_events) == pivots
 
 
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("rejected,rival", [("coffee", "tea"), ("tea", "coffee")])
+@pytest.mark.parametrize("update_rejected", [False, True])
+def test_drink_update_heals_rejected_incumbent_before_pivot_and_acquisition(
+        target, rejected, rival, update_rejected):
+    mirror = situation_mirror(target)
+    mirror.globals["sol_obs_month"] = 121
+    heat = [50] * 8 + [0] * 12
+    country, _ = mirror_country(heat, heat, rejected, 90)
+    country.variables[f"sol_obs_outcome_{rejected}"] = -1
+    good = rejected if update_rejected else rival
+
+    mirror.effect(f"sol_obs_update_country_{good}", country)
+
+    assert not mirror.queued_events
+    assert "sol_obs_tea_pivot_offered" not in country.variables
+    assert country.variables["sol_obs_incumbent"] == trial.DRINKS.index(rival) + 1
+    assert country.variables["sol_obs_incumbent_since"] == 121
+
+
 def test_observer_package_has_no_situation_symbols_or_event_dependency():
     files = trial.generated_files()
     observer_code = "\n".join(data.decode("utf-8-sig") for path, data in files.items() if path.endswith(".txt"))
@@ -2398,29 +2532,20 @@ def test_display_values_guard_reads_and_normalize_spread(good):
 
 
 @pytest.mark.parametrize("target", situations.TARGETS)
-def test_stance_spread_uses_shared_named_thresholds(target):
+def test_stance_spread_guards_and_clamps_counts_before_dividing(target):
     source = read(target, VALUES)
-    assert not re.search(r"var:\w+\s*[<>]=?\s*\{", source)
-
-    definitions = parse_script(source)
-    for percent, multiplier in ((40, "0.40"), (20, "0.20"), (35, "0.35")):
-        threshold, = (node for node in definitions if node.key == f"sol_obs_spread_{percent}_threshold")
-        assert [(node.key, node.op, node.value) for node in threshold.value] == [
-            ("value", "=", "num_locations"), ("multiply", "=", multiplier),
-        ]
-
+    assert not re.search(r"sol_obs_spread_\d+_threshold", source)
+    definitions = fields(parse(source))
     for good in trial.GOODS:
-        spread, = (node for node in definitions if node.key == f"sol_obs_stance_spread_{good}")
-        hot20 = f"var:sol_obs_hot20_{good}"
-        hot45 = f"var:sol_obs_hot45_{good}"
-        assert [(node.key, node.op, node.value) for node in walk(spread)
-                if node.key in {hot20, hot45}] == [
-            (hot45, ">=", "sol_obs_spread_40_threshold"),
-            (hot20, ">=", "sol_obs_spread_40_threshold"),
-            (hot45, ">=", "sol_obs_spread_20_threshold"),
-            (hot20, ">=", "sol_obs_spread_20_threshold"),
-            (hot20, ">=", "sol_obs_spread_35_threshold"),
-        ]
+        _, conditional = definitions[f"sol_obs_stance_spread_{good}"]
+        guard, *shallow, deep = conditional[2]
+        assert guard[2] == (("exists", "=", "this"), ("num_locations", ">", "0"),
+                            ("has_variable", "=", f"sol_obs_hot20_{good}"))
+        assert deep[2][0][2] == (("has_variable", "=", f"sol_obs_hot45_{good}"),)
+        for ops, heat in ((shallow, 20), (deep[2][1][2], 45)):
+            assert tuple(ops[:4]) == (("value", "=", f"var:sol_obs_hot{heat}_{good}"),
+                                      ("min", "=", "0"), ("max", "=", "num_locations"),
+                                      ("divide", "=", "num_locations"))
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
@@ -2434,7 +2559,7 @@ def test_spread_and_fashion_multiplier_fixed_point_boundaries(target, good):
         (100, 19.99999, 60), (100, 20, 60), (100, 39.99999, 60), (100, 40, 60),
         (100, 34.99999, 19), (100, 35, 19), (100, 90, 19.99999), (100, 90, 20),
         (100, 90, 39.99999), (100, 90, 40), (40, 60, 50),
-        (3, 1, 1), (7, 3, 2), (101, 42, 41),
+        (3, 1, 1), (7, 3, 2), (101, 42, 41), (1, 10**12, 10**12),
     )
     for (locations, raw20, raw45), outcome in product(counts, (None, -1, 0, 1)):
         country = Scope(num_locations=locations)
@@ -2445,13 +2570,10 @@ def test_spread_and_fashion_multiplier_fixed_point_boundaries(target, good):
         hot45 = min(max(Decimal(str(raw45 or 0)), 0), hot20)
         share20 = fixed5(Decimal(hot20) / locations) if locations else Decimal(0)
         share45 = fixed5(Decimal(hot45) / locations) if locations else Decimal(0)
-        spread = 0
-        if share45 >= Decimal("0.40"):
-            spread = 0.8
-        elif share45 >= Decimal("0.20"):
-            spread = 0.4
-        elif share20 >= Decimal("0.35"):
-            spread = 0.25
+        spread = 2 * share20
+        if locations and raw20 is not None and raw45 is not None:
+            deep_count = min(max(Decimal(str(raw45)), 0), locations)
+            spread += fixed5(Decimal(deep_count) / locations)
         wave_size = share20 + fixed5(share45 * Decimal("1.5"))
         multiplier = {-1: 0.5, 0: 1, 1: 2, None: 1 + wave_size}[outcome]
         for field, expected in {
@@ -2462,7 +2584,7 @@ def test_spread_and_fashion_multiplier_fixed_point_boundaries(target, good):
             assert mirror.resolve(f"sol_obs_display_{field}_{good}", country, None) == float(expected), (
                 field, locations, raw20, raw45, outcome,
             )
-        assert mirror.resolve(f"sol_obs_stance_spread_{good}", country, None) == spread
+        assert mirror.resolve(f"sol_obs_stance_spread_{good}", country, None) == float(spread)
 
 
 @pytest.mark.parametrize("target", situations.TARGETS)
@@ -2539,21 +2661,21 @@ def test_capital_market_values_guard_scopes_and_fill_idle_slice(target, good, mo
     capital.links["market"] = market
     for supply, demand, price, expected in (
         (-1, -2, -3, (0, 0, 1, 0, 0, 0, 0)),
-        (-1, 4, 4.85, (0, 4, 0, -4, 0, 4.85, -0.3)),
+        (-1, 4, 4.85, (0, 4, 0, -4, 0, 4.85, -0.6)),
         (0, 0, 4.85, (0, 0, 1, 0, 0, 4.85, 0)),
-        (3, 0, 4.85, (3, 0, 0, 3, 1, 4.85, 0.2)),
-        (3, -1, 4.85, (3, 0, 0, 3, 1, 4.85, 0.2)),
-        (0, 4, 4.85, (0, 4, 0, -4, 0, 4.85, -0.3)),
-        (34, 100, 6.40, (34, 100, 0, -66, 0.34, 6.40, -0.3)),
+        (3, 0, 4.85, (3, 0, 0, 3, 1, 4.85, 0.3)),
+        (3, -1, 4.85, (3, 0, 0, 3, 1, 4.85, 0.3)),
+        (0, 4, 4.85, (0, 4, 0, -4, 0, 4.85, -0.6)),
+        (34, 100, 6.40, (34, 100, 0, -66, 0.34, 6.40, -0.6)),
         (35, 100, 6.40, (35, 100, 0, -65, 0.35, 6.40, 0)),
         (84, 100, 6.40, (84, 100, 0, -16, 0.84, 6.40, 0)),
-        (85, 100, 6.40, (85, 100, 0, -15, 0.85, 6.40, 0.2)),
-        (0.34999, 1, 6.40, (0.34999, 1, 0, -0.65001, 0.34999, 6.40, -0.3)),
+        (85, 100, 6.40, (85, 100, 0, -15, 0.85, 6.40, 0.3)),
+        (0.34999, 1, 6.40, (0.34999, 1, 0, -0.65001, 0.34999, 6.40, -0.6)),
         (0.84999, 1, 6.40, (0.84999, 1, 0, -0.15001, 0.84999, 6.40, 0)),
         (11.5, 16, 4.85, (11.5, 16, 0, -4.5, 0.71875, 4.85, 0)),
-        (4, 4, 3.10, (4, 4, 0, 0, 1, 3.10, 0.2)),
-        (24.8, 18.2, 3.10, (24.8, 18.2, 0, 6.6, 1, 3.10, 0.2)),
-        (100_000, 0.001, 3.10, (100_000, 0.001, 0, 99_999.999, 1.0, 3.10, 0.2)),
+        (4, 4, 3.10, (4, 4, 0, 0, 1, 3.10, 0.3)),
+        (24.8, 18.2, 3.10, (24.8, 18.2, 0, 6.6, 1, 3.10, 0.3)),
+        (100_000, 0.001, 3.10, (100_000, 0.001, 0, 99_999.999, 1.0, 3.10, 0.3)),
     ):
         market.links.update({accessors["supply"]: supply, accessors["demand"]: demand, accessors["price"]: price})
         assert market_values() == expected

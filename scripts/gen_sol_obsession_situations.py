@@ -10,9 +10,9 @@ if hasattr(sys.stdout, "reconfigure"):
 from compose_sol_mapmode_icons import dds_bytes
 from dds_image_lib import read_image_rgba
 from gen_sol_obsession_trial import (
-    DRINKS, GOODS, LOCAL_WAVE_MONTHS, POLICY_CODES, POLICY_STANCE_SHIFT, ROOT, STANCE_THRESHOLD,
+    DRINKS, GOODS, LOCAL_WAVE_MONTHS, POLICY_CODES, ROOT, STANCE_THRESHOLD,
     PIVOT_EVENTS, PIVOT_NAMESPACE, WORLD_COUNTERS, block, change, clear_wave_demand, fallback_value, heat_map,
-    inline, inline_args, invoke, local_cleanup, obs, obsession_icons, participating, set_, stance_shift, unresolved, when,
+    inline, inline_args, invoke, local_cleanup, obs, obsession_icons, set_, stance_shift, unresolved, when,
 )
 from icon_keying import area_resample
 import sol_obsession_generic_events as generic_events
@@ -92,10 +92,10 @@ POLICIES = (
                         "monthly_towards_traditionalist = societal_value_tiny_monthly_move"),
            ("Restrict", "严管"),
            ("Restrict {good} consumption. Spread slows by 35%, [import_efficiency|e] falls by 5%, and stability "
-            "investment efficiency falls by 10%. Unsettled [sol_obs_stance|e] falls by 1.5 each month. "
+            "investment efficiency falls by 10%. Applies a −200% attitude modifier to unsettled [sol_obs_stance|e]. "
             "Societal values shift slightly toward Traditionalist each month.",
             "限制{good}消费会使传播速度降低35%。[import_efficiency|e]降低5%，维稳效率降低10%。"
-            "尚未定型时，[sol_obs_stance|e]每月降低1.5。社会价值观每月略微向守旧偏移。"),
+            "尚未定型时，为[sol_obs_stance|e]施加 −200% 的态度修正。社会价值观每月略微向守旧偏移。"),
            ("We have restricted {good} consumption.", "我们已限制{good}消费。")),
     Policy("ignore", (),
            ("Ignore", "忽视"),
@@ -107,10 +107,10 @@ POLICIES = (
                        "monthly_towards_innovative = societal_value_tiny_monthly_move"),
            ("Promote", "促进"),
            ("Promote {good} consumption. Spread accelerates by 35% and [import_efficiency|e] rises by 5%. "
-            "Unsettled [sol_obs_stance|e] rises by 1.5 each month. "
+            "Applies a +100% attitude modifier to unsettled [sol_obs_stance|e]. "
             "Societal values shift slightly toward Innovative each month.",
             "促进{good}消费会使传播速度提高35%，[import_efficiency|e]提高5%。"
-            "尚未定型时，[sol_obs_stance|e]每月提高1.5。社会价值观每月略微向创新偏移。"),
+            "尚未定型时，为[sol_obs_stance|e]施加 +100% 的态度修正。社会价值观每月略微向创新偏移。"),
            ("We have promoted {good} consumption.", "我们已开始促进{good}消费。")),
 )
 GOOD_NAMES = {
@@ -147,13 +147,13 @@ CONCEPTS = {
     ),
     "sol_obs_stance": (
         "generic_actions/sol_obs_policy_ignore", ("Fashion Stance", "风尚立场"),
-        ("National stance starts at 0 and ranges from −100 to +100. It changes monthly with [sol_obs_policy|e], "
-         "domestic spread, capital [market|e] supply and demand, local affinity, [sol_obs_incumbency|e], "
-         "and [societal_value|e]s. "
-         "Each month, 1% of the current stance decays toward 0. Reaching either extreme immediately locks the "
-         "[sol_obs_outcome|e].",
-         "国家立场从0开始，范围为−100至+100。每月变化取决于[sol_obs_policy|e]、国内普及、"
-         "首都[market|e]供需、当地偏好、[sol_obs_incumbency|e]与[societal_value|e]。当前立场每月向0回调1%。"
+        ("National stance starts at 0 and ranges from −100 to +100. Its monthly change is the domestic spread base "
+         "multiplied by the sum of the +100% base attitude and the percentage modifiers from [sol_obs_policy|e], "
+         "the capital [market|e], local affinity, [sol_obs_incumbency|e], and [societal_value|e]s. "
+         "Reaching either extreme immediately locks the [sol_obs_outcome|e].",
+         "国家立场从0开始，范围为−100至+100。每月变化等于国内普及基础乘以态度百分比总和。"
+         "态度由 +100% 的自然态度基线以及[sol_obs_policy|e]、首都[market|e]、当地偏好、"
+         "[sol_obs_incumbency|e]和[societal_value|e]提供的修正相加得出。"
          "达到−100或+100时立即锁定[sol_obs_outcome|e]。"),
     ),
     "sol_obs_outcome": (
@@ -218,7 +218,7 @@ def map_tooltip(good):
 def country_visible(good):
     return block(obs(f"country_visible_{good}"), block("OR",
         f"sol_obs_hot20_{good} > 0",
-        f"capital ?= {{ has_variable = sol_obs_x_{good} }}",
+        f"capital ?= {{ sol_obs_x_{good} >= 20 }}",
         block("AND", f"has_variable = sol_obs_wave_seen_{good}", unresolved(good)),
         block("AND", f"has_variable = sol_obs_outcome_{good}",
               f"has_variable = sol_obs_outcome_month_{good}",
@@ -257,7 +257,8 @@ def situation(good):
               generic_events.monthly_dispatch(good)),
         block("on_ended", set_(ended, 1, "global_"),
               block("every_country",
-                    when(f"{unresolved(good)}\n{wave}", invoke(f"resolve_outcome_{good}")),
+                    when(f"{unresolved(good)}\n{wave}\nsol_obs_hot20_{good} <= 0",
+                         invoke(f"resolve_outcome_{good}")),
                     invoke(f"clear_policy_{good}"),
                     clear_wave_demand(good))),
         *heat_map(good), map_tooltip(good))
@@ -664,62 +665,53 @@ def stance_values(good):
     demand = market_good("demand", good)
     fraction = obs(f"market_positive_demand_fulfillment_{good}")
     affinity = obs(f"affinity_{good}")
-    stance = obs(f"stance_{good}")
-    natural = obs(f"natural_stance_{good}")
-    spread, market, culture, values, decay = components = tuple(
-        obs(f"stance_{field}_{good}") for field in ("spread", "market", "culture", "values", "decay")
+    spread, market, culture, values = components = tuple(
+        obs(f"stance_{field}_{good}") for field in ("spread", "market", "culture", "values")
     )
+    landed = f"exists = this\nnum_locations > 0\nhas_variable = {hot20}"
+    active = f"{landed}\n{unresolved(good)}\nvar:{hot20} > 0"
     resistance = f"{affinity} < 0.9"
     if good in DRINKS:
         resistance = inline("OR", f"{resistance} sol_obs_wine_background = yes")
-    # A positive threshold <= 1 is met by the clamped hot45 share iff both raw
-    # counts meet it. Multiplying an integer location count by these thresholds
-    # is exact, and truncating the old ratio cannot move it across the threshold.
-    def at_least(count, threshold):
-        return f"var:{count} >= sol_obs_spread_{threshold}_threshold"
 
-    def established_at_least(threshold):
-        return f"has_variable = {hot45}\n{at_least(hot45, threshold)}\n{at_least(hot20, threshold)}"
-
+    # Clamp each numerator before dividing to keep the intermediate ratio bounded.
     yield block(spread, "value = 0",
-                when(f"exists = this\nnum_locations > 0\nhas_variable = {hot20}",
-                     when(established_at_least(40), "add = 0.8"),
-                     when(established_at_least(20), "add = 0.4", key="else_if"),
-                     when(at_least(hot20, 35), "add = 0.25", key="else_if")))
+                when(landed, f"value = var:{hot20}", "min = 0", "max = num_locations",
+                     "divide = num_locations", "multiply = 2",
+                     when(f"has_variable = {hot45}",
+                          inline("add", f"value = var:{hot45} min = 0 max = num_locations divide = num_locations"))))
     # With positive demand, meeting 0.85 already implies positive supply.
     yield block(market, "value = 0", capital_market(
         when(f"{demand} > 0",
-             when(f"{fraction} >= 0.85", "add = 0.2"),
-             when(f"{fraction} < 0.35", "add = -0.3", key="else_if")),
-        when(f"{supply} > 0", "add = 0.2", key="else_if")))
+             when(f"{fraction} >= 0.85", "add = 0.3"),
+             when(f"{fraction} < 0.35", "add = -0.6", key="else_if")),
+        when(f"{supply} > 0", "add = 0.3", key="else_if")))
     yield block(culture, "value = 0",
                 when("exists = this",
-                     when(f"capital ?= {{ {affinity} >= 1.4 }}", "add = 0.3"),
-                     when(f"capital ?= {{ {resistance} }}", "add = -0.25", key="else_if"),
-                     when(f"sol_obs_incumbent = {2 if good == 'coffee' else 1}", "add = -0.5")
+                     when(f"capital ?= {{ {affinity} >= 1.4 }}", "add = 0.5"),
+                     when(f"capital ?= {{ {resistance} }}", "add = -0.6", key="else_if"),
+                     when(f"sol_obs_incumbent = {2 if good == 'coffee' else 1}", "add = -1.0")
                      if good in DRINKS else ""))
     yield block(values, "value = 0",
                 when("exists = this",
-                     inline("add", "value = societal_value:traditionalist_vs_innovative multiply = 0.003"),
+                     inline("add", "value = societal_value:traditionalist_vs_innovative multiply = 0.004"),
                      when("current_age_or_later = { age = age_3_discovery }",
-                          inline("subtract", "value = societal_value:outward_vs_inward multiply = 0.002"))),
-                "min = -0.5", "max = 0.5")
-    yield block(decay, "value = 0",
-                when("exists = this", inline("subtract", f"value = {stance} multiply = 0.01")))
-    yield block(natural, "value = 0", *(f"add = {component}" for component in components))
-    unsettled = f"exists = this\nnum_locations > 0\n{unresolved(good)}"
-    natural_drift = f"{unsettled}\n{participating(good)}"
-    policy_drift = obs(f"display_stance_policy_{good}")
-    yield block(policy_drift, "value = 0",
-                when(unsettled,
-                     when(f"sol_obs_display_policy_{good} = -1", f"value = {-POLICY_STANCE_SHIFT}"),
-                     when(f"sol_obs_display_policy_{good} = 1", f"value = {POLICY_STANCE_SHIFT}", key="else_if")))
+                          inline("subtract", "value = societal_value:outward_vs_inward multiply = 0.003"))),
+                "min = -0.6", "max = 0.6")
+    base = obs(f"display_stance_base_{good}")
+    policy = obs(f"display_stance_policy_{good}")
+    yield block(base, "value = 0", when(active, "value = 1.0"))
+    yield block(policy, "value = 0",
+                when(active,
+                     when(f"sol_obs_display_policy_{good} = -1", "value = -2.0"),
+                     when(f"sol_obs_display_policy_{good} = 1", "value = 1.0", key="else_if")))
     for component in components:
         yield block(component.replace("sol_obs_", "sol_obs_display_", 1), "value = 0",
-                    when(natural_drift, f"value = {component}"))
+                    when(active, f"value = {component}"))
     yield block(obs(f"display_stance_drift_{good}"), "value = 0",
-                when(natural_drift, f"value = {natural}"),
-                f"add = {policy_drift}")
+                when(active, f"value = {spread}",
+                     block("multiply", f"value = {base}", f"add = {policy}", f"add = {market}",
+                           f"add = {culture}", f"add = {values}")))
 
 
 def ai_policy_values(good):
@@ -1008,9 +1000,10 @@ def outcome_track(good, goods_icon):
     drift_table = tooltip_table(
         f"SOL_OBS_TT_STANCE_HEADER_{good.upper()}",
         tooltip_row("SOL_OBS_COUNTRY_STANCE", f'{display_text("stance", good, "+=0")} / {STANCE_THRESHOLD}'),
-        *(tooltip_row(f"SOL_OBS_TT_STANCE_{label}", display_text(f"stance_{component}", good, "+=2"))
-          for label, component in (("POLICY", "policy"), ("SPREAD", "spread"), ("MARKET", "market"),
-                                   (culture, "culture"), ("VALUES", "values"), ("DECAY", "decay"))),
+        tooltip_row("SOL_OBS_TT_STANCE_SPREAD", display_text("stance_spread", good, "+=2")),
+        *(tooltip_row(f"SOL_OBS_TT_STANCE_{label}", display_text(f"stance_{component}", good, "+=0%"))
+          for label, component in (("BASE", "base"), ("POLICY", "policy"), ("MARKET", "market"),
+                                   (culture, "culture"), ("VALUES", "values"))),
     )
     nodes = (
         (-1, "rejection", POLICIES[0].texture, 84, "#R"),
@@ -1205,17 +1198,17 @@ LABELS = {
     "SOL_OBS_STANCE_CARD_TITLE": ("National Stance & Outcome", "本国立场与结局走向"),
     "SOL_OBS_COUNTRY_STANCE": ("Stance", "立场"),
     "SOL_OBS_TT_STANCE_POLICY": ("[sol_obs_policy|e]", "[sol_obs_policy|e]"),
-    "SOL_OBS_TT_STANCE_SPREAD": ("Domestic Spread", "国内普及惯性"),
+    "SOL_OBS_TT_STANCE_SPREAD": ("Domestic Spread Base", "国内普及基础"),
+    "SOL_OBS_TT_STANCE_BASE": ("Base Attitude", "自然态度基线"),
     "SOL_OBS_TT_STANCE_MARKET": ("Capital [market|e]", "首都[market|e]供需"),
     "SOL_OBS_TT_STANCE_INCUMBENCY": ("Affinity & [sol_obs_incumbency|e]", "文化偏好与[sol_obs_incumbency|e]"),
     "SOL_OBS_TT_STANCE_AFFINITY": ("Local Affinity", "当地文化偏好"),
     "SOL_OBS_TT_STANCE_VALUES": ("Societal Values", "社会价值观"),
-    "SOL_OBS_TT_STANCE_DECAY": ("Center Decay (1%)", "自然回中衰退 (1%)"),
     "SOL_OBS_STANCE_SETTLEMENT_TT": (
-        f"Each month, [sol_obs_stance|e] changes by the sum above. At −{STANCE_THRESHOLD} or +{STANCE_THRESHOLD}, "
-        "the [sol_obs_outcome|e] locks immediately and stance stops changing.",
-        f"[sol_obs_stance|e]每月按上述各项合计变化；达到 −{STANCE_THRESHOLD} 或 +{STANCE_THRESHOLD} 时立即锁定"
-        "[sol_obs_outcome|e]，定型后立场不再变化。",
+        "Monthly [sol_obs_stance|e] change equals the domestic spread base multiplied by the sum of the attitude percentages. "
+        f"At −{STANCE_THRESHOLD} or +{STANCE_THRESHOLD}, the [sol_obs_outcome|e] locks immediately.",
+        "[sol_obs_stance|e]每月变化等于国内普及基础乘以各项态度百分比之和。"
+        f"达到 −{STANCE_THRESHOLD} 或 +{STANCE_THRESHOLD} 时立即锁定[sol_obs_outcome|e]。",
     ),
     "SOL_OBS_NODE_REJECTION": ("Rejection (0.5x)", "排斥 (0.5x)"),
     "SOL_OBS_NODE_TRADITION": ("Tradition (1.0x)", "传统 (1.0x)"),
@@ -1412,8 +1405,6 @@ def generated_files():
         f"{common}/script_values/SOL_obs_situation_values.txt": [
             block("sol_obs_display_total_locations", "value = 0",
                   when("exists = this", "value = num_locations", "min = 0")),
-            *(block(f"sol_obs_spread_{percent}_threshold", "value = num_locations",
-                    f"multiply = {percent / 100:.2f}") for percent in (40, 20, 35)),
             *(outcome_age(good) for good in GOODS),
             *(value for good in GOODS for value in display_values(good)),
         ],
