@@ -8,7 +8,7 @@ import pytest
 from . import GOODS, ROOT, TRACE_SCHEMA, TRUTH_SCHEMA, VALUES, read_json, write_json
 from .engine import Replay, compare_truth
 from .export_previewer import export, read_asset
-from .kernels import clear_rejected_incumbents, settlement_mask, stance_drift, substep
+from .kernels import UNSET, settlement_mask, stance_drift, substep
 
 
 @pytest.fixture
@@ -57,20 +57,18 @@ def test_current_and_legacy_stance(generated, policy):
     current.values["sol_obs_affinity_coffee"] = "test_affinity"
     current.triggers["sol_obs_wine_background"] = (("test_wine", "=", "1"),)
     args = (45, 21, 100, 40, policy, 2, 10, .8, True, True, (50, 30, 0), True)
-    assert stance_drift(False, *args) == pytest.approx(
-        current.resolve("sol_obs_display_stance_drift_coffee", country, None), abs=1e-12)
     # Archived additive rows, including the 1% monthly decay.
     assert stance_drift(True, *args) == pytest.approx(.4 - .3 - .25 - .5 + .09 - .4 + 1.5 * policy)
-    assert stance_drift(False, *args) == stance_drift(False, *args[:3], -40, *args[4:])
+    for hot20, hot45, size in ((45, 21, 100), (1, 1, 3), (3, 2, 7), (9, 8, 7)):
+        country.links["num_locations"] = size
+        country.variables.update(sol_obs_hot20_coffee=hot20, sol_obs_hot45_coffee=hot45)
+        counts = (hot20, hot45, size)
+        drift = stance_drift(False, *counts, 40, *args[4:])
+        assert drift == current.resolve("sol_obs_display_stance_drift_coffee", country, None)
+        assert drift == stance_drift(False, *counts, -40, *args[4:])
 
 
-def test_zombie_incumbent_and_settlement_threshold():
-    outcome = np.array([[-1, 1, 2, 2], [2, -1, 1, 2], [2, 2, 2, 2]])
-    for legacy, expected in ((True, [1, 2, 2, 0]), (False, [0, 0, 2, 0])):
-        incumbent, since = np.array([1, 2, 2, 0]), np.array([30, 60, 75, 0])
-        clear_rejected_incumbents(legacy, incumbent, since, outcome)
-        assert incumbent.tolist() == expected
-        assert since.tolist() == ([30, 60, 75, 0] if legacy else [0, 0, 75, 0])
+def test_settlement_threshold():
     args = (np.array([-100, 100, 15, 15]), np.array([False, True, True, True]),
             np.array([0, 3, 24, 21]), np.array([1, 0, 0, 0]), False)
     assert settlement_mask(False, *args).tolist() == [True, True, True, False]
@@ -99,15 +97,130 @@ def tiny_trace():
                                      [5, 9, "coffee", 3, 50, False]])])
 
 
-def test_live_export_deduplicates_spill_and_preserves_direct_trade():
-    replay = Replay(tiny_trace(), direct_rate=1, spill_rate=1, pin=True)
+@pytest.mark.parametrize("ruleset,rate,spill,cap,heat,pending", [
+    ("legacy_0761c49e", .10, .015, 3, 3.2, .70),
+    ("current", .05, 0, 0, 1.0, .25),
+])
+def test_export_defaults_and_hit_doses(ruleset, rate, spill, cap, heat, pending):
+    replay = Replay(tiny_trace(), ruleset=ruleset, pin=True)
+    assert (replay.direct_rate, replay.spill_rate, replay.spill_cap) == (rate, spill, cap)
     assert replay.world.trade_capacity.tolist() == [2.5, 1.5, 2]
     replay.clock = 1
     replay.coffee_origin()
+    class ZeroRng:
+        def random(self, size):
+            return np.zeros(size)
+
+    replay.rng = ZeroRng()
     replay.exports(0)
-    assert replay.x[0, :3].tolist() == [4.8, 3.2, 0]
-    assert replay.pending[0, 1] == pytest.approx(.7)
+    assert replay.x[0, :3].tolist() == [4.8, heat, 0]
+    assert replay.pending[0, 1] == pytest.approx(pending)
     assert replay.active[0].tolist() == [0, 1]
+
+
+def test_coffee_production_unlock_is_legacy_only_and_current_uses_origin_market():
+    trace = tiny_trace()
+    frame = trace["frames"][0]
+    frame["locations"]["market_id"][2] = 2
+    frame["markets"]["2"] = dict(center_loc=3, produced_mask=1, location_count=1,
+                                 supply=[2, 0, 0], demand=[1, 0, 0])
+    frame["trade_paths"]["10"] = [2, 1]
+    frame["trades"].append([6, 10, "coffee", 2, 80, True])
+    for ruleset in ("legacy_0761c49e", "current"):
+        replay = Replay(trace, ruleset=ruleset, direct_rate=10, spill_rate=0, pin=True)
+        replay.clock = 1
+        replay.exports(0)
+        assert replay.pending[0, 1] == 0
+        replay.coffee_origin()
+        replay.exports(0)
+        assert replay.pending[0, 1] == (.70 if replay.legacy else .25)
+        replay.clock = 241
+        replay.coffee_origin()
+        assert replay.coffee_done
+        replay.clock = 301
+        replay.coffee_origin()
+        assert replay.origin_loc == -1
+        replay.pending[:] = 0
+        replay.exports(0)
+        assert replay.pending[0, 1] == (.70 if replay.legacy else 0)
+        if not replay.legacy:
+            replay.contact[0, 2] = 20
+            replay.outcome[0, replay.world.center_owner[0]] = 1
+            replay.exports(0)
+            assert replay.pending[0, 1] == .50
+
+
+def test_current_coffee_never_marks_done_without_eligible_origin():
+    trace = tiny_trace()
+    trace["frames"][0]["locations"]["raw_good"] = [0, 0, 0]
+    replay = Replay(trace)
+    replay.origin_month = 1
+    for clock in (1, 241, 301):
+        replay.clock = clock
+        replay.coffee_origin()
+        assert replay.origin_loc == -1 and not replay.coffee_done
+    assert replay.origin_record is None
+
+
+@pytest.mark.parametrize("first,last,names,areas,regions,index", [
+    (1600, 1640, ["amsterdam", "bruges", "coast"], ["holland_area", "flanders_area", "brabant_area"],
+     ["north_german_region"] * 3, 0),
+    (1645, 1685, ["london", "inland", "coast"], ["home_counties_area"] * 3,
+     ["great_britain_region"] * 3, 1),
+])
+@pytest.mark.parametrize("mode", ("cold", "warm", "alternate", "legacy"))
+def test_replay_tea_fallback_repeats_until_regional_ignition_or_window_end(first, last, names, areas, regions, index, mode):
+    trace = tiny_trace()
+    trace["static"].update(names=names, area=areas, region=regions, coastal=[True, False, True])
+    frame = trace["frames"][0]
+    frame["date"] = f"{first - 1}-12-01"
+    frame["trades"] = []
+    replay = Replay(trace, ruleset="legacy_0761c49e" if mode == "legacy" else "current")
+    if mode == "warm":
+        replay.x[1, 2] = 20
+    elif mode == "alternate":
+        replay.f[1, :2] = 100
+    for clock in (frame["month"], frame["month"] + 1 + (last - first) * 12):
+        replay.clock = clock
+        replay.exports(1)
+        assert not replay.tea_fallback_done[index]
+        assert not np.any(replay.pending)
+    first_quarter = frame["month"] + 1
+    if mode in ("cold", "alternate"):
+        target = 0 if mode == "cold" else 2
+        market = replay.world.market[target]
+        pre_service_heat = []
+        for clock in range(first_quarter, first_quarter + 60, 3):
+            replay.clock = clock
+            replay.update_country(1)
+            replay.update_market(1)
+            before = replay.x[1, target]
+            replay.exports(1)
+            assert not replay.tea_fallback_done[index]
+            assert replay.pending[1, market] == .25
+            pre_service_heat.append(replay.x[1, target])
+            assert pre_service_heat[-1] == pytest.approx(before + 1.2)
+            replay.service(1)
+            if replay.x[1, target] >= 20:
+                break
+        assert pre_service_heat[0] == 1.2
+        assert len(pre_service_heat) > 1 and max(pre_service_heat) > replay.threshold
+        assert replay.x[1, target] >= 20
+        replay.clock += 3
+        replay.update_market(1)
+        ignited = replay.x[1, target]
+        replay.exports(1)
+        assert replay.tea_fallback_done[index]
+        assert replay.x[1, target] == ignited and not np.any(replay.pending)
+    else:
+        replay.clock = first_quarter
+        replay.exports(1)
+        assert replay.tea_fallback_done[index] == (mode == "warm")
+        assert not np.any(replay.pending)
+    replay.x[1] = 0
+    replay.clock += 3
+    replay.exports(1)
+    assert not np.any(replay.x[1]) and not np.any(replay.pending)
 
 
 def test_current_rejected_rival_cannot_hold_cap_or_reacquire():
@@ -120,6 +233,79 @@ def test_current_rejected_rival_cannot_hold_cap_or_reacquire():
         replay.update_country(0)
         expected = (2, 30) if replay.legacy else (1, 100)
         assert (replay.incumbent[cid], replay.cap[0, cid]) == expected
+
+
+@pytest.mark.parametrize("hot,outcome,rival_outcome,origin,keeps_tea", [
+    (0, UNSET, UNSET, False, False),
+    (1, 0, UNSET, False, False),
+    (1, UNSET, 1, False, False),
+    (0, 1, 1, False, True),
+    (0, UNSET, 1, True, True),
+    (0, 0, UNSET, True, True),
+    (1, -1, UNSET, True, False),
+])
+@pytest.mark.parametrize("ruleset", ["current", "legacy_0761c49e"])
+def test_replay_country_update_validates_incumbent(hot, outcome, rival_outcome, origin, keeps_tea, ruleset):
+    replay = Replay(tiny_trace(), ruleset=ruleset)
+    cid = replay.country_ids[4]
+    replay.clock = 120
+    replay.incumbent[cid], replay.since[cid] = 2, 90
+    replay.outcome[:2, cid] = rival_outcome, outcome
+    replay.morigin[1, replay.world.capital_market[cid]] = origin
+    replay.hot20[1, cid] = hot
+
+    replay.update_country(0)
+
+    expected = (2, 90, 30) if keeps_tea or replay.legacy else (0, 0, 100)
+    assert (replay.incumbent[cid], replay.since[cid], replay.cap[0, cid]) == expected
+
+
+@pytest.mark.parametrize("gi,origin,stance,keeps_incumbent", [
+    (0, True, 0, False), (1, False, 0, False), (1, True, 0, True), (1, True, -100, False),
+])
+def test_replay_tradition_or_rejection_updates_incumbent(gi, origin, stance, keeps_incumbent):
+    replay = Replay(tiny_trace(), ruleset="current")
+    cid = replay.country_ids[4]
+    replay.incumbent[cid], replay.since[cid] = gi + 1, 90
+    replay.stance[gi, cid] = stance
+    replay.morigin[1, replay.world.capital_market[cid]] = origin
+    owned = replay.world.owner == cid
+
+    replay.resolve(gi, np.arange(len(replay.incumbent)) == cid)
+
+    assert replay.outcome[gi, cid] == (-1 if stance < 0 else 0)
+    assert (replay.incumbent[cid], replay.since[cid]) == ((2, 90) if keeps_incumbent else (0, 0))
+    assert np.all(replay.f[gi, owned] == 100)
+    if not keeps_incumbent:
+        replay.x[gi, owned] = 60
+        replay.recount(gi)
+        replay.update_country(gi)
+        assert replay.incumbent[cid] == 0
+
+
+@pytest.mark.parametrize("ruleset,rival_outcome,origin,promotes", [
+    ("current", UNSET, False, True),
+    ("current", 1, False, False),
+    ("current", 0, True, False),
+    ("legacy_0761c49e", UNSET, False, False),
+])
+def test_replay_coffee_obsession_promotes_before_fatigue_saturation(ruleset, rival_outcome, origin, promotes):
+    replay = Replay(tiny_trace(), ruleset=ruleset)
+    cid = replay.country_ids[4]
+    replay.clock = 120
+    replay.incumbent[cid], replay.since[cid] = 2, 90
+    replay.stance[0, cid], replay.cap[0, cid] = 100, 30
+    replay.outcome[1, cid] = rival_outcome
+    replay.morigin[1, replay.world.capital_market[cid]] = origin
+    owned = replay.world.owner == cid
+    replay.f[0, owned] = 7
+
+    replay.resolve(0, np.arange(len(replay.incumbent)) == cid)
+
+    assert replay.outcome[0, cid] == 1
+    expected = (1, 120, 100) if promotes else (2, 90, 30)
+    assert (replay.incumbent[cid], replay.since[cid], replay.cap[0, cid]) == expected
+    assert np.all(replay.f[0, owned] == (7 if promotes else 100))
 
 
 def test_replay_backtest_metrics_and_unresolved_distinction():

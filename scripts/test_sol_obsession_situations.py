@@ -37,6 +37,7 @@ EFFECT_LOCALIZATION = f"{COMMON}/effect_localization/SOL_obs_effect_loc.txt"
 VALUES = f"{COMMON}/script_values/SOL_obs_situation_values.txt"
 RUNTIME_VALUES = f"{COMMON}/script_values/SOL_obs_values.txt"
 TRIGGERS = f"{COMMON}/scripted_triggers/SOL_obs_situation_triggers.txt"
+RUNTIME_TRIGGERS = f"{COMMON}/scripted_triggers/SOL_obs_triggers.txt"
 EVENTS = "in_game/events/SOL_obs_events.txt"
 HISTORICAL_EVENTS = "in_game/events/SOL_obs_historical_events.txt"
 HISTORICAL_EVENTS = "in_game/events/SOL_obs_historical_events.txt"
@@ -143,7 +144,8 @@ def situation_mirror(target="stable", **kwargs):
     mirror.effects["change_societal_value"] = ()
     for path in (RUNTIME_VALUES, VALUES):
         mirror.values.update(fields(parse(read(target, path))))
-    mirror.triggers.update(fields(parse(read(target, TRIGGERS))))
+    for path in (RUNTIME_TRIGGERS, TRIGGERS):
+        mirror.triggers.update(fields(parse(read(target, path))))
     mirror.static_modifiers = {
         modifier: {field: mirror.value(value, None, None) for field, _, value in effects if field != "game_data"}
         for modifier, _, effects in parse(read(target, MODIFIERS))
@@ -471,7 +473,20 @@ def test_market_surge_goods_demands(target):
         f"sol_obs_{good}_market_surge = {{ {good} = 10 hidden = yes category = special_demands }}"
         for good in trial.GOODS
     )
-    assert parse(read(target, GOODS_DEMAND)) == parse(demands)
+    assert parse(read(target, GOODS_DEMAND)) == parse(
+        demands + "\nsol_obs_tobacco_bootstrap = { tobacco = 20 category = special_demands }")
+
+
+@pytest.mark.parametrize("target", trial.TARGETS)
+def test_tobacco_bootstrap_is_packaged_with_runtime_and_bilingual_demand(target):
+    demand = fields(parse(read(target, GOODS_DEMAND)))["sol_obs_tobacco_bootstrap"]
+    assert fields(demand) == {"tobacco": "20", "category": "special_demands"}
+    runtime = fields(parse(read(target, EFFECTS)))
+    assert fields(fields(runtime["sol_obs_tobacco_bootstrap_market"])["add_temporary_demand"]) == {
+        "type": "demand:sol_obs_tobacco_bootstrap", "months": "240",
+    }
+    for language, name in (("english", "Colonial Tobacco Demand"), ("simp_chinese", "烟草试销需求")):
+        assert localized(target, language, file="SOL_obs")["sol_obs_tobacco_bootstrap"] == name
 
 
 def assert_option_societal_shifts(mirror, actual, original, changes):
@@ -1764,7 +1779,7 @@ def test_policy_switches_apply_only_state_and_modifiers(target, good):
     assert available() == {"restrict", "ignore"}
     actor.variables[hot] = 1
     mirror.values[f"sol_obs_affinity_{good}"] = "1"
-    promoted_stance = 10 + 3 * (2 * (1 + 1))
+    promoted_stance = 10 + 3 * (0.5 * (1 + 1))
     mirror.effect("sol_obs_update_country", actor)
     assert actor.variables[stance] == pytest.approx(promoted_stance)
     demand = f"sol_obs_{good}_wave_demand_mod"
@@ -1803,7 +1818,7 @@ def test_unlatched_policy_retires_when_capital_heat_falls_below_visibility(good)
 
 @pytest.mark.parametrize("target", situations.TARGETS)
 @pytest.mark.parametrize("good", trial.GOODS)
-@pytest.mark.parametrize("policy,monthly", [(None, 0.003), (0, 0.003), (-1, -0.003), (1, 0.006)])
+@pytest.mark.parametrize("policy,monthly", [(None, 0.00075), (0, 0.00075), (-1, -0.00075), (1, 0.0015)])
 def test_tiny_border_spark_moves_stance_without_latching_or_settling(target, good, policy, monthly):
     mirror = situation_mirror(target, fixed_point=True)
     country = Scope(num_locations=1000)
@@ -2009,12 +2024,13 @@ def test_policy_spread_multipliers_compose_with_drink_pivots_and_stay_out_of_tri
     (34, 19, -1, 84, 100, 0.9, False, 0, 0, 0),
     (9, 0, 0, 0, 0, 1, False, 2, 0, -1),
     (9, 0, -1, 3, 0, 1.4, False, 2, 0.3, -0.5),
-    (9, 0, 1, 0, 0, 1, False, 1, 0, 0),
+    (18, 0, 1, 0, 0, 1, False, 1, 0, 0),
 ])
 def test_stance_drift_multiplies_spread_by_the_sum_of_attitude_rows(
         hot, deep, policy, supply, demand, affinity, wine, incumbent, market, culture):
     mirror = situation_mirror(fixed_point=True)
-    country, _ = mirror_country([0] * 100, [0] * 100)
+    tea_hot = 18 if incumbent == 2 else 0
+    country, _ = mirror_country([0] * 100, [20] * tea_hot + [0] * (100 - tea_hot))
     capital = country.links["capital"]
     capital.links.update(market=Scope(**{'"goods_supply_in_market(goods:coffee)"': supply,
                                          '"goods_demand_in_market(goods:coffee)"': demand}),
@@ -2024,7 +2040,7 @@ def test_stance_drift_multiplies_spread_by_the_sum_of_attitude_rows(
     country.variables.update(sol_obs_hot20_coffee=hot, sol_obs_hot45_coffee=deep, sol_obs_incumbent=incumbent)
     if policy is not None:
         country.variables["sol_obs_policy_coffee"] = policy
-    spread = (2 * hot + deep) / 100
+    spread = (0.5 * hot + 0.25 * deep) / 100
     policy_modifier = {-1: -2, 1: 1}.get(policy, 0)
     for stance, traditionalism, values in ((40, 0, 0), (-40, 0, 0), (40, 100, 0.4)):
         country.variables["sol_obs_stance_coffee"] = stance
@@ -2058,7 +2074,7 @@ def test_stance_display_components_require_land_heat_and_an_unsettled_outcome(ta
         "sol_obs_incumbent": 2 if good == "coffee" else 1,
     })
     parts = ("spread", "market", "culture", "values")
-    expected = (0.89, -0.6, -1.6 if good in trial.DRINKS else -0.6, 0.425)
+    expected = (0.2225, -0.6, -1.6 if good in trial.DRINKS else -0.6, 0.425)
     for part, value in zip(parts, expected):
         assert mirror.resolve(f"sol_obs_stance_{part}_{good}", country, None) == pytest.approx(value)
         assert mirror.resolve(f"sol_obs_display_stance_{part}_{good}", country, None) == pytest.approx(value)
@@ -2357,6 +2373,90 @@ def test_drink_update_heals_rejected_incumbent_before_pivot_and_acquisition(
     assert country.variables["sol_obs_incumbent_since"] == 121
 
 
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("hot,outcome,rival_outcome,origin,keeps_tea", [
+    (3, None, None, False, False),
+    (4, None, None, False, True),
+    (8, 0, None, False, False),
+    (8, None, 1, False, False),
+    (0, 1, 1, False, True),
+    (0, None, 1, True, True),
+    (0, 0, None, True, True),
+    (8, -1, None, True, False),
+])
+def test_drink_update_clears_only_invalid_incumbents(target, hot, outcome, rival_outcome, origin, keeps_tea):
+    mirror = situation_mirror(target)
+    mirror.globals["sol_obs_month"] = 120
+    country, nodes = mirror_country([0] * 20, [50] * hot + [0] * (20 - hot), "tea", 90)
+    if origin:
+        center = Scope()
+        center.variables["sol_obs_mkt_origin_tea"] = 1
+        nodes[0].links["market"] = Scope(location=center)
+    if outcome is not None:
+        country.variables["sol_obs_outcome_tea"] = outcome
+    if rival_outcome is not None:
+        country.variables["sol_obs_outcome_coffee"] = rival_outcome
+
+    mirror.effect("sol_obs_update_country_coffee", country)
+
+    assert country.variables.get("sol_obs_incumbent") == (2 if keeps_tea else None)
+    assert country.variables.get("sol_obs_incumbent_since") == (90 if keeps_tea else None)
+    assert country.variables["sol_obs_cap_coffee"] == (.3 if keeps_tea else 1)
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("good,origin,stance,keeps_incumbent", [
+    ("coffee", True, 0, False),
+    ("tea", False, 0, False),
+    ("tea", True, 0, True),
+    ("tea", True, -100, False),
+])
+def test_resolving_tradition_or_rejection_updates_incumbent(target, good, origin, stance, keeps_incumbent):
+    mirror = situation_mirror(target)
+    country, nodes = mirror_country([0], [0], good, 90)
+    if origin:
+        center = Scope()
+        center.variables["sol_obs_mkt_origin_tea"] = 1
+        nodes[0].links["market"] = Scope(location=center)
+    country.variables[f"sol_obs_stance_{good}"] = stance
+
+    mirror.effect(f"sol_obs_resolve_outcome_{good}", country)
+
+    assert country.variables[f"sol_obs_outcome_{good}"] == (-1 if stance < 0 else 0)
+    assert country.variables.get("sol_obs_incumbent") == (2 if keeps_incumbent else None)
+    assert country.variables.get("sol_obs_incumbent_since") == (90 if keeps_incumbent else None)
+    if not keeps_incumbent:
+        nodes[0].variables[f"sol_obs_x_{good}"] = 60
+        country.variables[f"sol_obs_hot20_{good}"] = country.variables[f"sol_obs_hot45_{good}"] = 1
+        mirror.effect(f"sol_obs_update_country_{good}", country)
+        assert "sol_obs_incumbent" not in country.variables
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("rival_outcome,origin,promotes", [(None, False, True), (1, False, False), (0, True, False)])
+def test_coffee_obsession_promotes_before_fatigue_saturation(target, rival_outcome, origin, promotes):
+    mirror = situation_mirror(target)
+    mirror.globals["sol_obs_month"] = 120
+    country, (capital,) = mirror_country([55], [25], "tea", 90)
+    if origin:
+        center = Scope()
+        center.variables["sol_obs_mkt_origin_tea"] = 1
+        capital.links["market"] = Scope(location=center)
+    if rival_outcome is not None:
+        country.variables["sol_obs_outcome_tea"] = rival_outcome
+    country.variables.update(sol_obs_stance_coffee=100, sol_obs_cap_coffee=.3, sol_obs_cap_x_coffee=30)
+    capital.variables["sol_obs_f_coffee"] = 7
+
+    mirror.effect("sol_obs_resolve_outcome_coffee", country)
+
+    assert country.variables["sol_obs_outcome_coffee"] == 1
+    assert country.variables["sol_obs_incumbent"] == (1 if promotes else 2)
+    assert country.variables["sol_obs_incumbent_since"] == (120 if promotes else 90)
+    assert country.variables["sol_obs_cap_coffee"] == (1 if promotes else .3)
+    assert country.variables["sol_obs_cap_x_coffee"] == (100 if promotes else 30)
+    assert capital.variables["sol_obs_f_coffee"] == (7 if promotes else 100)
+
+
 def test_observer_package_has_no_situation_symbols_or_event_dependency():
     files = trial.generated_files()
     observer_code = "\n".join(data.decode("utf-8-sig") for path, data in files.items() if path.endswith(".txt"))
@@ -2369,7 +2469,8 @@ def test_observer_package_has_no_situation_symbols_or_event_dependency():
     assert all(f"sol_obs_{good}_trade_pivot = yes" in observer_code for good in trial.DRINKS)
 
 
-def test_quarterly_totals_reset_and_coffee_origin_flag_uses_its_clock():
+@pytest.mark.parametrize("has_origin", (False, True))
+def test_quarterly_totals_reset_and_coffee_origin_flag_requires_active_origin(has_origin):
     mirror = Mirror()
     for effect in (
         "sync_centers", "coffee_origin",
@@ -2379,6 +2480,8 @@ def test_quarterly_totals_reset_and_coffee_origin_flag_uses_its_clock():
     first, second = Scope(), Scope()
     world = Scope(every_country=[first, second])
     mirror.globals.update(sol_obs_month=336, sol_obs_coffee_origin_month=100)
+    if has_origin:
+        mirror.globals["sol_obs_coffee_origin_loc"] = Scope()
     for good in trial.GOODS:
         first.variables[f"sol_obs_hot20_{good}"] = 3
         second.variables.update({f"sol_obs_hot20_{good}": 2, f"sol_obs_outcome_{good}": 0})
@@ -2390,7 +2493,7 @@ def test_quarterly_totals_reset_and_coffee_origin_flag_uses_its_clock():
         first.variables[f"sol_obs_hot20_{good}"] = 0
     for good in trial.GOODS:
         mirror.effect("sol_obs_month_step", world)
-        assert mirror.globals["sol_obs_coffee_origin_done"] == 1
+        assert mirror.globals.get("sol_obs_coffee_origin_done") == (1 if has_origin else None)
         assert [mirror.globals[f"sol_obs_{field}_{good}"] for field in trial.WORLD_COUNTERS] == [2, 1, 1]
 
 
@@ -2542,10 +2645,10 @@ def test_stance_spread_guards_and_clamps_counts_before_dividing(target):
         assert guard[2] == (("exists", "=", "this"), ("num_locations", ">", "0"),
                             ("has_variable", "=", f"sol_obs_hot20_{good}"))
         assert deep[2][0][2] == (("has_variable", "=", f"sol_obs_hot45_{good}"),)
-        for ops, heat in ((shallow, 20), (deep[2][1][2], 45)):
-            assert tuple(ops[:4]) == (("value", "=", f"var:sol_obs_hot{heat}_{good}"),
-                                      ("min", "=", "0"), ("max", "=", "num_locations"),
-                                      ("divide", "=", "num_locations"))
+        for ops, heat, weight in ((shallow, 20, "0.5"), (deep[2][1][2], 45, "0.25")):
+            assert tuple(ops) == (("value", "=", f"var:sol_obs_hot{heat}_{good}"),
+                                  ("min", "=", "0"), ("max", "=", "num_locations"),
+                                  ("divide", "=", "num_locations"), ("multiply", "=", weight))
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
@@ -2570,10 +2673,11 @@ def test_spread_and_fashion_multiplier_fixed_point_boundaries(target, good):
         hot45 = min(max(Decimal(str(raw45 or 0)), 0), hot20)
         share20 = fixed5(Decimal(hot20) / locations) if locations else Decimal(0)
         share45 = fixed5(Decimal(hot45) / locations) if locations else Decimal(0)
-        spread = 2 * share20
+        spread = fixed5(share20 * Decimal("0.5"))
         if locations and raw20 is not None and raw45 is not None:
             deep_count = min(max(Decimal(str(raw45)), 0), locations)
-            spread += fixed5(Decimal(deep_count) / locations)
+            deep_share = fixed5(Decimal(deep_count) / locations)
+            spread += fixed5(deep_share * Decimal("0.25"))
         wave_size = share20 + fixed5(share45 * Decimal("1.5"))
         multiplier = {-1: 0.5, 0: 1, 1: 2, None: 1 + wave_size}[outcome]
         for field, expected in {

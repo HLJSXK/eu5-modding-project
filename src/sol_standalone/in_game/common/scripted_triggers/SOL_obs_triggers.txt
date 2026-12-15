@@ -13,8 +13,32 @@ sol_obs_yemen_coffee_location = {
 	owner ?= { religion.group = religion_group:muslim }
 }
 
+sol_obs_tobacco_bootstrap_eligible = {
+	exists = location
+	NOT = { location = { has_variable = sol_obs_tob_boot } }
+	NOT = { is_traded_in_market = goods:tobacco }
+	NOT = { location = { sol_obs_mkt_contact_tobacco >= 20 } }
+	NOT = { has_temporary_demand = demand:sol_obs_tobacco_bootstrap }
+}
+
 sol_obs_qualifies_coffee = {
-	NOT = { var:sol_obs_outcome_coffee ?= -1 }
+	OR = {
+		NOT = { has_variable = sol_obs_outcome_coffee }
+		var:sol_obs_outcome_coffee = 1
+	}
+	NOT = {
+		OR = {
+			var:sol_obs_outcome_coffee ?= -1
+			AND = {
+				NOT = { var:sol_obs_outcome_coffee ?= 1 }
+				OR = {
+					has_variable = sol_obs_outcome_coffee
+					local_var:sol_obs_count20_coffee < local_var:sol_obs_active_floor
+					var:sol_obs_outcome_tea ?= 1
+				}
+			}
+		}
+	}
 	OR = {
 		local_var:sol_obs_count20_coffee >= local_var:sol_obs_acquire20
 		local_var:sol_obs_count45_coffee >= local_var:sol_obs_acquire45
@@ -26,7 +50,24 @@ sol_obs_qualifies_coffee = {
 }
 
 sol_obs_qualifies_tea = {
-	NOT = { var:sol_obs_outcome_tea ?= -1 }
+	OR = {
+		NOT = { has_variable = sol_obs_outcome_tea }
+		var:sol_obs_outcome_tea = 1
+	}
+	NOT = {
+		OR = {
+			var:sol_obs_outcome_tea ?= -1
+			AND = {
+				NOT = { var:sol_obs_outcome_tea ?= 1 }
+				NOT = { capital ?= { market ?= { location ?= { has_variable = sol_obs_mkt_origin_tea } } } }
+				OR = {
+					has_variable = sol_obs_outcome_tea
+					local_var:sol_obs_count20_tea < local_var:sol_obs_active_floor
+					var:sol_obs_outcome_coffee ?= 1
+				}
+			}
+		}
+	}
 	OR = {
 		local_var:sol_obs_count20_tea >= local_var:sol_obs_acquire20
 		local_var:sol_obs_count45_tea >= local_var:sol_obs_acquire45

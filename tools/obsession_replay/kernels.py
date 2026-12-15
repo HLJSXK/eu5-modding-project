@@ -3,6 +3,9 @@
 import numpy as np
 
 
+UNSET = 2
+
+
 def fixed(value):
     """Truncate toward zero, allowing for binary representation of grid points."""
     scaled = value * 100_000
@@ -52,18 +55,18 @@ def stance_drift(legacy, hot20, hot45, size, stance, policy, supply, demand, aff
         culture = np.select((affinity >= 1.4, resistant), (.3, -.25), 0) - .5 * rival
         opinion = np.clip(fixed(traditionalist * .003) - age3 * fixed(outward * .002), -.5, .5)
         return fixed(spread + market + culture + opinion - fixed(stance * .01) + 1.5 * policy)
-    spread = fixed(np.minimum(hot20, size) / size) * 2 + fixed(np.minimum(hot45, size) / size)
+    spread = fixed(fixed(np.minimum(hot20, size) / size) * .5) + fixed(fixed(np.minimum(hot45, size) / size) * .25)
     market = np.select((plentiful, scant), (.3, -.6), 0)
     culture = np.select((affinity >= 1.4, resistant), (.5, -.6), 0) - rival
     opinion = np.clip(fixed(traditionalist * .004) - age3 * fixed(outward * .003), -.6, .6)
     return fixed(spread * (1 + policy - (policy == -1) + market + culture + opinion))
 
 
-def clear_rejected_incumbents(legacy, incumbent, since, outcome):
-    if not legacy:
-        rejected = ((incumbent == 1) & (outcome[0] == -1)) | ((incumbent == 2) & (outcome[1] == -1))
-        incumbent[rejected] = 0
-        since[rejected] = 0
+def valid_incumbents(outcome, active, tea_origin):
+    coffee, tea = outcome[:2]
+    coffee_valid = (coffee == 1) | ((coffee == UNSET) & active[0] & (tea != 1))
+    tea_valid = (tea == 1) | (tea_origin & (tea != -1)) | ((tea == UNSET) & active[1] & (coffee != 1))
+    return np.stack((coffee_valid, tea_valid))
 
 
 def settlement_mask(legacy, stance, seen, months, hot20, ended):

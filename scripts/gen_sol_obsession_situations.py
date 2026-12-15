@@ -12,7 +12,8 @@ from dds_image_lib import read_image_rgba
 from gen_sol_obsession_trial import (
     DRINKS, GOODS, LOCAL_WAVE_MONTHS, POLICY_CODES, ROOT, STANCE_THRESHOLD,
     PIVOT_EVENTS, PIVOT_NAMESPACE, WORLD_COUNTERS, block, change, clear_wave_demand, fallback_value, heat_map,
-    inline, inline_args, invoke, local_cleanup, obs, obsession_icons, set_, stance_shift, unresolved, when,
+    inline, inline_args, invoke, local_cleanup, obs, obsession_icons, set_, stance_shift, tobacco_bootstrap_demand,
+    unresolved, when,
 )
 from icon_keying import area_resample
 import sol_obsession_generic_events as generic_events
@@ -677,9 +678,10 @@ def stance_values(good):
     # Clamp each numerator before dividing to keep the intermediate ratio bounded.
     yield block(spread, "value = 0",
                 when(landed, f"value = var:{hot20}", "min = 0", "max = num_locations",
-                     "divide = num_locations", "multiply = 2",
+                     "divide = num_locations", "multiply = 0.5",
                      when(f"has_variable = {hot45}",
-                          inline("add", f"value = var:{hot45} min = 0 max = num_locations divide = num_locations"))))
+                          inline("add", f"value = var:{hot45} min = 0 max = num_locations "
+                                 "divide = num_locations multiply = 0.25"))))
     # With positive demand, meeting 0.85 already implies positive supply.
     yield block(market, "value = 0", capital_market(
         when(f"{demand} > 0",
@@ -1387,7 +1389,8 @@ def generated_files():
         f"{common}/generic_action_ai_lists/SOL_obs_action_ai_lists.txt": [ai_list(good) for good in GOODS],
         f"{common}/prices/SOL_obs_prices.txt": [block(POLICY_PRICE, "political_influence = 20")],
         f"{common}/goods_demand/SOL_obs_goods_demand.txt": [
-            generic_events.market_surge_demand(good) for good in GOODS
+            *(generic_events.market_surge_demand(good) for good in GOODS),
+            tobacco_bootstrap_demand(),
         ],
         "main_menu/common/modifier_type_definitions/SOL_obs_price_modifiers.txt": [
             block(POLICY_COST_MODIFIER, "color = bad", "percent = yes", inline("game_data", "category = country")),
