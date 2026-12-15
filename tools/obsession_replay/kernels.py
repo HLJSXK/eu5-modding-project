@@ -55,11 +55,12 @@ def stance_drift(legacy, hot20, hot45, size, stance, policy, supply, demand, aff
         culture = np.select((affinity >= 1.4, resistant), (.3, -.25), 0) - .5 * rival
         opinion = np.clip(fixed(traditionalist * .003) - age3 * fixed(outward * .002), -.5, .5)
         return fixed(spread + market + culture + opinion - fixed(stance * .01) + 1.5 * policy)
-    spread = fixed(fixed(np.minimum(hot20, size) / size) * .5) + fixed(fixed(np.minimum(hot45, size) / size) * .25)
+    spread = fixed(fixed(np.minimum(hot20, size) / size) * .24) + fixed(fixed(np.minimum(hot45, size) / size) * .12)
+    policy_term = np.select((policy == -1, policy == 1), (-2.2, 1.6), 0.0)
     market = np.select((plentiful, scant), (.3, -.6), 0)
     culture = np.select((affinity >= 1.4, resistant), (.5, -.6), 0) - rival
     opinion = np.clip(fixed(traditionalist * .004) - age3 * fixed(outward * .003), -.6, .6)
-    return fixed(spread * (1 + policy - (policy == -1) + market + culture + opinion))
+    return fixed(spread * (.5 + policy_term + market + culture + opinion))
 
 
 def valid_incumbents(outcome, active, tea_origin):

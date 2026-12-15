@@ -346,6 +346,19 @@ def test_baseline_accepts_config_line_endings(tmp_path, monkeypatch, line_ending
     assert trial.baseline() == json.loads(canonical)
 
 
+def test_christian_coffee_affinity_matches_manual_constant():
+    config = trial.baseline()
+    affinity = config["profiles"]["coffee"]["religion_group"]["christian"]
+    recorded = [entry["value"] for entry in config["manual_constants"]
+                if entry["path"] == "profiles.coffee.religion_group.christian"]
+    assert recorded == [affinity] == [.75]
+    christian = Scope(group="religion_group:christian")
+    node = Scope(dominant_religion=christian, owner=Scope(religion=christian))
+    mirror = Mirror()
+    assert mirror.resolve("sol_obs_affinity_coffee", node, None) == .75
+    assert mirror.resolve("sol_obs_remote_affinity_coffee", node, None) == .75
+
+
 def test_generated_files_and_check_are_idempotent():
     expected = trial.generated_files()
     before = {path: (trial.TRIAL / path).read_bytes() for path in expected}
@@ -491,8 +504,12 @@ def test_generated_scripts_have_no_territorial_relay():
             assert prefix not in source, filename
 
 
-@pytest.mark.parametrize("good", trial.GOODS)
-def test_export_contact_scales_with_absolute_trade_capacity_and_guards_destination(good):
+@pytest.mark.parametrize("good,rate,dose,receipt", [
+    ("coffee", .035, 1.0, .25),
+    ("tea", .060, 1.5, .75),
+    ("tobacco", .75, 5.0, 2.0),
+])
+def test_export_contact_scales_with_absolute_trade_capacity_and_guards_destination(good, rate, dose, receipt):
     mirror = Mirror()
     effect = f"sol_obs_export_contact_{good}"
     step = repr(mirror.effects["sol_obs_month_step"])
@@ -532,18 +549,18 @@ def test_export_contact_scales_with_absolute_trade_capacity_and_guards_destinati
     center = valid[0].links["location"]
     affinity = mirror.resolve(f"sol_obs_remote_affinity_{good}", center, None)
     denominator = mirror.resolve(f"sol_obs_denominator_{good}", center, None)
-    efforts = [capacity * .05 * affinity / denominator for capacity in capacities]
+    efforts = [capacity * rate * affinity / denominator for capacity in capacities]
     assert mirror.random_chances == pytest.approx([min(100, 100 * e / (1 + .5 * e)) for e in efforts])
     assert mirror.lists[f"sol_obs_active_{good}"] == [market.links["location"] for market in valid]
     for market in valid:
-        assert market.links["location"].variables == {heat: 1.0, pending: .25}
+        assert market.links["location"].variables == {heat: dose, pending: receipt}
     for market in (source, cold, unowned, *blocked):
         assert {heat, pending}.isdisjoint(market.links["location"].variables)
     assert not mirror.local
 
 
-@pytest.mark.parametrize("good", trial.GOODS)
-def test_export_sources_follow_current_production_and_obsessed_market_owners(good):
+@pytest.mark.parametrize("good,receipt", [("coffee", .25), ("tea", .75), ("tobacco", 2)])
+def test_export_sources_follow_current_production_and_obsessed_market_owners(good, receipt):
     mirror = Mirror()
     effect = f"sol_obs_export_contact_{good}"
     pending = f"sol_obs_mkt_pending_{good}"
@@ -564,22 +581,30 @@ def test_export_sources_follow_current_production_and_obsessed_market_owners(goo
 
     if good == "coffee":
         assert contact() == (0, 0, 0)
+        owner.variables[outcome] = 1
+        assert contact() == (0, 0, .25)
+        del owner.variables[outcome]
         mirror.globals["sol_obs_coffee_origin_loc"] = Scope(market=origin_market)
+        assert contact() == (.25, 0, 0)
     owner.variables[outcome] = 1
-    assert contact() == ((0, .25, .25) if good == "coffee" else (.25, 0, .25))
+    assert contact() == (receipt, 0, receipt)
 
     if good == "coffee":
         del mirror.globals["sol_obs_coffee_origin_loc"]
         mirror.globals["sol_obs_coffee_origin_done"] = 1
     for rejected_or_traditional in (-1, 0):
         owner.variables[outcome] = rejected_or_traditional
-        assert contact() == ((0, 0, 0) if good == "coffee" else (.25, 0, 0))
+        assert contact() == (receipt, 0, 0)
     del producer.links["is_produced_in_market"]
     assert contact() == (0, 0, 0)
 
 
-@pytest.mark.parametrize("good", trial.GOODS)
-def test_only_same_good_routes_roll_and_multiple_direct_hits_accumulate(good):
+@pytest.mark.parametrize("good,rate,dose,receipt", [
+    ("coffee", .035, 1.0, .25),
+    ("tea", .060, 1.5, .75),
+    ("tobacco", .75, 5.0, 2.0),
+])
+def test_only_same_good_routes_roll_and_multiple_direct_hits_accumulate(good, rate, dose, receipt):
     mirror = Mirror()
     center = Scope(owner=Scope())
     destination = Scope(location=center)
@@ -603,17 +628,36 @@ def test_only_same_good_routes_roll_and_multiple_direct_hits_accumulate(good):
         effort = capacity * rate * affinity / denominator
         return min(100, 100 * effort / (1 + .5 * effort))
 
-    expected = [chance(8, .05)] * 2
+    expected = [chance(8, rate)] * 2
     for quarter in (1, 2):
         mirror.random_chances.clear()
         mirror.effect(f"sol_obs_export_contact_{good}", world)
         assert mirror.random_chances == pytest.approx(expected)
-        assert center.variables[pending] == pytest.approx(quarter * .5)
-        assert center.variables[f"sol_obs_x_{good}"] == pytest.approx(quarter * 2)
+        assert center.variables[pending] == pytest.approx(quarter * 2 * receipt)
+        assert center.variables[f"sol_obs_x_{good}"] == pytest.approx(quarter * 2 * dose)
         assert mirror.lists == {f"sol_obs_active_{good}": [center]}
         assert not mirror.local
     assert "spill" not in repr(mirror.effects[f"sol_obs_export_contact_{good}"])
     assert "pair_seen" not in repr(mirror.effects[f"sol_obs_export_contact_{good}"])
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+@pytest.mark.parametrize("year", [1599, 1600])
+def test_export_contact_tea_destination_guard(good, year):
+    mirror = Mirror()
+    mirror.globals["sol_obs_tea_fb_nl_done"] = 1  # Isolate exports from the 1600 fallback.
+    regions = ("western_europe", "eastern_europe", "middle_east", "east_asia")
+    centers = [Scope(owner=Scope(), sub_continent=f"sub_continent:{region}", current_year=year)
+               for region in regions]
+    source_center = Scope(owner=Scope())
+    source_center.variables[f"sol_obs_mkt_contact_{good}"] = 20
+    source = Scope(location=source_center, every_export=[
+        Scope(to_market=Scope(location=center), trade_capacity=8, goods=f"goods:{good}") for center in centers
+    ])
+    mirror.effect(f"sol_obs_export_contact_{good}", Scope(every_market_in_world=[source], current_year=year))
+    allowed = centers[3:] if good == "tea" and year < 1600 else centers
+    assert len(mirror.random_chances) == len(allowed)
+    assert mirror.lists[f"sol_obs_active_{good}"] == allowed
 
 
 def bootstrap_market(**center_links):
@@ -810,7 +854,7 @@ def test_tea_fallback_repeats_until_regional_ignition_or_window_end(year, last, 
             before = target.variables.get(heat, 0)
             mirror.effect("sol_obs_export_contact_tea", world)
             assert marker not in mirror.globals
-            assert center.variables[pending] == .25
+            assert center.variables[pending] == 2.0
             pre_service_heat.append(target.variables[heat])
             assert pre_service_heat[-1] == pytest.approx(before + 1.2)
             mirror.effect("sol_obs_service_tea", world)
@@ -1221,11 +1265,14 @@ def test_drink_barriers_use_guarded_owner_script_values():
     mirror = Mirror()
     owner = Scope()
     node = Scope(owner=owner)
+    wine_node = Scope(owner=owner, region="region:italy_region",
+                      dominant_religion=Scope(group="religion_group:christian"))
     for good in trial.DRINKS:
         barrier = f"sol_obs_barrier_{good}"
         owner.variables[f"sol_obs_sub_{good}"] = 0.25
         assert mirror.resolve(barrier, Scope(), None) == 0
         assert mirror.resolve(barrier, node, None) == 0.25
+        assert mirror.resolve(barrier, wine_node, None) == (.56 if good == "tea" else .25)
 
 
 def test_p2_identity_logs_use_current_scope():
@@ -1505,7 +1552,7 @@ def test_fixed_point_quarterly_node_service_preserves_operator_order(
     mult = number(fixed["tea_pivot_multiplier"] if pivot else 1)
     if include_policy:
         mult = fixed_product(mult, {-1: Decimal("0.65"), 1: Decimal("1.35")}.get(policy, 1))
-    if wine:
+    if wine and good == "tea":
         wine_load = number(config["params"]["preemption"]) * (number(config["wine_background"]["value"]) - 20)
         barrier += wine_load.quantize(Decimal("0.00001"))
     barrier = min(barrier, number(fixed["preemption_subthreshold_cap"]))
@@ -1573,10 +1620,10 @@ def test_fixed_point_capped_christian_coffee_gains_fatigue_and_retires():
     reference_z, reference_f = np.array([.30]), np.array([0.])
     for _ in range(1200):
         previous_fatigue = fixed_node.variables.get(fatigue, 0)
-        scale = .06 * .4 * (.7 if reference_z[0] >= .20 else 1.)
+        scale = .06 * (.75 / 2) * (.7 if reference_z[0] >= .20 else 1.)
         for _ in range(2):
             reference_z, reference_f, _ = excitable_substep(
-                reference_z, reference_f, h=1.2, heps=.0021, T=.06, A=.8,
+                reference_z, reference_f, h=1.2, heps=.0021, T=.06, A=.75,
                 capacity=.30, fatigue_scale=scale, subthreshold_only_barrier=True,
             )
         mirror.effect("sol_obs_service_coffee", world)
@@ -1648,6 +1695,46 @@ def test_fixed_point_late_market_envelope_survives_small_stage():
     mirror.effect("sol_obs_update_market_tobacco", center, Scope(location=center))
     assert center.variables["sol_obs_mkt_neg_tobacco"] < 0
     assert not mirror.local
+
+
+@pytest.mark.parametrize("good", trial.GOODS)
+@pytest.mark.parametrize("old,fatigue,receipt,wakes", [
+    (0, 0, 59, False),
+    (0, 0, 60, True),
+    (60, 0, 0, False),
+    (59, 75, 20, False),
+])
+def test_market_wakes_only_cold_owned_locations_on_noncooling_rising_edge(good, old, fatigue, receipt, wakes):
+    mirror = Mirror(fixed_point=True)
+    owner = Scope()
+    market, center = bootstrap_market(owner=owner)
+    cold, warm, saturated, unowned = Scope(owner=owner), Scope(owner=owner), Scope(owner=owner), Scope()
+    members = [center, cold, warm, saturated, unowned]
+    market.links.update(every_location_in_market=members, market_location_count=len(members))
+    heat = f"sol_obs_x_{good}"
+    warm.variables[heat] = .01
+    saturated.variables[f"sol_obs_f_{good}"] = 100
+    center.variables.update({f"sol_obs_mkt_{field}_{good}": value
+                             for field, value in (("x", old), ("f", fatigue), ("pending", receipt))})
+    update = f"sol_obs_update_market_{good}"
+    world = Scope(every_market_in_world=[market])
+    dispatch = parse(f"every_market_in_world = {{ location ?= {{ {update} = yes }} }}")
+    mirror.run(dispatch, world, None)
+
+    assert (center.variables[f"sol_obs_mkt_x_{good}"] >= 60) == (receipt >= 60 or old >= 59)
+    assert (center.variables[f"sol_obs_mkt_neg_{good}"] < 0) == (fatigue > 0)
+    assert [node.variables.get(heat, 0) for node in members] == [
+        .05 if wakes else 0, .05 if wakes else 0, .01, 0, 0,
+    ]
+    assert mirror.lists.get(f"sol_obs_active_{good}", []) == ([center, cold] if wakes else [])
+    assert not mirror.local
+    if wakes:
+        # A fresh cold location stays cold when the market is already above the threshold.
+        later = Scope(owner=owner)
+        members.append(later)
+        mirror.run(dispatch, world, None)
+        assert heat not in later.variables
+        assert not mirror.local
 
 
 def reference_run(count, asian=0):

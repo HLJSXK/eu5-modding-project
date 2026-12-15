@@ -672,16 +672,16 @@ def stance_values(good):
     landed = f"exists = this\nnum_locations > 0\nhas_variable = {hot20}"
     active = f"{landed}\n{unresolved(good)}\nvar:{hot20} > 0"
     resistance = f"{affinity} < 0.9"
-    if good in DRINKS:
+    if good == "tea":
         resistance = inline("OR", f"{resistance} sol_obs_wine_background = yes")
 
     # Clamp each numerator before dividing to keep the intermediate ratio bounded.
     yield block(spread, "value = 0",
                 when(landed, f"value = var:{hot20}", "min = 0", "max = num_locations",
-                     "divide = num_locations", "multiply = 0.5",
+                     "divide = num_locations", "multiply = 0.24",
                      when(f"has_variable = {hot45}",
                           inline("add", f"value = var:{hot45} min = 0 max = num_locations "
-                                 "divide = num_locations multiply = 0.25"))))
+                                 "divide = num_locations multiply = 0.12"))))
     # With positive demand, meeting 0.85 already implies positive supply.
     yield block(market, "value = 0", capital_market(
         when(f"{demand} > 0",
@@ -702,11 +702,11 @@ def stance_values(good):
                 "min = -0.6", "max = 0.6")
     base = obs(f"display_stance_base_{good}")
     policy = obs(f"display_stance_policy_{good}")
-    yield block(base, "value = 0", when(active, "value = 1.0"))
+    yield block(base, "value = 0", when(active, "value = 0.5"))
     yield block(policy, "value = 0",
                 when(active,
-                     when(f"sol_obs_display_policy_{good} = -1", "value = -2.0"),
-                     when(f"sol_obs_display_policy_{good} = 1", "value = 1.0", key="else_if")))
+                     when(f"sol_obs_display_policy_{good} = -1", "value = -2.2"),
+                     when(f"sol_obs_display_policy_{good} = 1", "value = 1.6", key="else_if")))
     for component in components:
         yield block(component.replace("sol_obs_", "sol_obs_display_", 1), "value = 0",
                     when(active, f"value = {component}"))
@@ -721,28 +721,28 @@ def ai_policy_values(good):
         biases = (
             when(country_tendency(("TUR", "YEM", "ETH", "VEN", "FRA", "HAB"),
                                  ("arabic", "arabian", "ethiopian", "turkic", "iranian", "italian", "french",
-                                  "german", "netherlandish")), "add = 30"),
+                                  "german", "netherlandish")), "add = 45"),
             when(inline("OR", "tag = PAP sol_obs_incumbent = 2"), "add = -25"),
         )
     elif good == "tea":
         biases = (
-            when(country_tendency(("ENG", "MNG", "JAP", "KOR", "MOS", "POR", "HOL"),
+            when(country_tendency(("ENG", "GBR", "MNG", "QNG", "JAP", "KOR", "MOS", "RUS", "POR", "HOL", "NED"),
                                  ("chinese", "japanese", "jurchen", "tibetan", "mongolian", "british", "russian",
-                                  "netherlandish")), "add = 30"),
+                                  "netherlandish")), "add = 45"),
             when(inline("OR", "sol_obs_incumbent = 1 capital ?= { sol_obs_wine_background = yes }"), "add = -20"),
         )
     else:
         biases = (
-            when(country_tendency(("TUR", "PAP", "MNG", "ENG", "MOS", "JAP"),
-                                 ("chinese", "british", "russian", "japanese")), "add = -35"),
-            when("religion.group = religion_group:muslim", "add = -15"),
-            when(country_tendency(("CAS", "POR", "HOL"), ("iberian", "netherlandish"),
-                                  "any_owned_location = { raw_material ?= goods:tobacco }"), "add = 30"),
+            when(country_tendency(("TUR", "PAP", "MNG", "QNG", "ENG", "GBR", "MOS", "RUS", "JAP"),
+                                 ("chinese", "british", "russian", "japanese")), "add = -10"),
+            when("religion.group = religion_group:muslim", "add = -10"),
+            when(country_tendency(("CAS", "SPA", "POR", "HOL", "NED"), ("iberian", "netherlandish"),
+                                  "any_owned_location = { raw_material ?= goods:tobacco }"), "add = 45"),
         )
     yield fallback_value(f"ai_roll_{good}", default=50)
     score = obs(f"ai_score_{good}")
     yield block(score, f"value = sol_obs_ai_roll_{good}",
-                block("add", "value = 0", *biases, "min = -35", "max = 35"),
+                block("add", "value = 0", *biases, "min = -35", "max = 45"),
                 block("add", "value = 0",
                       when("exists = this",
                            inline("add", "value = societal_value:traditionalist_vs_innovative multiply = 0.12"),
@@ -751,8 +751,8 @@ def ai_policy_values(good):
                            inline("add", "value = societal_value:spiritualist_vs_humanist multiply = 0.05")),
                       "min = -25", "max = 25"))
     yield block(obs(f"ai_target_{good}"), "value = 0",
-                when(f"{score} < 35", "value = -1"),
-                when(f"{score} > 65", "value = 1", key="else_if"))
+                when(f"{score} < 15", "value = -1"),
+                when(f"{score} > 85", "value = 1", key="else_if"))
 
 
 def outcome_age(good):

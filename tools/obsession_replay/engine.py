@@ -15,18 +15,30 @@ RULESETS = ("legacy_0761c49e", "current")
 EPS = .005
 CONFIG = ROOT / "data/sol_obsession_config.json"
 PORTS = ROOT / ".eu5-base/reference_game_files/game/in_game/map_data/ports.csv"
+EXPORT_CONTACT = {  # Quarterly hazard rate, location dose, pending market heat.
+    "coffee": (.035, 1.0, .25),
+    "tea": (.060, 1.5, .75),
+    "tobacco": (.75, 5.0, 2.0),
+}
+TEA_EXPORT_DELAYED_SUBCONTINENTS = ("western_europe", "eastern_europe", "middle_east")
 TEA_WESTERN_EUROPE = (
     (1600, 1640, "area", ("holland_area", "brabant_area", "flanders_area"), ("amsterdam", "antwerp", "bruges")),
     (1645, 1685, "region", ("great_britain_region",), ("london",)),
 )
 
-POLICY_BIASES = (
+LEGACY_POLICY_BIASES = (
     (("TUR", "YEM", "ETH", "VEN", "FRA", "HAB"),
      ("arabic", "arabian", "ethiopian", "turkic", "iranian", "italian", "french", "german", "netherlandish")),
     (("ENG", "MNG", "JAP", "KOR", "MOS", "POR", "HOL"),
      ("chinese", "japanese", "jurchen", "tibetan", "mongolian", "british", "russian", "netherlandish")),
     (("TUR", "PAP", "MNG", "ENG", "MOS", "JAP"), ("chinese", "british", "russian", "japanese")),
     (("CAS", "POR", "HOL"), ("iberian", "netherlandish")),
+)
+CURRENT_POLICY_BIASES = tuple(
+    (tags + formed_tags, groups)
+    for (tags, groups), formed_tags in zip(
+        LEGACY_POLICY_BIASES, ((), ("GBR", "QNG", "RUS", "NED"), ("QNG", "GBR", "RUS"), ("SPA", "NED"))
+    )
 )
 PIVOT_BIASES = (
     (("FRA", "HAB", "VEN", "TUR", "MAM", "YEM"), ("french", "german", "italian", "iberian")),
@@ -78,6 +90,7 @@ class World:
         self.pap = np.zeros(ncountry, dtype=bool)
         self.tags = {}
         faith = [None] * ncountry
+        policy_biases = LEGACY_POLICY_BIASES if legacy else CURRENT_POLICY_BIASES
         for key, c in frame["countries"].items():
             cid = country_ids[int(key)]
             self.capital[cid] = location_ids.get(c["capital_loc"], -1)
@@ -85,7 +98,7 @@ class World:
             self.political[cid] = c["political_influence"]
             faith[cid] = c["religion_group"]
             self.pap[cid] = c["tag"] == "PAP"
-            self.policy_bias[:, cid] = [tendency(c, *bias) for bias in POLICY_BIASES]
+            self.policy_bias[:, cid] = [tendency(c, *bias) for bias in policy_biases]
             self.pivot_bias[:, cid] = [tendency(c, *bias) for bias in PIVOT_BIASES]
             self.pivot_bias[0, cid] |= faith[cid] == "muslim"
             self.pivot_bias[1, cid] |= faith[cid] == "buddhist" or c["culture"] == "korean_culture"
@@ -150,9 +163,13 @@ class Replay:
             raise ValueError("Unsupported trace or ruleset")
         self.config = read_json(CONFIG)
         self.ruleset, self.legacy = ruleset, ruleset == RULESETS[0]
+        if self.legacy:
+            # Preserve the archived affinity for local kinetics and export contact.
+            self.config["profiles"]["coffee"]["religion_group"]["christian"] = .8
         self.seed, self.rng = seed, np.random.default_rng(seed)
-        self.direct_rate = (.10 if self.legacy else .05) if direct_rate is None else direct_rate
+        self.direct_rate = .10 if self.legacy and direct_rate is None else direct_rate
         self.spill_rate, self.spill_cap = (spill_rate, spill_cap) if self.legacy else (0, 0)
+        self.wine_sensitive = (self.legacy, True, False)
         self.static = trace["static"]
         self.trace_frames = trace["frames"]
         self.archive = trace["archive"]
@@ -193,6 +210,8 @@ class Replay:
         self.tobacco_arrived = False
         self.tea_fallback_done = [False] * len(TEA_WESTERN_EUROPE)
         if not self.legacy:
+            self.tea_export_delayed = np.append(
+                np.isin(self.static["subcontinent"], TEA_EXPORT_DELAYED_SUBCONTINENTS), False)
             names = {name: idx for idx, name in enumerate(self.static["names"])}
             self.tea_fallback_regions = [
                 (np.flatnonzero(np.isin(self.static[level], divisions)), [names[p] for p in ports if p in names])
@@ -358,7 +377,7 @@ class Replay:
             mid = w.capital_market[hot]
             drift = stance_drift(self.legacy, self.hot20[gi, hot], self.hot45[gi, hot], size[hot],
                                  self.stance[gi, hot], self.policy[gi, hot], w.supply[gi, mid], w.demand[gi, mid],
-                                 w.affinity[gi, w.capital[hot]], w.wine[w.capital[hot]] & (gi < 2),
+                                 w.affinity[gi, w.capital[hot]], w.wine[w.capital[hot]] & self.wine_sensitive[gi],
                                  rival[hot], w.values[:, hot], w.age3)
             self.stance[gi, hot] = fixed(np.clip(self.stance[gi, hot] + 3 * drift, -100, 100))
         settle = unresolved & settlement_mask(self.legacy, self.stance[gi], seen, self.wave_months[gi],
@@ -379,16 +398,24 @@ class Replay:
             return
         traditionalist, outward, spiritualist = w.values
         values = np.clip(fixed(traditionalist * .12) - w.age3 * fixed(outward * .08) + fixed(spiritualist * .05), -25, 25)
-        biases = (30 * w.policy_bias[0] - 25 * (w.pap | (self.incumbent == 2)),
-                  30 * w.policy_bias[1] - 20 * ((self.incumbent == 1) | w.wine[w.capital]),
-                  -35 * w.policy_bias[2] - 15 * w.muslim + 30 * w.policy_bias[3])
+        if self.legacy:
+            enthusiast, tobacco_restrict, tobacco_muslim = 30, -35, -15
+            bias_max, restrict_below, promote_above = 35, 35, 65
+        else:
+            enthusiast, tobacco_restrict, tobacco_muslim = 45, -10, -10
+            bias_max, restrict_below, promote_above = 45, 15, 85
+        biases = (enthusiast * w.policy_bias[0] - 25 * (w.pap | (self.incumbent == 2)),
+                  enthusiast * w.policy_bias[1] - 20 * ((self.incumbent == 1) | w.wine[w.capital]),
+                  tobacco_restrict * w.policy_bias[2] + tobacco_muslim * w.muslim + enthusiast * w.policy_bias[3])
         for gi in np.flatnonzero(self.sit_started & ~self.sit_ended):
             # One policy evaluation per country per year, with a stable phase
             # per country. Currency is an exogenous snapshot input.
             eligible = ((np.arange(len(w.size)) % 12 == self.clock % 12) & (w.political >= 35)
                         & (self.outcome[gi] == UNSET) & self.visible(gi) & (w.size > 0))
-            score = np.where(self.ai_roll[gi] > 0, self.ai_roll[gi], 50) + np.clip(biases[gi], -35, 35) + values
-            self.policy[gi, eligible] = np.select((score[eligible] < 35, score[eligible] > 65), (-1, 1), 0)
+            score = np.where(self.ai_roll[gi] > 0, self.ai_roll[gi], 50) + np.clip(biases[gi], -35, bias_max) + values
+            self.policy[gi, eligible] = np.select(
+                (score[eligible] < restrict_below, score[eligible] > promote_above), (-1, 1), 0
+            )
 
     def change_stance(self, gi, cid, amount):
         if self.outcome[gi, cid] == UNSET:
@@ -436,6 +463,8 @@ class Replay:
         self.contact[gi].fill(0)
         if not active.any():
             return
+        if not self.legacy:
+            prev_mx = self.mx[gi].copy()
         prev = self.mx[gi, active]
         x, fatigue = prev, self.mf[gi, active]
         mania = 1
@@ -480,6 +509,11 @@ class Replay:
                                 + neg + fixed(accepted * f["merchant_market_receipt_gain"]))
         self.mx[gi, active] = fixed(native + accepted)
         self.mf[gi, active] = fatigue
+        if not self.legacy:
+            crossed = (prev_mx < 60) & (self.mx[gi] >= 60) & (self.neg[gi] == 0) & (w.center >= 0)
+            for mid in np.flatnonzero(crossed):
+                cold = (w.market == mid) & (w.owner >= 0) & (self.x[gi] < EPS) & (self.f[gi] < 100)
+                self.pulse(gi, np.flatnonzero(cold), .05)
 
     def pulse(self, gi, nodes, dose):
         if not len(nodes):
@@ -520,14 +554,12 @@ class Replay:
     def exports(self, gi):
         w = self.world
         produced = (w.produced & (1 << gi)) != 0
-        if gi == 0 and not self.legacy:
-            produced.fill(False)
-            if self.origin_loc >= 0 and w.market[self.origin_loc] >= 0:
-                produced[w.market[self.origin_loc]] = True
-        elif gi == 0 and not (self.origin_loc >= 0 or self.coffee_done):
+        if gi == 0 and not (self.origin_loc >= 0 or self.coffee_done):
             produced.fill(False)
         source = (w.center >= 0) & ((self.contact[gi] >= 20) | produced | (self.outcome[gi, w.center_owner] == 1))
         dest = (w.center_owner >= 0) & (self.f[gi, w.center] < 100)
+        if not self.legacy and gi == 1 and self.current_year() < 1600:
+            dest &= ~self.tea_export_delayed[w.center]
         ids = w.routes[gi]
         ids = ids[source[w.src[ids]] & dest[w.dst[ids]]]
         self.export_hits(gi, ids)
@@ -541,11 +573,14 @@ class Replay:
         dst = w.dst[ids]
         loc = w.center[dst]
         cap = w.trade_capacity[ids]
-        effort = fixed(cap * self.direct_rate)
+        rate, dose, receipt = (.10, 1.6, .35) if self.legacy else EXPORT_CONTACT[GOODS[gi]]
+        if self.direct_rate is not None:
+            rate = self.direct_rate
+        effort = fixed(cap * rate)
         if self.legacy:
             direct = w.cargo[ids] == gi
             effort = np.where(direct, effort, fixed(np.minimum(cap, self.spill_cap) * self.spill_rate))
-        barrier = np.minimum(self.sub[gi, w.owner[loc]] + self.wine_barrier * w.wine[loc],
+        barrier = np.minimum(self.sub[gi, w.owner[loc]] + self.wine_barrier * (w.wine[loc] & self.wine_sensitive[gi]),
                              self.fixed["preemption_subthreshold_cap"]) if gi < 2 else 0
         effort = fixed(fixed(effort * w.remote[gi, loc]) / (1 + barrier))
         probability = np.minimum(fixed(effort * 100 / (1 + fixed(effort * .5))), 100)
@@ -555,15 +590,18 @@ class Replay:
             spill_hit = np.flatnonzero(hit & ~direct)
             hit[spill_hit] = False
             hit[spill_hit[first_indices(dst[spill_hit])]] = True
-        dose, receipt = (1.6, .35) if self.legacy else (1.0, .25)
         self.pulse(gi, loc[hit], dose)
         np.add.at(self.pending[gi], dst[hit], receipt)
         self.pending[gi, dst[hit]] = fixed(self.pending[gi, dst[hit]])
 
-    def tea_we_fallback(self):
+    def current_year(self):
         w = self.world
         year, month = map(int, w.date.split("-")[:2])
-        year += (month - 1 + self.clock - w.month) // 12
+        return year + (month - 1 + self.clock - w.month) // 12
+
+    def tea_we_fallback(self):
+        w = self.world
+        year = self.current_year()
         for index, (first, last, *_geography) in enumerate(TEA_WESTERN_EUROPE):
             if self.tea_fallback_done[index] or not first <= year < last:
                 continue
@@ -583,7 +621,7 @@ class Replay:
             self.pulse(1, np.array([target]), 1.2)
             market = w.market[target]
             if market >= 0 and w.center[market] >= 0:
-                self.pending[1, market] = fixed(self.pending[1, market] + .25)
+                self.pending[1, market] = fixed(self.pending[1, market] + 2.0)
 
     def wake(self, gi, sources, multiplier, strength, rank=None, previous_active=None):
         """One successful wake per neighbor, in active-list then neighbor order."""
@@ -631,7 +669,7 @@ class Replay:
         affinity = w.affinity[gi, nodes]
         mult = self.mult[gi, owner]
         cap, scale = self.cap[gi, owner], self.fscale[gi, owner]
-        barrier = np.minimum(self.sub[gi, owner] + self.wine_barrier * w.wine[nodes],
+        barrier = np.minimum(self.sub[gi, owner] + self.wine_barrier * (w.wine[nodes] & self.wine_sensitive[gi]),
                              f["preemption_subthreshold_cap"]) if gi < 2 else 0
         if gi == 0:
             norm = fixed(affinity / 2)
@@ -819,7 +857,9 @@ def main(argv=None):
     seeds = parser.add_mutually_exclusive_group()
     seeds.add_argument("--seed", type=int, default=1)
     seeds.add_argument("--seeds", help="Comma-separated seed list")
-    parser.add_argument("--direct-rate", type=float, help="Override the ruleset default (current .05, legacy .10)")
+    parser.add_argument("--direct-rate", type=float,
+                        help="Override the export hazard rate for all goods (coffee .035, tea .060, tobacco .75;"
+                             " legacy .10)")
     parser.add_argument("--spill-rate", type=float, default=.015, help="Legacy spillover rate")
     parser.add_argument("--spill-cap", type=float, default=3, help="Legacy spillover capacity cap")
     parser.add_argument("--pin-origin", action="store_true")

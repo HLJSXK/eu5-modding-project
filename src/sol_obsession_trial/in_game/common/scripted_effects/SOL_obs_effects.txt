@@ -2336,7 +2336,7 @@ sol_obs_tea_we_pulse = {
 	sol_obs_pulse_tea = yes
 	remove_local_variable = sol_obs_dose
 	market.location ?= {
-		set_variable = { name = sol_obs_mkt_pending_tea value = { value = sol_obs_mkt_pending_tea add = 0.25 } }
+		set_variable = { name = sol_obs_mkt_pending_tea value = { value = sol_obs_mkt_pending_tea add = 2.0 } }
 	}
 }
 
@@ -2807,6 +2807,25 @@ sol_obs_update_market_coffee = {
 		set_variable = { name = sol_obs_mkt_pending_coffee value = 0 }
 		set_variable = { name = sol_obs_mkt_net_coffee value = { value = { value = local_var:sol_obs_progress multiply = local_var:sol_obs_progress multiply = { value = 3 subtract = { value = local_var:sol_obs_progress multiply = 2 } } } multiply = 0.72 add = sol_obs_mkt_neg_coffee add = { value = local_var:sol_obs_accepted multiply = 0.008 } } }
 		set_variable = { name = sol_obs_mkt_x_coffee value = { value = local_var:sol_obs_native add = local_var:sol_obs_accepted } }
+		if = {
+			limit = {
+				local_var:sol_obs_prev_x < 60
+				sol_obs_mkt_x_coffee >= 60
+				sol_obs_mkt_neg_coffee >= 0
+			}
+			prev = {
+				every_location_in_market = {
+					limit = {
+						has_owner = yes
+						NOT = { has_variable = sol_obs_x_coffee }
+						sol_obs_f_coffee < 100
+					}
+					set_local_variable = { name = sol_obs_dose value = 0.05 }
+					sol_obs_pulse_coffee = yes
+					remove_local_variable = sol_obs_dose
+				}
+			}
+		}
 		set_variable = { name = sol_obs_mkt_f_coffee value = { value = local_var:sol_obs_f } }
 		remove_local_variable = sol_obs_prev_x
 		remove_local_variable = sol_obs_x
@@ -2856,8 +2875,11 @@ sol_obs_export_contact_coffee = {
 					owner ?= { var:sol_obs_outcome_coffee ?= 1 }
 				}
 				AND = {
-					has_global_variable = sol_obs_coffee_origin_loc
-					global_var:sol_obs_coffee_origin_loc ?= { market ?= prev }
+					OR = {
+						has_global_variable = sol_obs_coffee_origin_loc
+						has_global_variable = sol_obs_coffee_origin_done
+					}
+					is_produced_in_market = goods:coffee
 				}
 			}
 		}
@@ -2877,7 +2899,7 @@ sol_obs_export_contact_coffee = {
 			}
 			set_local_variable = { name = sol_obs_trade_cap value = { value = trade_capacity } }
 			to_market.location = {
-				set_local_variable = { name = sol_obs_effort value = { value = local_var:sol_obs_trade_cap multiply = 0.05 multiply = sol_obs_remote_affinity_coffee divide = sol_obs_denominator_coffee } }
+				set_local_variable = { name = sol_obs_effort value = { value = local_var:sol_obs_trade_cap multiply = 0.035 multiply = sol_obs_remote_affinity_coffee divide = sol_obs_denominator_coffee } }
 				random = {
 					chance = { value = local_var:sol_obs_effort multiply = 100 divide = { value = 1 add = { value = local_var:sol_obs_effort multiply = 0.5 } } max = 100 }
 					set_local_variable = { name = sol_obs_dose value = 1.0 }
@@ -2919,12 +2941,6 @@ sol_obs_service_node_coffee = {
 		}
 		set_local_variable = { name = sol_obs_barrier value = {
 			value = local_var:sol_obs_sub
-			if = {
-				limit = {
-					sol_obs_wine_background = yes
-				}
-				add = 0.55054
-			}
 			max = 0.56
 		} }
 		set_local_variable = { name = sol_obs_gain value = { value = local_var:sol_obs_affinity multiply = local_var:sol_obs_mult divide = { value = 1 add = local_var:sol_obs_barrier } } }
@@ -3386,6 +3402,25 @@ sol_obs_update_market_tea = {
 		set_variable = { name = sol_obs_mkt_pending_tea value = 0 }
 		set_variable = { name = sol_obs_mkt_net_tea value = { value = { value = local_var:sol_obs_progress multiply = local_var:sol_obs_progress multiply = { value = 3 subtract = { value = local_var:sol_obs_progress multiply = 2 } } } multiply = 0.72 add = sol_obs_mkt_neg_tea add = { value = local_var:sol_obs_accepted multiply = 0.008 } } }
 		set_variable = { name = sol_obs_mkt_x_tea value = { value = local_var:sol_obs_native add = local_var:sol_obs_accepted } }
+		if = {
+			limit = {
+				local_var:sol_obs_prev_x < 60
+				sol_obs_mkt_x_tea >= 60
+				sol_obs_mkt_neg_tea >= 0
+			}
+			prev = {
+				every_location_in_market = {
+					limit = {
+						has_owner = yes
+						NOT = { has_variable = sol_obs_x_tea }
+						sol_obs_f_tea < 100
+					}
+					set_local_variable = { name = sol_obs_dose value = 0.05 }
+					sol_obs_pulse_tea = yes
+					remove_local_variable = sol_obs_dose
+				}
+			}
+		}
 		set_variable = { name = sol_obs_mkt_f_tea value = { value = local_var:sol_obs_f } }
 		remove_local_variable = sol_obs_prev_x
 		remove_local_variable = sol_obs_x
@@ -3448,18 +3483,26 @@ sol_obs_export_contact_tea = {
 					location = {
 						has_owner = yes
 						sol_obs_f_tea < 100
+						OR = {
+							current_year >= 1600
+							NOR = {
+								sub_continent = sub_continent:western_europe
+								sub_continent = sub_continent:eastern_europe
+								sub_continent = sub_continent:middle_east
+							}
+						}
 					}
 				}
 			}
 			set_local_variable = { name = sol_obs_trade_cap value = { value = trade_capacity } }
 			to_market.location = {
-				set_local_variable = { name = sol_obs_effort value = { value = local_var:sol_obs_trade_cap multiply = 0.05 multiply = sol_obs_remote_affinity_tea divide = sol_obs_denominator_tea } }
+				set_local_variable = { name = sol_obs_effort value = { value = local_var:sol_obs_trade_cap multiply = 0.06 multiply = sol_obs_remote_affinity_tea divide = sol_obs_denominator_tea } }
 				random = {
 					chance = { value = local_var:sol_obs_effort multiply = 100 divide = { value = 1 add = { value = local_var:sol_obs_effort multiply = 0.5 } } max = 100 }
-					set_local_variable = { name = sol_obs_dose value = 1.0 }
+					set_local_variable = { name = sol_obs_dose value = 1.5 }
 					sol_obs_pulse_tea = yes
 					remove_local_variable = sol_obs_dose
-					set_variable = { name = sol_obs_mkt_pending_tea value = { value = sol_obs_mkt_pending_tea add = 0.25 } }
+					set_variable = { name = sol_obs_mkt_pending_tea value = { value = sol_obs_mkt_pending_tea add = 0.75 } }
 				}
 				remove_local_variable = sol_obs_effort
 			}
@@ -3971,6 +4014,25 @@ sol_obs_update_market_tobacco = {
 		set_variable = { name = sol_obs_mkt_pending_tobacco value = 0 }
 		set_variable = { name = sol_obs_mkt_net_tobacco value = { value = { value = local_var:sol_obs_progress multiply = local_var:sol_obs_progress multiply = { value = 3 subtract = { value = local_var:sol_obs_progress multiply = 2 } } } multiply = 0.72 add = sol_obs_mkt_neg_tobacco add = { value = local_var:sol_obs_accepted multiply = 0.008 } } }
 		set_variable = { name = sol_obs_mkt_x_tobacco value = { value = local_var:sol_obs_native add = local_var:sol_obs_accepted } }
+		if = {
+			limit = {
+				local_var:sol_obs_prev_x < 60
+				sol_obs_mkt_x_tobacco >= 60
+				sol_obs_mkt_neg_tobacco >= 0
+			}
+			prev = {
+				every_location_in_market = {
+					limit = {
+						has_owner = yes
+						NOT = { has_variable = sol_obs_x_tobacco }
+						sol_obs_f_tobacco < 100
+					}
+					set_local_variable = { name = sol_obs_dose value = 0.05 }
+					sol_obs_pulse_tobacco = yes
+					remove_local_variable = sol_obs_dose
+				}
+			}
+		}
 		set_variable = { name = sol_obs_mkt_f_tobacco value = { value = local_var:sol_obs_f } }
 		remove_local_variable = sol_obs_prev_x
 		remove_local_variable = sol_obs_x
@@ -4038,13 +4100,13 @@ sol_obs_export_contact_tobacco = {
 			}
 			set_local_variable = { name = sol_obs_trade_cap value = { value = trade_capacity } }
 			to_market.location = {
-				set_local_variable = { name = sol_obs_effort value = { value = local_var:sol_obs_trade_cap multiply = 0.05 multiply = sol_obs_remote_affinity_tobacco divide = sol_obs_denominator_tobacco } }
+				set_local_variable = { name = sol_obs_effort value = { value = local_var:sol_obs_trade_cap multiply = 0.75 multiply = sol_obs_remote_affinity_tobacco divide = sol_obs_denominator_tobacco } }
 				random = {
 					chance = { value = local_var:sol_obs_effort multiply = 100 divide = { value = 1 add = { value = local_var:sol_obs_effort multiply = 0.5 } } max = 100 }
-					set_local_variable = { name = sol_obs_dose value = 1.0 }
+					set_local_variable = { name = sol_obs_dose value = 5.0 }
 					sol_obs_pulse_tobacco = yes
 					remove_local_variable = sol_obs_dose
-					set_variable = { name = sol_obs_mkt_pending_tobacco value = { value = sol_obs_mkt_pending_tobacco add = 0.25 } }
+					set_variable = { name = sol_obs_mkt_pending_tobacco value = { value = sol_obs_mkt_pending_tobacco add = 2 } }
 				}
 				remove_local_variable = sol_obs_effort
 			}

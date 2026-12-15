@@ -8,7 +8,7 @@ import pytest
 from . import GOODS, ROOT, TRACE_SCHEMA, TRUTH_SCHEMA, VALUES, read_json, write_json
 from .engine import Replay, compare_truth
 from .export_previewer import export, read_asset
-from .kernels import UNSET, settlement_mask, stance_drift, substep
+from .kernels import UNSET, fixed, settlement_mask, stance_drift, substep
 
 
 @pytest.fixture
@@ -63,9 +63,10 @@ def test_current_and_legacy_stance(generated, policy):
         country.links["num_locations"] = size
         country.variables.update(sol_obs_hot20_coffee=hot20, sol_obs_hot45_coffee=hot45)
         counts = (hot20, hot45, size)
-        drift = stance_drift(False, *counts, 40, *args[4:])
+        current_args = (*args[4:8], False, *args[9:])
+        drift = stance_drift(False, *counts, 40, *current_args)
         assert drift == current.resolve("sol_obs_display_stance_drift_coffee", country, None)
-        assert drift == stance_drift(False, *counts, -40, *args[4:])
+        assert drift == stance_drift(False, *counts, -40, *current_args)
 
 
 def test_settlement_threshold():
@@ -97,28 +98,193 @@ def tiny_trace():
                                      [5, 9, "coffee", 3, 50, False]])])
 
 
-@pytest.mark.parametrize("ruleset,rate,spill,cap,heat,pending", [
-    ("legacy_0761c49e", .10, .015, 3, 3.2, .70),
-    ("current", .05, 0, 0, 1.0, .25),
+@pytest.mark.parametrize("good,tag,group,muslim,producer,current_bias,legacy_bias", [
+    ("coffee", "ZZZ", None, False, False, 0, 0),
+    ("coffee", "YEM", "arabic", False, False, 45, 30),
+    ("coffee", "PAP", None, False, False, -25, -25),
+    *(("tea", tag, None, False, False, 45, 0) for tag in ("GBR", "QNG", "RUS", "NED")),
+    *(("tobacco", tag, None, False, False, -10, 0) for tag in ("GBR", "QNG", "RUS")),
+    *(("tobacco", tag, None, False, False, 45, 0) for tag in ("SPA", "NED")),
+    ("tobacco", "TUR", None, True, False, -20, -35),
+    ("tobacco", "ZZZ", None, True, False, -10, -15),
+    ("tobacco", "ZZZ", "japanese", False, True, 35, -5),
+    ("tobacco", "ZZZ", None, False, True, 45, 30),
 ])
-def test_export_defaults_and_hit_doses(ruleset, rate, spill, cap, heat, pending):
-    replay = Replay(tiny_trace(), ruleset=ruleset, pin=True)
-    assert (replay.direct_rate, replay.spill_rate, replay.spill_cap) == (rate, spill, cap)
+def test_ai_policy_matches_generated_targets_and_legacy_rules(
+        generated, good, tag, group, muslim, producer, current_bias, legacy_bias):
+    trace = tiny_trace()
+    frame = trace["frames"][0]
+    faith = "muslim" if muslim else "christian"
+    frame["countries"]["3"].update(tag=tag, religion_group=faith, political_influence=35,
+                                   culture_group=[f"{group}_group"] if group else [])
+    if producer:
+        frame["locations"]["raw_good"][0] = 4
+    mirror = generated.situation_mirror(fixed_point=True)
+    country = generated.Scope(
+        tag=tag, culture=generated.Scope(groups=[f"culture_group:{group}_group"] if group else []),
+        religion=generated.Scope(group=f"religion_group:{faith}"),
+        every_owned_location=[generated.Scope(raw_material="goods:tobacco" if producer else None)],
+    )
+    gi = GOODS.index(good)
+    for ruleset, bias, low, high in (("current", current_bias, 15, 85),
+                                    ("legacy_0761c49e", legacy_bias, 35, 65)):
+        replay = Replay(trace, ruleset=ruleset)
+        cid = replay.country_ids[3]
+        replay.clock = cid % 12
+        replay.sit_started[gi] = True
+        replay.hot20[gi, cid] = 1
+        for roll in (0, 5, low - bias - 1, low - bias, high - bias, high - bias + 1, 95):
+            if not 0 <= roll <= 100:
+                continue
+            replay.ai_roll[gi, cid] = roll
+            replay.run_ai()
+            score = (roll or 50) + bias
+            target = -1 if score < low else 1 if score > high else 0
+            assert replay.policy[gi, cid] == target
+            if not replay.legacy:
+                if roll:
+                    country.variables[f"sol_obs_ai_roll_{good}"] = roll
+                assert mirror.resolve(f"sol_obs_ai_score_{good}", country, None) == score
+                assert mirror.resolve(f"sol_obs_ai_target_{good}", country, None) == target
+
+
+class FixedRoll:
+    def __init__(self, *rolls):
+        self.rolls = rolls
+        self.calls = []
+
+    def random(self, size):
+        self.calls.append(size)
+        return np.broadcast_to(self.rolls, (size,))
+
+
+def test_legacy_export_defaults_and_hit_doses():
+    replay = Replay(tiny_trace(), ruleset="legacy_0761c49e", pin=True)
+    assert (replay.direct_rate, replay.spill_rate, replay.spill_cap) == (.10, .015, 3)
     assert replay.world.trade_capacity.tolist() == [2.5, 1.5, 2]
     replay.clock = 1
     replay.coffee_origin()
-    class ZeroRng:
-        def random(self, size):
-            return np.zeros(size)
-
-    replay.rng = ZeroRng()
+    replay.rng = FixedRoll(0)
     replay.exports(0)
-    assert replay.x[0, :3].tolist() == [4.8, heat, 0]
-    assert replay.pending[0, 1] == pytest.approx(pending)
+    assert replay.x[0, :3].tolist() == [4.8, 3.2, 0]
+    assert replay.pending[0, 1] == .70
     assert replay.active[0].tolist() == [0, 1]
 
 
-def test_coffee_production_unlock_is_legacy_only_and_current_uses_origin_market():
+@pytest.mark.parametrize("gi,rate,dose,receipt", [(0, .035, 1.0, .25), (1, .060, 1.5, .75), (2, .75, 5.0, 2.0)])
+@pytest.mark.parametrize("override", [None, .2, 0])
+def test_current_export_hazard_dose_and_receipt(gi, rate, dose, receipt, override):
+    trace = tiny_trace()
+    trace["static"]["subcontinent"][1] = "east_asia"
+    frame = trace["frames"][0]
+    frame["trades"] = [[i, 9, GOODS[gi], .5, 10, True] for i in (1, 2)]
+    replay = Replay(trace, direct_rate=override)
+    replay.contact[gi, 0] = 20
+    affinity = (2, 1, 1.3)[gi]
+    effort = fixed(.5 * (rate if override is None else override))
+    effort = fixed(effort * affinity)
+    threshold = fixed(effort * 100 / (1 + fixed(effort * .5))) / 100
+    replay.rng = FixedRoll(max(0, threshold - .000001), threshold + .000001)
+    replay.exports(gi)
+    assert replay.rng.calls == [2]
+    assert replay.x[gi, 1] == (dose if threshold else 0)
+    assert replay.pending[gi, 1] == (receipt if threshold else 0)
+
+
+@pytest.mark.parametrize("region", ["western_europe", "eastern_europe", "middle_east", "east_asia"])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_tea_export_guard_uses_destination_center_and_frame_calendar(region, legacy):
+    trace = tiny_trace()
+    trace["static"]["subcontinent"][1] = region
+    frame = trace["frames"][0]
+    frame["date"] = "1599-12-01"
+    frame["trades"] = [[1, 9, "tea", 2, 10, True]]
+    replay = Replay(trace, ruleset="legacy_0761c49e" if legacy else "current", direct_rate=10)
+    replay.contact[1, 0] = 20
+    replay.rng = FixedRoll(0)
+    replay.clock = frame["month"]
+    replay.exports(1)
+    allowed_before_1600 = legacy or region == "east_asia"
+    dose, receipt = (1.6, .35) if legacy else (1.5, .75)
+    assert replay.rng.calls == ([1] if allowed_before_1600 else [])
+    assert replay.x[1, 1] == (dose if allowed_before_1600 else 0)
+    replay.clock += 1
+    replay.exports(1)
+    assert replay.x[1, 1] == dose * (1 + allowed_before_1600)
+    assert replay.pending[1, 1] == receipt * (1 + allowed_before_1600)
+
+
+@pytest.mark.parametrize("gi", [0, 1])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_wine_background_in_export_service_and_stance(gi, legacy, monkeypatch):
+    trace = tiny_trace()
+    trace["frames"][0]["locations"]["religion_group"][1] = "christian"
+    trace["frames"][0]["countries"]["4"]["religion_group"] = "christian"
+    trace["frames"][0]["trades"] = [[1, 9, GOODS[gi], 2, 10, True]]
+    results = []
+    for wine in (False, True):
+        trace["static"]["region"][1] = "italy_region" if wine else "yemen_region"
+        replay = Replay(trace, ruleset="legacy_0761c49e" if legacy else "current")
+        w = replay.world
+        assert w.wine[1] == wine
+        coffee_affinity = .8 if legacy else .75
+        assert w.affinity[0, 1] == w.remote[0, 1] == coffee_affinity
+        rate = .10 if legacy else (.035, .060)[gi]
+        plain_effort = 2 * rate * (coffee_affinity if gi == 0 else 1)
+        wine_effort = plain_effort / (1 + replay.wine_barrier)
+        # Choose a roll between the two export probabilities.
+        roll = (plain_effort / (1 + plain_effort * .5) + wine_effort / (1 + wine_effort * .5)) / 2
+        with monkeypatch.context() as patch:
+            patch.setattr(replay, "rng", FixedRoll(roll))
+            replay.export_hits(gi, w.routes[gi])
+        receipt = replay.pending[gi, 1]
+        replay.active[gi] = np.array([1])
+        replay.x[gi, 1] = 6
+        replay.service(gi)
+        heat = replay.x[gi, 1]
+        # Hold affinity neutral to isolate the wine contribution to cultural resistance.
+        w.affinity[gi, 1] = 1
+        cid = w.owner[1]
+        replay.hot20[gi, cid] = 1
+        replay.update_country(gi)
+        results.append((receipt, heat, replay.stance[gi, cid]))
+    plain, wine = results
+    assert plain[0] == (.35 if legacy else (.25, .75)[gi])
+    if legacy or gi == 1:
+        assert wine[0] == 0
+        assert wine[1] < plain[1]
+        assert wine[2] < plain[2]
+    else:
+        assert wine == plain
+
+
+@pytest.mark.parametrize("gi", [0, 1, 2])
+@pytest.mark.parametrize("old,fatigue,receipt,legacy,wakes", [
+    (0, 0, 59, False, False),
+    (0, 0, 60, False, True),
+    (60, 0, 0, False, False),
+    (59, 75, 20, False, False),
+    (0, 0, 60, True, False),
+])
+def test_market_rising_edge_wake(gi, old, fatigue, receipt, legacy, wakes):
+    replay = Replay(tiny_trace(), ruleset="legacy_0761c49e" if legacy else "current")
+    replay.mx[gi, 1] = old
+    replay.mf[gi, 1] = fatigue
+    replay.pending[gi, 1] = receipt
+    replay.f[gi, 2] = 100
+    replay.update_market(gi)
+    assert (replay.mx[gi, 1] >= 60) == (old >= 59 or receipt >= 60)
+    assert (replay.neg[gi, 1] < 0) == (fatigue > 0)
+    assert replay.x[gi, :3].tolist() == [0, .05 if wakes else 0, 0]
+    assert replay.active[gi].tolist() == ([1] if wakes else [])
+    if wakes:
+        replay.f[gi, 2] = 0
+        replay.update_market(gi)
+        assert replay.x[gi, 2] == 0
+
+
+@pytest.mark.parametrize("ruleset,receipt", [("current", .25), ("legacy_0761c49e", .35)])
+def test_coffee_production_unlock_follows_origin_start_and_completion(ruleset, receipt):
     trace = tiny_trace()
     frame = trace["frames"][0]
     frame["locations"]["market_id"][2] = 2
@@ -126,28 +292,34 @@ def test_coffee_production_unlock_is_legacy_only_and_current_uses_origin_market(
                                  supply=[2, 0, 0], demand=[1, 0, 0])
     frame["trade_paths"]["10"] = [2, 1]
     frame["trades"].append([6, 10, "coffee", 2, 80, True])
-    for ruleset in ("legacy_0761c49e", "current"):
-        replay = Replay(trace, ruleset=ruleset, direct_rate=10, spill_rate=0, pin=True)
-        replay.clock = 1
-        replay.exports(0)
-        assert replay.pending[0, 1] == 0
-        replay.coffee_origin()
-        replay.exports(0)
-        assert replay.pending[0, 1] == (.70 if replay.legacy else .25)
-        replay.clock = 241
-        replay.coffee_origin()
-        assert replay.coffee_done
-        replay.clock = 301
-        replay.coffee_origin()
-        assert replay.origin_loc == -1
+    replay = Replay(trace, ruleset=ruleset, direct_rate=10, spill_rate=0, pin=True)
+
+    def received():
         replay.pending[:] = 0
         replay.exports(0)
-        assert replay.pending[0, 1] == (.70 if replay.legacy else 0)
-        if not replay.legacy:
-            replay.contact[0, 2] = 20
-            replay.outcome[0, replay.world.center_owner[0]] = 1
-            replay.exports(0)
-            assert replay.pending[0, 1] == .50
+        return replay.pending[0, 1]
+
+    replay.clock = 1
+    assert received() == 0
+    replay.outcome[0, replay.world.center_owner[0]] = 1
+    assert received() == receipt
+    replay.outcome[0, replay.world.center_owner[0]] = UNSET
+    replay.coffee_origin()
+    assert replay.origin_loc >= 0
+    assert received() == 2 * receipt
+    replay.world.produced[0] = 0
+    assert received() == receipt
+    replay.clock = 241
+    replay.coffee_origin()
+    assert replay.coffee_done
+    replay.clock = 301
+    replay.coffee_origin()
+    assert replay.origin_loc == -1
+    assert received() == receipt
+    replay.world.produced[2] = 0
+    assert received() == 0
+    replay.contact[0, 2] = 20
+    assert received() == receipt
 
 
 def test_current_coffee_never_marks_done_without_eligible_origin():
@@ -197,7 +369,7 @@ def test_replay_tea_fallback_repeats_until_regional_ignition_or_window_end(first
             before = replay.x[1, target]
             replay.exports(1)
             assert not replay.tea_fallback_done[index]
-            assert replay.pending[1, market] == .25
+            assert replay.pending[1, market] == 2.0
             pre_service_heat.append(replay.x[1, target])
             assert pre_service_heat[-1] == pytest.approx(before + 1.2)
             replay.service(1)
