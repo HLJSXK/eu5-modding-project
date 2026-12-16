@@ -26,12 +26,15 @@
 | 离线回放 | [`tools/obsession_replay/`](../../../tools/obsession_replay/)，`current` 使用 Plan A 与 `B2_split_k12`，`legacy_0761c49e` 用于复现归档规则 |
 | 运行离线回归 | [trial](../../../scripts/test_sol_obsession_trial.py)、[situations](../../../scripts/test_sol_obsession_situations.py)、[coupling](../../../scripts/test_sol_obsession_coupling.py) 和 [replay](../../../tools/obsession_replay/test_replay.py) |
 
+根目录 [`pytest.ini`](../../../pytest.ini) 提供快速回归命令 `pytest -m "not slow"`。
+
 ## 证据索引
 
 - 106 实机观察者校准。[记录](106_InGame_Observer_Trial_Calibration_Record_20261129.md) · [数据](106_InGame_Observer_Trial_Calibration_Data_20261129.json)
 - 107 冻结的实机扩散基线。[检查点](107_InGame_Diffusion_Baseline_Checkpoint_20261130.md)
 - 108 465 年实机验收、三个年代的 profiling 及采样后的无损优化。[验收记录](108_InGame_Live_Verification_And_Profiling_20261207.md)
-- 本地存档归档包含 47 份存档、9 个 playthrough 日志目录和 `saves/archive_state.json`，已由 Git 忽略。[`data/saves/obsession_decade_capture/`](../../../data/saves/obsession_decade_capture/)
+- 109 460 年实机验收、回放对齐、立场与 AI 再平衡以及三世界方差分析。[校准与回放验收](109_InGame_Calibration_And_Replay_Verification_20261216.md)
+- 原始十年存档归档已在 2026-12-16 上线验收后清理。`0761c49e`、`e51a42e2`、`106f1d72` 三个世界的紧凑轨迹与真值保留在 Git 忽略的 `tmp/obsession_replay/`。
 - 本地性能归档包含 1343、1493、1683 三组原始 CSV，共 6 份文件，已由 Git 忽略。[`data/perf_logs/obsession_20261207/`](../../../data/perf_logs/obsession_20261207/)
 
 11 月上线前的离线模拟器设计、试验和交接文件保留在 Git 历史 `fa361c26` 的 `docs/design/obsession/` 下。离线校准工具保留在 `tools/obsession_sim/`。
