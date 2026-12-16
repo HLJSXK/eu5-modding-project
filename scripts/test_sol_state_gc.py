@@ -10,6 +10,8 @@ import unittest
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from gen_market_unit_consumption import _find_effect_block, _load_good_rows
 from gen_sol_chain import TARGET_NAMES
 from gen_sol_state_gc import COMMON
@@ -71,6 +73,7 @@ def gc_dispatcher(rt, base):
 
 
 class StateGCTests(unittest.TestCase):
+    @pytest.mark.slow
     def test_all_deployed_readers(self):
         for target, count in zip(TARGET_NAMES, OLD_COUNTS):
             with self.subTest(target=target):
@@ -117,6 +120,7 @@ class StateGCTests(unittest.TestCase):
                 self.assertEqual(sum(n.key == "if" and n.value[0].value[0].key == "has_global_variable_map"
                                      for n in gc), 87)
 
+    @pytest.mark.slow
     def test_key_triggers_distinguish_missing_map_from_missing_key(self):
         country = Scope("country")
         for kind in ("global_", "", "local_"):
@@ -138,6 +142,7 @@ class StateGCTests(unittest.TestCase):
                     with self.assertRaisesRegex(AssertionError, "does not have the map under sparse"):
                         rt.condition(parse(probe), Scope("country"))
 
+    @pytest.mark.slow
     def test_compactor_land_population_truth_table(self):
         for target in TARGET_NAMES:
             with self.subTest(target=target):
@@ -159,6 +164,7 @@ class StateGCTests(unittest.TestCase):
                     predicate = parse("NOT = { num_locations < 1 total_population <= 0 }")
                     self.assertEqual(rt.condition(predicate, c), bool(land and pop))
 
+    @pytest.mark.slow
     def test_historical_solver_retirement_and_teardown(self):
         from sol_country_scratch import HISTORICAL_SOLVER_RETIRED, RETIRED
         path = "src/stable/in_game/common/scripted_effects/B_SOL_country_demand_solver.txt"
@@ -179,6 +185,7 @@ class StateGCTests(unittest.TestCase):
                     rt.run(effect, c)
                     self.assertEqual(c.variables, {"keep": 3}, (target, effect))
 
+    @pytest.mark.slow
     def test_empty_callbacks_do_no_scalar_removals(self):
         for target in TARGET_NAMES:
             rt = fixture(target, baseline(target)[2], [])
@@ -193,6 +200,7 @@ class StateGCTests(unittest.TestCase):
                 rt.run(effect, scope)
                 self.assertEqual(rt.operations["remove_variable"], before, (target, effect))
 
+    @pytest.mark.slow
     def test_partial_migration_master_off_and_target_switch(self):
         monthly_file = ROOT / "src/stable" / COMMON / "situations/SOL_economy_situation.txt"
         monthly = next(n.value for n in parse(monthly_file.read_text(encoding="utf-8-sig"))[0].value if n.key == "on_monthly")
@@ -234,6 +242,7 @@ class StateGCTests(unittest.TestCase):
                 self.assertNotIn(("sol_market_price_suppressed_silk", id(dead)), rt.maps)
                 self.assertEqual(rt.operations["every_location_in_the_world"], 2)
 
+    @pytest.mark.slow
     def test_sparse_country_publication_churn_and_market_rebuild(self):
         from gen_market_unit_consumption import render_country_goods
         rt = Runtime(_load_good_rows())
@@ -269,6 +278,7 @@ class StateGCTests(unittest.TestCase):
             self.assertRegex(path.read_text(encoding="utf-8-sig"),
                              r"limit = \{ total_population > 0 \}\s+gls_full_refresh_country = yes")
 
+    @pytest.mark.slow
     def test_unowned_location_with_isolated_engel_marker(self):
         for target, opt_in in product(TARGET_NAMES, (False, True)):
             base = target if target in ("stable", "sol_standalone") else "stable"
@@ -286,6 +296,7 @@ class StateGCTests(unittest.TestCase):
                     self.assertEqual(loc.variables, {"keep": 1})
                     self.assertFalse(rt.local_context)
 
+    @pytest.mark.slow
     def test_owner_change_and_annexation_dispatch(self):
         for target in TARGET_NAMES:
             with self.subTest(target=target):
@@ -335,6 +346,7 @@ class StateGCTests(unittest.TestCase):
                 dispatch("on_annexed", old)
                 self.assertEqual(owner.variables, {"keep": 1})
 
+    @pytest.mark.slow
     def test_full_world_refresh_and_old_save_migration(self):
         for target in TARGET_NAMES:
             for enabled in (True, False):

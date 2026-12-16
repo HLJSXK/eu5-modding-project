@@ -11,6 +11,8 @@ from unittest.mock import patch
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 import gen_sol_jtg_compat as jtg
 import gen_sol_mnt_compat as mnt
 import gen_sol_pp_compat as pp
@@ -94,6 +96,7 @@ class SlaveDemandTests(unittest.TestCase):
         goods.update(definitions(mnt.TARGET_ROOT / "in_game/common/goods"))
         self.assert_no_slave_demand(goods)
 
+    @pytest.mark.slow
     def test_jtg_all_goods_including_excluded_goods_have_no_slave_demand(self):
         rows = jtg._load_rows()
         workshop = ROOT / ".eu5-base/reference_mods"

@@ -9,6 +9,8 @@ import unittest
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from gen_market_unit_consumption import _load_good_rows
 from test_sol_substitution import Runtime, Scope, parse
 
@@ -275,6 +277,7 @@ class CadenceTests(unittest.TestCase):
             ('years', '1'), ('mode', 'replace'),
         ])
 
+    @pytest.mark.slow
     def test_recolonization_coalesces_monthly_repair(self):
         for target in TARGETS:
             rt, c = CadenceRuntime(target), country()
@@ -310,6 +313,7 @@ class CadenceTests(unittest.TestCase):
         mnt = ROOT / "src/sol_mnt_compatibility_submod/in_game/common/scripted_effects/zz_SOL_MnT_compat_effects.txt"
         self.assertEqual(dict((n.key, n.value) for n in read_nodes(mnt))["REPLACE:sol_count_location_estate_buildings"], [])
 
+    @pytest.mark.slow
     def test_resolution_completion_after_cmm_disable_and_populated_landless_pulse(self):
         for target in TARGETS:
             rt = CadenceRuntime(target)
@@ -342,6 +346,7 @@ class CadenceTests(unittest.TestCase):
                 self.assertEqual(rt.operations, before)
                 self.assertFalse(c.locations[0].modifiers)
 
+    @pytest.mark.slow
     def test_feedback_survives_skipped_months_and_refreshes_on_anniversary(self):
         for target in TARGETS:
             rt, c = CadenceRuntime(target), country()
@@ -361,6 +366,7 @@ class CadenceTests(unittest.TestCase):
             self.assertEqual(c.variables[MARKER], 1)
             self.assertTrue(all(rt.expiry[place, mod] == 27 for mod in place.modifiers))
 
+    @pytest.mark.slow
     def test_feedback_and_demand_clear_on_disabled_monthly_pulse(self):
         rt, c = CadenceRuntime('stable'), country()
         place = c.locations[0]
@@ -373,6 +379,7 @@ class CadenceTests(unittest.TestCase):
         self.assertNotIn(MARKER, c.variables)
         self.assertEqual(rt.calls['sol_solve_country_pop_demand'], 0)
 
+    @pytest.mark.slow
     def test_ai_cached_months_ignore_all_snapshot_changes_and_substitution_modes(self):
         for target in TARGETS:
             for enabled in (False,True):
@@ -389,6 +396,7 @@ class CadenceTests(unittest.TestCase):
                     self.assertEqual(len(rt.native_writes),2)
                     self.assertEqual([l.variables[SIZE] for l in c.locations],[0.6,-0.4])
 
+    @pytest.mark.slow
     def test_humans_recompute_each_month(self):
         for target in TARGETS:
             with self.subTest(target=target):
@@ -397,6 +405,7 @@ class CadenceTests(unittest.TestCase):
                 self.assertEqual(rt.calls['sol_solve_country_pop_demand'],3)
                 self.assertEqual(c.locations[0].variables[SIZE],0.25)
 
+    @pytest.mark.slow
     def test_ai_annual_pulse_recomputes_and_applies_immediately(self):
         for target in TARGETS:
             with self.subTest(target=target):
@@ -407,6 +416,7 @@ class CadenceTests(unittest.TestCase):
                 rt.pulse('sol_ai_yearly_pop_demand_pulse',country(human=True))
                 self.assertEqual(rt.calls['sol_solve_country_pop_demand'],1)
 
+    @pytest.mark.slow
     def test_new_country_initializes_once(self):
         for target in TARGETS:
             with self.subTest(target=target):
@@ -416,6 +426,7 @@ class CadenceTests(unittest.TestCase):
                 self.assertEqual(rt.calls['sol_solve_country_pop_demand'],1)
                 self.assertEqual([v for _,v in rt.native_writes],[0.25])
 
+    @pytest.mark.slow
     def test_missing_location_is_neutral_until_annual_update(self):
         for target in TARGETS:
             with self.subTest(target=target):
@@ -429,6 +440,7 @@ class CadenceTests(unittest.TestCase):
                 rt.pulse('sol_ai_yearly_pop_demand_pulse',c)
                 self.assertEqual(acquired.variables[SIZE],0.25)
 
+    @pytest.mark.slow
     def test_existing_zero_and_negative_coefficients_are_preserved(self):
         for target in TARGETS:
             with self.subTest(target=target):
@@ -437,6 +449,7 @@ class CadenceTests(unittest.TestCase):
                 rt.pulse('sol_local_pop_demand_monthly_pulse',c)
                 self.assertEqual([v for _,v in rt.native_writes],[0,-1,-0.4,2])
 
+    @pytest.mark.slow
     def test_control_changes_follow_current_controller_without_polling(self):
         for target in TARGETS:
             with self.subTest(target=target):
@@ -448,6 +461,7 @@ class CadenceTests(unittest.TestCase):
                 rt.pulse('sol_local_pop_demand_monthly_pulse',c)
                 self.assertEqual(rt.calls['sol_solve_country_pop_demand'],1)
 
+    @pytest.mark.slow
     def test_old_save_and_date_gated_bootstrap(self):
         for target in TARGETS:
             rt, c = CadenceRuntime(target), country()
@@ -464,6 +478,7 @@ class CadenceTests(unittest.TestCase):
             self.assertEqual(rt.calls['sol_update_estate_building_maintenance'], 1)
             self.assertEqual(rt.calls['sol_solve_country_pop_demand'], 0)
 
+    @pytest.mark.slow
     def test_ineligible_country_reenters_after_a_long_gap(self):
         for target in TARGETS:
             rt, c = CadenceRuntime(target), country()
@@ -484,6 +499,7 @@ class CadenceTests(unittest.TestCase):
             self.assertFalse(sea.modifiers)
             self.assertNotIn(MARKER, c.variables)
 
+    @pytest.mark.slow
     def test_takeover_replaces_durations_and_country_marker(self):
         for target in TARGETS:
             rt, c = CadenceRuntime(target), country()
@@ -495,6 +511,7 @@ class CadenceTests(unittest.TestCase):
                 self.assertEqual(MARKER in c.variables, not human)
             self.assertFalse(rt.pulse(MONTHLY, c))
 
+    @pytest.mark.slow
     def test_owner_change_resets_country_multiplier_before_applying_modifier(self):
         raw = 'sol_location_raw_demand_scale'
         final = 'sol_location_final_demand_scale'
@@ -526,6 +543,7 @@ class CadenceTests(unittest.TestCase):
                         self.assertEqual(owner.variables['sol_needs_monthly_recalc'], 1)
                     self.assertFalse(rt.local_context)
 
+    @pytest.mark.slow
     def test_owner_change_only_repairs_transferred_land(self):
         for target in TARGETS:
             rt = CadenceRuntime(target)
@@ -566,6 +584,7 @@ class CadenceTests(unittest.TestCase):
                 rt.pulse(REPAIR, place)
                 self.assertFalse(place.modifiers)
 
+    @pytest.mark.slow
     def test_cmm_callbacks_in_base_and_overrides(self):
         for compat in (None, 'sol_pp_compatibility_submod', 'sol_mnt_compatibility_submod'):
             rt, c = CadenceRuntime('stable'), country()
@@ -594,6 +613,7 @@ class CadenceTests(unittest.TestCase):
             self.assertNotIn(MARKER, c.variables)
             self.assertFalse(place.modifiers)
 
+    @pytest.mark.slow
     def test_performance_callbacks_target_only_eligible_microstates(self):
         for compat in (None, 'sol_pp_compatibility_submod', 'sol_mnt_compatibility_submod'):
             rt = CadenceRuntime('stable')
@@ -633,12 +653,14 @@ class CadenceTests(unittest.TestCase):
                 self.assertEqual(rt.operations['every_country'], visits)
                 rt.callback(master, compat, enabled=True)
 
+    @pytest.mark.slow
     def test_explicit_full_mod_monthly_ai_option_is_preserved(self):
         rt=CadenceRuntime('stable',reduced=False);c=country()
         for _ in range(2):rt.pulse('sol_local_pop_demand_monthly_pulse',c)
         rt.pulse('sol_ai_yearly_pop_demand_pulse',c)
         self.assertEqual(rt.calls['sol_solve_country_pop_demand'],2)
 
+    @pytest.mark.slow
     def test_master_off_and_empty_countries_do_not_enter_monthly_solve(self):
         rt=CadenceRuntime('stable');rt.master=False
         rt.pulse('sol_local_pop_demand_monthly_pulse',country())
@@ -648,6 +670,7 @@ class CadenceTests(unittest.TestCase):
             rt.pulse('sol_local_pop_demand_monthly_pulse',c)
             self.assertEqual(rt.calls['sol_solve_country_pop_demand'],0)
 
+    @pytest.mark.slow
     def test_yearly_registration_and_native_post_lobby_refresh_are_present(self):
         for target in TARGETS:
             with self.subTest(target=target):

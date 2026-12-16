@@ -11,6 +11,8 @@ from fractions import Fraction
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from gen_engel_curves import ROOT, generate, evaluate, SCALE, baselines, read_csv
 
 class EngelTests(unittest.TestCase):
@@ -22,6 +24,7 @@ class EngelTests(unittest.TestCase):
             self.assertAlmostEqual(sum(values),expected,places=20)
         self.assertEqual(sum(baselines(config)['tribesmen'][0]),0)
 
+    @pytest.mark.slow
     def test_contract(self):
         config=json.loads((ROOT/'data/engel_curves.json').read_text(encoding='utf-8-sig'))
         data=generate(config)

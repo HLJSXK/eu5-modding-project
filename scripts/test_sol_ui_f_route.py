@@ -18,6 +18,8 @@ from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 try:
     import yaml
 except ImportError as exc:  # pragma: no cover - environment diagnostic
@@ -115,6 +117,7 @@ class SOLFRoute(unittest.TestCase):
         self.assertTrue((ROOT / self.spec["evidence"]["balance_reference"]).exists())
         self.assertEqual(self.spec["consumption_display"], "raw_location_alpha_only")
 
+    @pytest.mark.slow
     def test_balance_surface_structure_and_order(self):
         markers = self.surface_spec["markers"]
         banned = set(self.surface_spec["banned_nodes"])
@@ -149,6 +152,7 @@ class SOLFRoute(unittest.TestCase):
                     for estate in ("NOBLES","CLERGY","BURGHERS","COMMONERS","TRIBESMEN"):
                         self.assertEqual(text.count(f'text = "SOL_ESTATE_{estate}"'), 1)
 
+    @pytest.mark.slow
     def test_goods_membership_and_group_order(self):
         expected = expected_memberships(ROOT / self.spec["goods"]["source"])
         self.assertEqual(len(expected), self.spec["goods"]["membership_rows"])

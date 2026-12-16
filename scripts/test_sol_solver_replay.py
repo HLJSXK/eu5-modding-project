@@ -14,6 +14,8 @@ from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from test_sol_substitution import ROOT, Runtime, Scope, parse
 from pdx import Node
 from gen_sol_chain import TARGET_NAMES
@@ -217,6 +219,7 @@ class SolverRuntime(Runtime):
         return factors, status, self.found, self.divide(sum(residuals), 4*self.one), max(residuals), original, tuple(residuals)
 
 
+@pytest.mark.slow
 class SolverReplayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

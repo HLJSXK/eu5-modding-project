@@ -14,6 +14,8 @@ from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "ai_gui_assessment/renderer")]
 
@@ -45,6 +47,7 @@ def visible_walk(engine, element):
             yield from visible_walk(engine, child)
 
 
+@pytest.mark.slow
 class SubstitutionUI(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -5,6 +5,8 @@ import unittest
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
+import pytest
+
 import test_sol_engel_runtime as engel_fixture
 from sol_engel_runtime import POOLS
 from test_sol_substitution import Scope, parse
@@ -23,6 +25,7 @@ class PurchasingPowerTests(unittest.TestCase):
                 self.assertAlmostEqual(y,rt.value(f'sol_engel_{pool}_y_display',scope))
                 self.assertAlmostEqual(y,rt.value(f'sol_pp_{pool}_funds_display',scope)/basket)
 
+    @pytest.mark.slow
     def test_market_prices_weights_and_solver_scale_do_not_change_y(self):
         rt,c,l,m=self.fixture()
         rt.run('sol_solve_country_pop_demand',c)
@@ -39,6 +42,7 @@ class PurchasingPowerTests(unittest.TestCase):
         l.variables['sol_location_final_demand_scale']=8
         self.assertAlmostEqual(rt.value('sol_pp_total_y_display',l),before)
 
+    @pytest.mark.slow
     def test_funds_change_proportionally_and_commoners_share_one_pool(self):
         rt,c,l,m=self.fixture();rt.run('sol_solve_country_pop_demand',c)
         before=rt.value('sol_pp_commoners_y_display',l)
@@ -50,6 +54,7 @@ class PurchasingPowerTests(unittest.TestCase):
         self.assertAlmostEqual(l.variables['sol_pp_commoners_basket'],expected,delta=.0001)
         self.assert_same_y(rt,l)
 
+    @pytest.mark.slow
     def test_country_uses_sums_not_average_ratios_and_filters_missing_market(self):
         rt,c,l,m=self.fixture()
         other=Scope('location',owner=c,market=m,pops={'nobles':100})
@@ -68,6 +73,7 @@ class PurchasingPowerTests(unittest.TestCase):
         self.assertNotIn('sol_pp_ready',other.variables)
         self.assertAlmostEqual(rt.value('sol_pp_total_y_display',c),rt.value('sol_pp_total_y_display',l))
 
+    @pytest.mark.slow
     def test_disabled_substitution_master_cleanup_and_empty_country(self):
         rt,c,l,m=self.fixture();rt.run('sol_solve_country_pop_demand',c)
         before=rt.value('sol_pp_total_y_display',l)
@@ -80,6 +86,7 @@ class PurchasingPowerTests(unittest.TestCase):
         rt.master=True;c.locations=[];rt.run('sol_solve_country_pop_demand',c)
         self.assertEqual(rt.value('sol_pp_total_basket_display',c),0)
 
+    @pytest.mark.slow
     def test_ai_demotion_and_master_cleanup_keep_separate_location_lifetimes(self):
         rt, country, loc, market = self.fixture()
         rt.run('sol_solve_country_pop_demand', country)
@@ -108,6 +115,7 @@ class PurchasingPowerTests(unittest.TestCase):
         self.assertNotIn('sol_pp_total_balance', loc.variables)
         self.assertNotIn('sol_pp_locations_prepared', country.variables)
 
+    @pytest.mark.slow
     def test_missing_zero_and_tiny_positive_baskets(self):
         rt,c,l,m=self.fixture()
         self.assertEqual(rt.value('sol_pp_ready_display',l),0)
@@ -127,6 +135,7 @@ class PurchasingPowerTests(unittest.TestCase):
         self.assertIn('sol_pp_total_cursor_left_display',expressions[-1])
         self.assertTrue(all('0.0001' not in e for e in expressions))
 
+    @pytest.mark.slow
     def test_display_cache_boundaries_and_no_live_recalculation(self):
         import math
         rt,c,l,m=self.fixture();rt.run('sol_solve_country_pop_demand',c)
@@ -153,6 +162,7 @@ class PurchasingPowerTests(unittest.TestCase):
         rt.run('sol_pp_clear',l)
         self.assertFalse(any(name.startswith('sol_pp_') for name in l.variables))
 
+    @pytest.mark.slow
     def test_cursor_fixed_point_operation_order(self):
         from decimal import Decimal, ROUND_DOWN, ROUND_FLOOR
         rt,c,l,m=self.fixture();rt.run('sol_solve_country_pop_demand',c)

@@ -7,6 +7,8 @@ from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 import gen_sol_jtg_compat as jtg
 from sol_substitution import render_country_runtime, render_location_spending, render_values, render_modifiers, POPS
 from sol_substitution_profile import load_jtg_profile
@@ -43,6 +45,7 @@ class JtgRuntime(Runtime):
 
 
 class JtgExecution(unittest.TestCase):
+    @pytest.mark.slow
     def test_profile_only_values_match_shipped_lazy_budget_coefficients(self):
         profile = load_jtg_profile()
         published = jtg.SUBSTITUTION_VALUES_OUTPUT.read_text(encoding='utf-8-sig').splitlines()
@@ -53,6 +56,7 @@ class JtgExecution(unittest.TestCase):
         for line in coefficients:
             self.assertIn('REPLACE:' + line, published)
 
+    @pytest.mark.slow
     def test_legacy_market_cache_requires_profile_schema(self):
         class LegacyRuntime(JtgRuntime):
             migrated = False
@@ -89,6 +93,7 @@ class JtgExecution(unittest.TestCase):
         country.locations = [loc]
         return rt, country, loc
 
+    @pytest.mark.slow
     def test_neutral_all_eighty_six_and_no_drift(self):
         rt, country, loc = self.fixture()
         for _ in range(3):
@@ -98,6 +103,7 @@ class JtgExecution(unittest.TestCase):
                 self.assertEqual(rt.auto_strength(good, country), 0)
         self.assertEqual(len(rt.auto_modifiers), 86)
 
+    @pytest.mark.slow
     def test_overlap_price_supply_external_and_country_isolation(self):
         rt, country, loc = self.fixture(external={"candles": .5})
         weights = dict.fromkeys(rt.prices, 1)
@@ -130,6 +136,7 @@ class JtgExecution(unittest.TestCase):
         rt.run("sol_refresh_country_substitution", country)
         self.assertEqual(economic(country), saved)
 
+    @pytest.mark.slow
     def test_shared_market_spending_counts_each_good_once(self):
         rt, country, loc = self.fixture(external={"candles": .5})
         other = Scope("country", external={"candles": -.5})
@@ -148,6 +155,7 @@ class JtgExecution(unittest.TestCase):
             self.assertAlmostEqual(spending['nobles'], expected)
         self.assertAlmostEqual(by_location[loc] - by_location[otherloc], 1)
 
+    @pytest.mark.slow
     def test_two_markets_weight_by_population(self):
         rt, country, loc = self.fixture()
         second_weights = dict.fromkeys(rt.prices, 1)
@@ -160,6 +168,7 @@ class JtgExecution(unittest.TestCase):
         expected=(100+300*response['candles'])/400
         self.assertAlmostEqual(country.variables["sol_sub_multiplier_candles"], expected)
 
+    @pytest.mark.slow
     def test_missing_effective_cache_uses_external_demand_once(self):
         for external, expected in ((.5, 1.5), (-.5, .5), (-2, 0)):
             rt, country, loc = self.fixture(external={"candles": external})

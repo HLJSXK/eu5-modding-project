@@ -7,6 +7,8 @@ import unittest
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from gen_market_unit_consumption import _load_good_rows
 from sol_lshud_income_source import ESTATES, METRICS, _public_names, render_yoy_effects, render_yoy_values
 from test_sol_substitution import Runtime, Scope, parse
@@ -80,6 +82,7 @@ class SolYoyTests(unittest.TestCase):
             for name in _public_names(metric)[1:]:
                 self.assertNotIn(name, country.variables)
 
+    @pytest.mark.slow
     def test_weighted_sol_published_immediately_with_yoy_pending(self):
         runtime, country = SolYoyRuntime(), country_fixture()
         runtime.sample(country)
@@ -95,6 +98,7 @@ class SolYoyTests(unittest.TestCase):
         self.assertEqual(country.variables["sol_ls_sol_yoy"], 0)
         self.assertNotIn("sol_ls_sol_nobles", country.variables)
 
+    @pytest.mark.slow
     def test_calendar_year_change_and_short_anniversary_do_not_fake_year(self):
         runtime, country = SolYoyRuntime(), country_fixture()
         runtime.sample(country)
@@ -105,6 +109,7 @@ class SolYoyTests(unittest.TestCase):
         runtime.sample(country, day=17)
         self.assertIn("sol_ls_sol_yoy", country.variables)
 
+    @pytest.mark.slow
     def test_repeated_refresh_preserves_prior_year_and_rotates_next_year(self):
         runtime, country = SolYoyRuntime(), country_fixture()
         runtime.sample(country)
@@ -121,6 +126,7 @@ class SolYoyTests(unittest.TestCase):
         self.assertAlmostEqual(country.variables["sol_ls_sol_prev"], 42.24)
         self.assertAlmostEqual(country.variables["sol_ls_sol_yoy"], 0)
 
+    @pytest.mark.slow
     def test_monthly_country_compares_same_month_not_latest_month(self):
         runtime, country = SolYoyRuntime(), country_fixture()
         runtime.sample(country)
@@ -133,6 +139,7 @@ class SolYoyTests(unittest.TestCase):
         self.assertAlmostEqual(country.variables["sol_ls_sol_prev"], 38.4)
         self.assertAlmostEqual(country.variables["sol_ls_sol_yoy"], .05)
 
+    @pytest.mark.slow
     def test_missed_year_and_month_require_new_full_baseline(self):
         runtime, country = SolYoyRuntime(), country_fixture()
         runtime.sample(country)
@@ -143,6 +150,7 @@ class SolYoyTests(unittest.TestCase):
         runtime.sample(country, year=1342)
         self.assertIn("sol_ls_sol_yoy", country.variables)
 
+    @pytest.mark.slow
     def test_zero_prior_sol_is_defined_without_division(self):
         runtime, country = SolYoyRuntime(), country_fixture()
         scale_funds(country, 0)
@@ -155,6 +163,7 @@ class SolYoyTests(unittest.TestCase):
         self.assertEqual(country.variables["sol_ls_sol_yoy"], 0)
         self.assertAlmostEqual(country.variables["sol_ls_sol"], 1.2)
 
+    @pytest.mark.slow
     def test_thresholds_and_estate_trends(self):
         runtime, country = SolYoyRuntime(), Scope("country")
         for ratio, expected in ((1.06, 2), (1.05, 2), (1.01, 1), (1, -1), (.99, -1), (.95, -2), (.94, -2)):
@@ -165,6 +174,7 @@ class SolYoyTests(unittest.TestCase):
             for estate in ("", *(f"_{item}" for item in ESTATES)):
                 self.assertEqual(country.variables[f"sol_ls_sol_yoy_class{estate}"], expected)
 
+    @pytest.mark.slow
     def test_current_sol_updates_and_stale_yoy_clears_without_matching_baseline(self):
         runtime, country = SolYoyRuntime(), country_fixture()
         runtime.sample(country)
@@ -180,6 +190,7 @@ class SolYoyTests(unittest.TestCase):
         runtime.sample(country, day=17)
         self.assertAlmostEqual(country.variables["sol_ls_sol_yoy"], 1)
 
+    @pytest.mark.slow
     def test_first_year_sol_keeps_updating_without_fabricating_yoy(self):
         runtime, country = SolYoyRuntime(), country_fixture()
         runtime.sample(country, year=1337, month=4, day=1)
@@ -197,6 +208,7 @@ class SolYoyTests(unittest.TestCase):
         self.assertAlmostEqual(country.variables["sol_ls_sol_prev"], 38.4)
         self.assertAlmostEqual(country.variables["sol_ls_sol_yoy"], 0)
 
+    @pytest.mark.slow
     def test_countries_keep_separate_samples(self):
         runtime = SolYoyRuntime()
         first, second = country_fixture(), country_fixture()
@@ -208,6 +220,7 @@ class SolYoyTests(unittest.TestCase):
         self.assertAlmostEqual(first.variables["sol_ls_sol"], 19.2)
         self.assertAlmostEqual(second.variables["sol_ls_sol"], 38.4)
 
+    @pytest.mark.slow
     def test_legacy_income_samples_cannot_supply_sol_baseline(self):
         runtime, country = SolYoyRuntime(), country_fixture()
         country.variables.update(sol_ls_pci=1.86, sol_ls_sample_5_year=1337,
@@ -219,6 +232,7 @@ class SolYoyTests(unittest.TestCase):
         runtime.sample(country, year=1339)
         self.assertEqual(country.variables["sol_ls_sol_yoy"], 0)
 
+    @pytest.mark.slow
     def test_sol_modifier_changes_yoy_without_changing_funds(self):
         runtime, country = SolYoyRuntime(), country_fixture()
         runtime.sample(country)
@@ -228,6 +242,7 @@ class SolYoyTests(unittest.TestCase):
         self.assertAlmostEqual(country.variables["sol_ls_sol"], 22.2)
         self.assertAlmostEqual(country.variables["sol_ls_sol_yoy"], 3 / 19.2)
 
+    @pytest.mark.slow
     def test_absent_population_has_no_current_or_annual_sol(self):
         runtime, country = SolYoyRuntime(), country_fixture()
         runtime.sample(country)
@@ -242,6 +257,7 @@ class SolYoyTests(unittest.TestCase):
         runtime.sample(country, year=1339)
         self.assert_yoy_unavailable(country)
 
+    @pytest.mark.slow
     def test_both_solver_paths_accumulate_inside_existing_preparation_pass(self):
         for target in ("stable", "sol_standalone"):
             nodes = parse((ROOT / "src" / target / "in_game/common/scripted_effects/A_SOL_economy_effects.txt").read_text(encoding="utf-8-sig"))

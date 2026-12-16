@@ -12,6 +12,8 @@ from itertools import product
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from gen_sol_chain import TARGET_NAMES
 from gen_market_unit_consumption import _load_good_rows
 from gen_whole_group_baskets import GROUPS, SUBSCRIBED, POPS
@@ -118,6 +120,7 @@ class EngelTests(unittest.TestCase):
         country.locations=[loc]
         return rt,country,loc,m
 
+    @pytest.mark.slow
     def test_retired_location_scratch_in_all_deploy_files(self):
         names = set(R51_LOCATION_VARS)
         expected = {
@@ -176,6 +179,7 @@ class EngelTests(unittest.TestCase):
                     self.assertLessEqual(local_reads, local_writes, (path, name))
                     self.assertEqual(local_writes, clean & names, (path, name))
 
+    @pytest.mark.slow
     def test_retired_getters_and_returned_score_lifetimes(self):
         names = {f"local_sol_{pool}_estate_buildings" for pool in POOLS}
         names.add("sol_engel_total_segment_display")
@@ -211,6 +215,7 @@ class EngelTests(unittest.TestCase):
         }
         self.assertEqual(set(RETIRED_LOCATION_VARS) - set(R51_LOCATION_VARS), expected)
 
+    @pytest.mark.slow
     def test_scratch_migration_self_extinguishes_and_preserves_legacy_pp_guard(self):
         rt, country, loc, _ = self.fixture()
         # Every single-field partial save must extinguish, including middle fields.
@@ -244,6 +249,7 @@ class EngelTests(unittest.TestCase):
             rt.run('sol_clear_country_substitution', country)
             self.assertFalse(set(RETIRED_LOCATION_VARS).intersection(loc.variables))
 
+    @pytest.mark.slow
     def test_v1_partial_goods_upgrade_and_warm_probe_order(self):
         rt, _, loc, _ = self.fixture()
         loc.market = None
@@ -284,6 +290,7 @@ class EngelTests(unittest.TestCase):
                     for a,b in zip(spending,previous): self.assertGreater(a,b)
                 previous=spending
 
+    @pytest.mark.slow
     def test_emitted_segment_lookup_at_knots_and_tail(self):
         rt, _, loc, _ = self.fixture()
         # A unit basket makes the funds ratio equal to each exact test input.
@@ -326,6 +333,7 @@ class EngelTests(unittest.TestCase):
                 for estate in ACTIVE_POOLS:
                     self.assertAlmostEqual(observed[f'sol_engel_{estate}_fraction'], fraction)
 
+    @pytest.mark.slow
     def test_emitted_fixed_point_endpoints_are_continuous(self):
         rt=EngelRuntime()
         segments={}
@@ -351,6 +359,7 @@ class EngelTests(unittest.TestCase):
                 previous=trunc(trunc(Decimal(1)*delta)+start)
                 self.assertEqual(trunc(trunc(Decimal(0)*delta)+start),start)
 
+    @pytest.mark.slow
     def test_shared_pool_full_price_and_funds_once(self):
         rt,c,l,m=self.fixture()
         rt.run('sol_refresh_country_substitution',c)
@@ -379,6 +388,7 @@ class EngelTests(unittest.TestCase):
         rt.run('sol_pp_finalize_display',country)
         rt.run('sol_engel_finalize_country',country)
 
+    @pytest.mark.slow
     def test_budget_and_exact_targets_are_distinct_and_scale_independent(self):
         rt,c,l,m=self.fixture();rt.run('sol_refresh_country_substitution',c)
         targets={g:c.variables['sol_engel_total_good_'+g] for g in rt.prices}
@@ -408,6 +418,7 @@ class EngelTests(unittest.TestCase):
             if key.startswith('sol_engel_'):self.assertAlmostEqual(c.variables[key],value)
         self.assertFalse(rt.local_context)
 
+    @pytest.mark.slow
     def test_zero_funds_zero_reference_missing_market_and_disabled(self):
         rt,c,l,m=self.fixture(y=0);rt.run('sol_refresh_country_substitution',c);self.finalize(rt,c)
         self.assertEqual(rt.value('sol_engel_ready_display',l),1)
@@ -426,6 +437,7 @@ class EngelTests(unittest.TestCase):
         c.locations=[];rt.run('sol_clear_country_substitution',c)
         self.assertNotIn('sol_engel_target_goods_v2_ready',c.variables)
 
+    @pytest.mark.slow
     def test_missing_supply_and_country_isolation(self):
         rt,c,l,m=self.fixture();l.pops={'nobles':5}
         # The budget display stays populated when no goods can be allocated.
@@ -440,6 +452,7 @@ class EngelTests(unittest.TestCase):
         self.assertEqual(c.variables,before)
         self.assertFalse(rt.local_context)
 
+    @pytest.mark.slow
     def test_schema_guards_and_one_time_local_goods_retirement(self):
         rt,c,l,m=self.fixture()
         for scope in (c,l):scope.variables.update(sol_engel_ready=1,sol_engel_nobles_sum=999,sol_engel_nobles_good_wheat=999,sol_engel_nobles_max_good=999)
@@ -454,6 +467,7 @@ class EngelTests(unittest.TestCase):
         rt.run('sol_clear_country_substitution',c);before=rt.operations['remove_variable'];rt.run('sol_clear_country_substitution',c)
         self.assertLess(rt.operations['remove_variable']-before,100)
 
+    @pytest.mark.slow
     def test_tiny_budget_residual_and_first_segment_underflow(self):
         rt,c,l,m=self.fixture();rt.run('sol_refresh_country_substitution',c)
         for p in ACTIVE_POOLS:
@@ -469,6 +483,7 @@ class EngelTests(unittest.TestCase):
         self.assertTrue(all(a>=0 for a in amounts));self.assertAlmostEqual(sum(amounts),.00001,places=15)
         self.assertEqual(rt.value('sol_engel_nobles_sum_display',l),.00001)
 
+    @pytest.mark.slow
     def test_fixed_point_low_population_and_low_reference_budget(self):
         from sol_engel_runtime import budget_target_effects, render_budget_weights
         class FixedBudgetRuntime(EngelRuntime):
@@ -531,12 +546,14 @@ class EngelTests(unittest.TestCase):
                 for item in entries:
                     self.assertAlmostEqual(ratios[item],bucket[item]/country.variables[f'sol_engel_{estate}_{denominator}'])
 
+    @pytest.mark.slow
     def test_inline_variable_map_math_is_rejected(self):
         rt,c,l,m=self.fixture()
         for command in ('add_to_variable_map','add_to_global_variable_map'):
             with self.assertRaisesRegex(AssertionError,'must be scalar'):
                 rt.execute(parse(command+' = { name = unsafe key = goods:wheat value = { value = 1 divide = 2 } }'),c)
 
+    @pytest.mark.slow
     def test_display_ratio_schema_and_orphan_maps_cleanup(self):
         rt,c,l,m=self.fixture();rt.run('sol_solve_country_pop_demand',c)
         schema=c.variables.pop('sol_engel_goods_ui_schema')
@@ -561,6 +578,7 @@ class EngelTests(unittest.TestCase):
         rt.run('sol_engel_clear_country',c)
         self.assertEqual(rt.calls['sol_engel_clear_location'],before)
 
+    @pytest.mark.slow
     def test_sorted_goods_maps_and_lists_refresh_without_changing_amounts(self):
         rt,c,l,m=self.fixture();rt.run('sol_refresh_country_substitution',c);self.assert_sorted_goods(rt,c)
         self.assertEqual(rt.value('sol_engel_target_goods_ready_display',c),1)
@@ -579,6 +597,7 @@ class EngelTests(unittest.TestCase):
             self.assertFalse(c.lists.get(f'sol_engel_{e}_goods_order',[]))
             self.assertFalse(rt.scoped_maps.get((id(c),f'sol_engel_{e}_goods_amounts'),{}))
 
+    @pytest.mark.slow
     def test_ai_handover_clears_only_goods_and_human_republishes(self):
         rt, country, location, _ = self.fixture()
         country.locations.extend(Scope('location', owner=country) for _ in range(4))
@@ -620,6 +639,7 @@ class EngelTests(unittest.TestCase):
             self.assertEqual(rt.value('sol_engel_target_goods_ready_display', country), 1)
             self.assert_sorted_goods(rt, country)
 
+    @pytest.mark.slow
     def test_old_v2_and_wrong_target_schema_are_pending(self):
         rt,c,l,m=self.fixture();rt.run('sol_refresh_country_substitution',c)
         schema=c.variables.pop('sol_engel_goods_order_v3_ready')
@@ -637,6 +657,7 @@ class EngelTests(unittest.TestCase):
         self.assertEqual(rt.globals['sol_engel_goods_tier_schema'],schema)
         self.assertEqual(rt.operations['add_to_global_variable_map']-before,len(rt.prices))
 
+    @pytest.mark.slow
     def test_sorting_callback_scope_and_exact_positive_count(self):
         rt,c,l,m=self.fixture();rt.run('sol_refresh_country_substitution',c)
         goods=c.lists['sol_engel_total_goods_order'][0]
@@ -651,6 +672,7 @@ class EngelTests(unittest.TestCase):
             rt.execute(parse('ordered_key_in_variable_map = { variable = sol_engel_total_goods_amounts order_by = sol_engel_total_goods_order_value max = 1 set_variable = { name = wrong_owner value = 1 } }'),c)
         self.assertNotIn('wrong_owner',c.variables)
 
+    @pytest.mark.slow
     def test_partial_sorting_state_clears_for_empty_country(self):
         rt,c,l,m=self.fixture();rt.run('sol_refresh_country_substitution',c)
         c.variables={'sol_engel_goods_order_v3_ready':c.variables['sol_engel_goods_order_v3_ready']};c.locations=[]
@@ -659,6 +681,7 @@ class EngelTests(unittest.TestCase):
         self.assertFalse(any(bucket for (owner,name),bucket in rt.scoped_maps.items() if owner==id(c) and name.endswith('_goods_amounts')))
         self.assertFalse(any(c.lists.get(f'sol_engel_{e}_goods_order') for e in (*POOLS,'total')))
 
+    @pytest.mark.slow
     def test_empty_map_retention_does_not_repeat_bulk_cleanup(self):
         rt,c,l,m=self.fixture()
         with self.assertRaisesRegex(AssertionError,'existing guarded map'):
@@ -673,6 +696,7 @@ class EngelTests(unittest.TestCase):
         self.assertEqual(rt.operations['every_owned_location'],visits)
         self.assertNotIn('sol_engel_clear_needed',rt.local_context)
 
+    @pytest.mark.slow
     def test_observational_target_caches_leave_economic_state_unchanged(self):
         from copy import deepcopy
         rt,c,l,m=self.fixture();other,c2,l2,m2=self.fixture()
@@ -695,6 +719,7 @@ class EngelTests(unittest.TestCase):
         self.assertEqual({k:v for k,v in c.variables.items() if not k.startswith('sol_engel_')},{k:v for k,v in c2.variables.items() if not k.startswith('sol_engel_')})
         self.assertEqual(l.variables,l2.variables)
 
+    @pytest.mark.slow
     def test_actual_raw_dispatch_preserves_targets_and_repeated_refresh(self):
         rt,c,l,m=self.fixture()
         rt.run('sol_solve_country_pop_demand',c)
@@ -711,6 +736,7 @@ class EngelTests(unittest.TestCase):
         self.assertNotIn('sol_engel_funds_prepared',l.variables)
         self.assertFalse(any(name.startswith(('sol_engel_ref_','sol_engel_final_','sol_engel_population_')) for name,_ in rt.maps))
 
+    @pytest.mark.slow
     def test_merged_pass_matches_round_two_on_both_dispatch_paths(self):
         from test_sol_solver_replay import BASELINE, EFFECTS, load_effects
         old = {}
@@ -772,6 +798,7 @@ class EngelTests(unittest.TestCase):
                                   for scope in [country, *country.locations]])
             self.assertEqual(*snapshots)
 
+    @pytest.mark.slow
     def test_prepared_marker_clears_on_disabled_and_empty_country(self):
         rt, country, loc, _ = self.fixture()
         rt.run('sol_solve_country_pop_demand', country)
@@ -788,6 +815,7 @@ class EngelTests(unittest.TestCase):
                 self.assertIn('sol_pp_ready', loc.variables)
                 self.assertGreater(country.variables['sol_pp_total_funds'], 0)
 
+    @pytest.mark.slow
     def test_packaged_ui_schema_helpers_match_effect_producers(self):
         # Read the final generated packages, not render_values(profile): JTG filters it.
         helpers={'sol_pp_ui_ready_display':'sol_pp_ui_schema','sol_engel_ui_ready_display':'sol_engel_ui_schema'}
@@ -864,6 +892,7 @@ class EngelTests(unittest.TestCase):
             rt.globals['sol_market_substitution_initialized'] = 1.
         return rt, base, rows, groups, subs, paths
 
+    @pytest.mark.slow
     def test_four_to_five_to_four_before_refresh(self):
         from test_sol_state_gc import gc_dispatcher
 
@@ -917,6 +946,7 @@ class EngelTests(unittest.TestCase):
                                      site.variables['input_nobles'])
                 self.assertFalse(rt.local_context)
 
+    @pytest.mark.slow
     def test_shrinking_to_four_retires_country_class_coefficients(self):
         coefficients = {f'sol_country_class_coefficient_{i}': i for i in range(1, 5)}
         for target in TARGET_NAMES:
@@ -953,6 +983,7 @@ class EngelTests(unittest.TestCase):
         rt.effects['cmm_sync_bool_alias'] = block(read_nodes(aliases), 'cmm_sync_bool_alias')
         return read_nodes(ROOT / 'src/stable/in_game/common/on_action/SOL_cmm_on_actions.txt')
 
+    @pytest.mark.slow
     def test_microstate_opt_in_refresh_and_disable(self):
         from test_sol_economy_cadence import block, dispatch_cmf_callback, read_nodes
 
@@ -1018,6 +1049,7 @@ class EngelTests(unittest.TestCase):
             # CMF itself keeps this event-local flag until the end of its callback.
             self.assertEqual(set(rt.local_context), {'cmm_tmp_flag'})
 
+    @pytest.mark.slow
     def test_microstate_disable_clears_transferred_location_with_zero_population(self):
         from test_sol_economy_cadence import dispatch_cmf_callback
 
@@ -1048,6 +1080,7 @@ class EngelTests(unittest.TestCase):
                 # The CMF alias owns this event-local flag. SOL must leave no other locals.
                 self.assertEqual(rt.local_context, {'cmm_tmp_flag': 'sol__' + setting})
 
+    @pytest.mark.slow
     def test_pre_r63_transferred_location_is_repaired_during_microstate_solve(self):
         snapshot = {f'sol_engel_factor_{estate}_{tier}' for estate in ACTIVE_POOLS for tier in CLASSES}
         snapshot.update(('sol_engel_ready', 'sol_engel_budget_v2_ready', 'sol_engel_ui_schema',
@@ -1099,6 +1132,7 @@ class EngelTests(unittest.TestCase):
                     self.assertNotIn('sol_location_trade_weight', acquired.variables)
                     self.assertFalse(rt.local_context)
 
+    @pytest.mark.slow
     def test_owner_change_clears_partial_engel_snapshots(self):
         from test_sol_state_gc import gc_dispatcher
 
@@ -1124,6 +1158,7 @@ class EngelTests(unittest.TestCase):
                         self.assertEqual(site.variables['sol_location_trade_weight'], 7)
                         self.assertEqual(rt.local_context, {'sol_trade_weights_pending': 1} if human else {})
 
+    @pytest.mark.slow
     def test_pp_stale_country_clears_removed_lumber(self):
         rt, *_ = self.packaged_fixture('sol_pp_compatibility_submod')
         lumber = ('sol_sub_size_lumber', 'sol_sub_multiplier_lumber', 'sol_good_effective_lumber')
@@ -1133,6 +1168,7 @@ class EngelTests(unittest.TestCase):
         self.assertTrue(set(lumber).isdisjoint(country.variables))
         self.assertFalse(rt.local_context)
 
+    @pytest.mark.slow
     def test_five_generated_target_interfaces(self):
         for target in TARGET_NAMES:
             with self.subTest(target=target):
@@ -1536,6 +1572,7 @@ class EngelTests(unittest.TestCase):
             out=Path(os.environ['SOL_PP_SCHEMA_PREVIEW_OUT']);out.mkdir(parents=True,exist_ok=True)
             (out/'jtg_actual_hud_dom.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
 
+    @pytest.mark.slow
     def test_solve_order(self):
         text=(ROOT/'src/stable/in_game/common/scripted_effects/A_SOL_economy_effects.txt').read_text(encoding='utf-8-sig')
         effects={n.key:n.value for n in parse(text)}

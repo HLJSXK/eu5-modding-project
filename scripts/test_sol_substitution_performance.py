@@ -6,6 +6,8 @@ import unittest
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from gen_market_unit_consumption import _load_good_rows
 from gen_whole_group_baskets import groups_for_pop
 from sol_substitution import CORE, POPS, aggregate, response
@@ -14,6 +16,7 @@ from test_sol_substitution import Runtime, Scope, parse
 
 
 class PerformanceTests(unittest.TestCase):
+    @pytest.mark.slow
     def test_value_block_floor_is_not_local_effect_minimum(self):
         rt = Runtime(_load_good_rows())
         country = Scope('country')
@@ -34,6 +37,7 @@ class PerformanceTests(unittest.TestCase):
                                    pops=dict.fromkeys(POPS, i + .00001)) for i in range(1, count + 1)]
         return rows, rt, country, market
 
+    @pytest.mark.slow
     def test_multimarket_mixed_strata_matches_location_oracle(self):
         fixtures = diagnostic.BetaEngelDiagnosticTests()
         rng = random.Random(20261015)
@@ -80,6 +84,7 @@ class PerformanceTests(unittest.TestCase):
                 self.assertFalse(market.local)
                 self.assertFalse(market.variables)
 
+    @pytest.mark.slow
     def test_high_frequency_auto_evaluation_only_reads_caches(self):
         _, rt, country, _ = self.fixture()
         rt.run('sol_refresh_country_substitution', country)
@@ -105,6 +110,7 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual((country.variables, rt.maps), before)
         self.assertFalse(country.modifiers)
 
+    @pytest.mark.slow
     def test_repeated_solve_never_grants_static_modifiers_or_accumulates(self):
         _, rt, country, _ = self.fixture()
         rt.run('sol_refresh_country_substitution', country)
@@ -116,6 +122,7 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(rt.operations['add_country_modifier'], 0)
         self.assertEqual(rt.operations['remove_country_modifier'], 0)
 
+    @pytest.mark.slow
     def test_external_changes_update_only_at_next_solve(self):
         _, rt, country, _ = self.fixture()
         rt.run('sol_refresh_country_substitution', country)
@@ -127,6 +134,7 @@ class PerformanceTests(unittest.TestCase):
         self.assertAlmostEqual(country.variables['sol_good_effective_cloth'],
                                .25001 + rt.auto_strength('cloth', country))
 
+    @pytest.mark.slow
     def test_cached_auto_strength_tracks_refresh_and_missing_size_is_neutral(self):
         _, rt, country, _ = self.fixture()
         self.assertEqual(rt.auto_strength('cloth', country), 0)
@@ -147,6 +155,7 @@ class PerformanceTests(unittest.TestCase):
         country.variables.pop('sol_sub_size_cloth')
         self.assertEqual(rt.auto_strength('cloth', country), 0)
 
+    @pytest.mark.slow
     def test_cmm_substitution_disable_clears_cached_auto_strength(self):
         from test_sol_economy_cadence import CadenceRuntime, block, read_nodes, ROOT
         rt = CadenceRuntime("stable")
@@ -172,6 +181,7 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(rt.auto_strength("cloth", c), 0)
         self.assertNotIn("sol_sub_size_cloth", c.variables)
 
+    @pytest.mark.slow
     def test_zero_cache_removal_preserves_spending_and_next_solve(self):
         for weight in (.5, 2.):
             with self.subTest(cloth_weight=weight):
@@ -198,6 +208,7 @@ class PerformanceTests(unittest.TestCase):
                 self.assertAlmostEqual(rt.auto_strength('cloth', country), previous)
                 self.assertNotIn('sol_sub_external_cloth', country.variables)
 
+    @pytest.mark.slow
     def test_inactive_country_cleanup_is_a_noop_after_first_clear(self):
         _, rt, country, market = self.fixture()
         rt.run('sol_refresh_country_substitution', country)

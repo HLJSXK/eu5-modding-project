@@ -13,6 +13,8 @@ from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "ai_gui_assessment/renderer")]
 
@@ -142,6 +144,7 @@ class LivingStandardHUD(unittest.TestCase):
         eng, _ex, root, *_ = self.context("stable", "simp_chinese", "", enabled=0)
         self.assertFalse(any(visible_walk(eng, root)))
 
+    @pytest.mark.slow
     def test_discounted_goods_icons_follow_country_weights(self):
         from gen_market_unit_consumption import _load_good_rows
         from test_sol_substitution import Runtime, Scope
@@ -222,6 +225,7 @@ class LivingStandardHUD(unittest.TestCase):
         self.assertNotIn("Add_int32", source)
         self.assertNotIn("Select_int32", source)
 
+    @pytest.mark.slow
     def test_each_section_previews_and_selects_its_map_mode(self):
         from sol_map_modes_source import MAP_MODES
         for target in self.databases:
@@ -248,6 +252,7 @@ class LivingStandardHUD(unittest.TestCase):
             eng.ev.mocks.insert(0, (re.compile(re.escape(f"{country}.GetGovernment.GetEstateFromKey('{key}').ExistsForCountry")), estate == 'tribesmen'))
             self.assertEqual(eng.visible(row), estate == 'tribesmen')
 
+    @pytest.mark.slow
     def test_estate_hovers_and_existence_ignore_cached_population(self):
         for target in self.databases:
             for language in ('english', 'simp_chinese'):
@@ -258,6 +263,7 @@ class LivingStandardHUD(unittest.TestCase):
                         tip = ex.build_lazy(section.tooltipwidget)
                         self.assert_estate_hovers(eng, ex, tip, 'Player', prefix)
 
+    @pytest.mark.slow
     def test_foreign_country_map_tooltips_keep_the_primary_country(self):
         for target in self.databases:
             for language in ("english", "simp_chinese"):
@@ -299,12 +305,14 @@ class LivingStandardHUD(unittest.TestCase):
                         if idx == 4:
                             self.assert_estate_hovers(eng, ex, tip, 'Scope.GetCountry', 'sol_lshud4_rank_')
 
+    @pytest.mark.slow
     def test_leftrow_hides_when_left_panel_is_open_or_ui_is_disabled(self):
         for shown, attached, enabled in ((True, False, 1), (False, True, 1), (False, False, 0)):
             with self.subTest(shown=shown, attached=attached, enabled=enabled):
                 eng, _ex, root, *_ = self.context("stable", "simp_chinese", "", enabled, shown, attached)
                 self.assertFalse(any(visible_walk(eng, root)))
 
+    @pytest.mark.slow
     def test_purchasing_power_tooltip_axis(self):
         for target in self.databases:
             for language in ("simp_chinese", "english"):
@@ -331,6 +339,7 @@ class LivingStandardHUD(unittest.TestCase):
                     if self.out:
                         image.save(self.out / f"{target}_{language}_power.png")
 
+    @pytest.mark.slow
     def test_unified_power_and_engel_actual_hud_attachments(self):
         import json
         from test_sol_engel_runtime import EngelTests
@@ -469,6 +478,7 @@ class LivingStandardHUD(unittest.TestCase):
             self.assertNotIn(old_eng.loc.get('SOL_SUB_FACTOR_ALLOCATION')+' 2.00',text)
             player.variables['sol_sub_components_initialized']=1
 
+    @pytest.mark.slow
     def test_sol_table_fills_content_and_stays_inside_frame(self):
         for target in self.databases:
             for language in ("simp_chinese", "english"):
@@ -531,6 +541,7 @@ class LivingStandardHUD(unittest.TestCase):
                             suffix = 'large_sol' if large_sol else ('annual' if annual else 'no_annual')
                             image.save(self.out / f"{target}_{language}_sol_{suffix}.png")
 
+    @pytest.mark.slow
     def test_four_section_row_and_tooltip_states(self):
         for target in self.databases:
             for language in ("simp_chinese", "english"):
@@ -565,6 +576,7 @@ class LivingStandardHUD(unittest.TestCase):
                             image.save(self.out / f"{stem}_tooltip.png")
                             bar.crop((0, ROW_Y - 5, PANEL_W, ROW_Y + ROW_H + 5)).save(self.out / f"{stem}_row.png")
 
+    @pytest.mark.slow
     def test_living_standard_title_and_ranking_render_amounts(self):
         for target in self.databases:
             for language in ("simp_chinese", "english"):
@@ -594,6 +606,7 @@ class LivingStandardHUD(unittest.TestCase):
                     image.save(self.out / f"{target}_{language}_sol_ranking_amount.png")
                 self.assertFalse([entry for entry in log if "sol_ls_sol" in entry], log)
 
+    @pytest.mark.slow
     def test_actual_glorp_ui_composition_pushes_its_bar_below_the_row(self):
         target_root = ROOT / "src/stable"
         row_path = target_root / "in_game/gui/SOL_lshud.gui"

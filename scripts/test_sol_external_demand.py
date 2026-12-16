@@ -4,12 +4,16 @@ import unittest
 from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+import pytest
+
 from gen_market_unit_consumption import _load_good_rows
 import gen_sol_jtg_compat as jtg
 from sol_substitution import CORE, POPS, render_location_spending
 from test_sol_substitution import Runtime, Scope, parse
 
 class ExternalDemandTests(unittest.TestCase):
+    @pytest.mark.slow
     def test_actual_jtg_render_and_all_modifier_declarations(self):
         text = jtg._render_effects(jtg._load_rows())
         runtime = jtg._render_substitution_runtime(jtg._load_rows())
@@ -22,6 +26,7 @@ class ExternalDemandTests(unittest.TestCase):
             self.assertIn(f"global_{good}_pop_demand", declarations)
             self.assertIn(f"has_variable = sol_good_effective_{good}", text)
 
+    @pytest.mark.slow
     def test_zero_external_keeps_shared_response_but_zeroes_native_and_effective_demand(self):
         rt = Runtime(_load_good_rows())
         market = rt.market({'cloth': .5, 'leather': 1})
@@ -40,6 +45,7 @@ class ExternalDemandTests(unittest.TestCase):
         self.assertGreater(shares[0][1], 1)
         self.assertEqual(shares, [shares[0]] * len(shares))
 
+    @pytest.mark.slow
     def test_generated_external_multipliers_cache_refresh_and_disabled_lifecycle(self):
         rows = _load_good_rows()
         rt = Runtime(rows)

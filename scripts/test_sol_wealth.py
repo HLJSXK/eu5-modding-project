@@ -8,6 +8,8 @@ import unittest
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from test_sol_substitution import Runtime, Scope, parse
 from sol_trade_income_source import render_values as render_trade_values
 from gen_market_unit_consumption import _load_good_rows
@@ -44,6 +46,7 @@ class WealthRuntime(Runtime):
 
 
 class WealthTests(unittest.TestCase):
+    @pytest.mark.slow
     def test_zero_wealth_and_distinct_estate_tax_rates(self):
         for target in ("stable", "sol_standalone"):
             runtime = WealthRuntime(target)
@@ -57,6 +60,7 @@ class WealthTests(unittest.TestCase):
             for estate, rate in zip(ESTATES, rates):
                 self.assertAlmostEqual(runtime.value(f"local_{estate}_income_pool", loc), 100. - 30. * rate)
 
+    @pytest.mark.slow
     def test_direct_wealth_all_estates_tax_and_maintenance(self):
         for target in ("stable", "sol_standalone"):
             runtime = WealthRuntime(target)

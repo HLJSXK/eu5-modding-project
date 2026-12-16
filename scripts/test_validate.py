@@ -13,6 +13,8 @@ from unittest.mock import patch
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 import validate
 import update_mod_version
 
@@ -291,6 +293,7 @@ class ContextSensitivePatternTests(unittest.TestCase):
         validate.check_anti_patterns(path, content, [self.patterns[rule]])
         return list(validate.issues)
 
+    @pytest.mark.slow
     def test_change_variable_checks_direct_fields_at_any_line(self):
         rule = 'change_variable_uses_value_key'
         for content in (
@@ -419,6 +422,7 @@ class ValidationExitTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertNotIn('[WARN]', text)
 
+    @pytest.mark.slow
     def test_generic_action_slot_rule_preserves_native_resolution_vote(self):
         patterns = [entry for entry in validate.load_anti_patterns(validate.REPO_ROOT)
                     if entry['id'] == 'select_trigger_custom_target_flag']

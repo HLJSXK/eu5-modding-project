@@ -5,6 +5,8 @@ import unittest
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from gen_market_unit_consumption import _load_good_rows
 from gen_whole_group_baskets import groups_for_pop
 from sol_engel_runtime import ACTIVE_POOLS, CLASSES, GROUP_CLASS, pool
@@ -59,6 +61,7 @@ class ComponentTests(unittest.TestCase):
                         targets[good] += amount * current[good] / neutral[good]
         return bases, targets
 
+    @pytest.mark.slow
     def test_engel_scales_the_current_price_response(self):
         runtime, country, _ = self.fixture()
         runtime.run("sol_refresh_country_substitution", country)
@@ -67,6 +70,7 @@ class ComponentTests(unittest.TestCase):
         self.assertAlmostEqual(country.variables["sol_engel_total_good_coffee"], base * 1.5)
         self.assertFalse(runtime.local_context)
 
+    @pytest.mark.slow
     def test_engel_and_price_can_offset_to_neutral_total(self):
         for factor, price_response in ((2, .5), (2 / 3, 1.5)):
             runtime, country, _ = self.fixture(factor, price_response)
@@ -75,6 +79,7 @@ class ComponentTests(unittest.TestCase):
             self.assertEqual(runtime.auto_strength("coffee", country), 0)
             self.assertNotIn("SOL_LSHUD_GOOD_ICON_coffee", country.variables.values())
 
+    @pytest.mark.slow
     def test_overlapping_groups_and_multiple_markets_match_independent_totals(self):
         runtime, country, first = self.fixture()
         first.market = runtime.market(dict.fromkeys(CORE, 1.))
@@ -90,6 +95,7 @@ class ComponentTests(unittest.TestCase):
             self.assertAlmostEqual(country.variables[f"sol_sub_multiplier_{good}"], expected, msg=good)
             self.assertAlmostEqual(country.variables[f"sol_engel_total_good_{good}"], targets[good], msg=good)
 
+    @pytest.mark.slow
     def test_uniform_engel_scale_preserves_within_group_weight_ratio(self):
         runtime, country, location = self.fixture()
         runtime.run("sol_refresh_country_substitution", country)
@@ -104,6 +110,7 @@ class ComponentTests(unittest.TestCase):
         self.assertEqual(country.variables["sol_sub_multiplier_coffee"], 6.)
         self.assertEqual(country.variables["sol_sub_multiplier_cocoa"], 6.)
 
+    @pytest.mark.slow
     def test_zero_target_and_active_cache_cleanup(self):
         runtime, country, location = self.fixture(0)
         runtime.run("sol_refresh_country_substitution", country)

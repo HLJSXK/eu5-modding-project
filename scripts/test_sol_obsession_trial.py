@@ -359,6 +359,7 @@ def test_christian_coffee_affinity_matches_manual_constant():
     assert mirror.resolve("sol_obs_remote_affinity_coffee", node, None) == .75
 
 
+@pytest.mark.slow
 def test_generated_files_and_check_are_idempotent():
     expected = trial.generated_files()
     before = {path: (trial.TRIAL / path).read_bytes() for path in expected}
@@ -371,6 +372,7 @@ def test_generated_files_and_check_are_idempotent():
     assert {path: (trial.TRIAL / path).read_bytes() for path in paths} == before == expected
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("target", ("stable", "sol_standalone"))
 def test_main_runtime_has_distinct_files_and_symbols(target):
     root = trial.ROOT / "src" / target
@@ -406,6 +408,7 @@ def test_main_runtime_has_distinct_files_and_symbols(target):
                 assert keys.isdisjoint(re.findall(pattern, other.read_text(encoding="utf-8-sig"), re.M)), other
 
 
+@pytest.mark.slow
 def test_encoding_and_generated_contract():
     all_text = []
     for filename, content in trial.generated_files().items():
@@ -450,7 +453,7 @@ def test_encoding_and_generated_contract():
         assert service.count(f"'sol_obs_node_substep_{substep}'") == 2
 
 
-@pytest.mark.parametrize("target", trial.TARGETS)
+@pytest.mark.parametrize("target", ("stable", "sol_obsession_trial"))
 def test_generated_effects_have_no_unused_capacity_helper(target):
     source = (trial.ROOT / "src" / target / COMMON / "scripted_effects/SOL_obs_effects.txt").read_text(
         encoding="utf-8-sig",
@@ -947,7 +950,7 @@ def test_heat_map_stripes_only_owned_land_with_obsession_or_rejection(good):
     """)
 
 
-@pytest.mark.parametrize("target", trial.TARGETS)
+@pytest.mark.parametrize("target", ("stable", "sol_obsession_trial"))
 @pytest.mark.parametrize("lang,obsession,rejection", [
     ("english", "Obsession (Striped)", "Rejection (Striped)"),
     ("simp_chinese", "痴迷（条纹）", "排斥（条纹）"),
@@ -2028,6 +2031,7 @@ def test_wave_latches_at_twenty_percent_and_settles_as_tradition_after_minimum_w
     assert not mirror.local
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("good", trial.GOODS)
 @pytest.mark.parametrize("latched,hot,months,ended,settles", [
     (False, 0, 0, False, False),

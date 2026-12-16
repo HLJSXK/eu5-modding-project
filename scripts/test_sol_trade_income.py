@@ -10,6 +10,8 @@ import unittest
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from sol_engel_runtime import POPS, FUNDS_SCRATCH, RETIRED_LOCATION_VARS, PP_UI_FIELDS, CLASSES
 from test_sol_wealth import WealthRuntime, TAX_KEYS
 from test_sol_substitution import Scope, parse
@@ -118,6 +120,7 @@ def shares(c):
 
 
 class TradeTests(unittest.TestCase):
+    @pytest.mark.slow
     def test_country_funds_context_matches_standalone_at_five_decimals(self):
         for target in ("stable", "sol_standalone"):
             rt = TradeRuntime(target, fixed=True)
@@ -153,6 +156,7 @@ class TradeTests(unittest.TestCase):
                     self.assertFalse(rt.local_context)
                 self.assertEqual(*states)
 
+    @pytest.mark.slow
     def test_standalone_panel_repairs_trade_without_leaving_weights(self):
         path = ROOT / "src/sol_standalone/in_game/common/scripted_effects/A_SOL_economy_effects.txt"
         shipped = {n.key: n.value for n in parse(path.read_text(encoding="utf-8-sig"))}
@@ -177,6 +181,7 @@ class TradeTests(unittest.TestCase):
                     self.assertEqual(c.locations[1].variables["sol_location_trade_income_commoners"], 37.5)
                     self.assertIn("sol_location_final_demand_scale", c.locations[1].variables)
 
+    @pytest.mark.slow
     def test_weight_then_local_power_and_income_pipeline(self):
         for target in ("stable", "sol_standalone"):
             rt, c = TradeRuntime(target), fixture()
@@ -191,6 +196,7 @@ class TradeTests(unittest.TestCase):
             self.assertEqual(p.variables["sol_location_raw_demand_scale"], 47 * 1.25 / 4)
             self.assertEqual(rt.local_context, {})
 
+    @pytest.mark.slow
     def test_prepared_funds_match_display_values_at_fixed_precision(self):
         for target in ("stable", "sol_standalone"):
             rt = TradeRuntime(target, fixed=True)
@@ -240,6 +246,7 @@ class TradeTests(unittest.TestCase):
                                      rt.value(parse(f"value = {total} multiply = {multiplier}"), loc))
                     self.assertFalse(rt.local_context)
 
+    @pytest.mark.slow
     def test_pp_total_rounds_estates_before_summing(self):
         rt, country = TradeRuntime(fixed=True), fixture()
         loc = country.locations[0]
@@ -258,6 +265,7 @@ class TradeTests(unittest.TestCase):
         self.assertNotIn("sol_pp_total_funds", loc.variables)
         self.assertEqual(loc.variables["sol_location_liquid_funds"], .00007)
 
+    @pytest.mark.slow
     def test_five_target_location_outputs_equal_pre_localization_at_five_decimals(self):
         class DecimalRuntime(TradeRuntime):
             # Preserve five-place values across direct change_(local_)variable additions
@@ -362,6 +370,7 @@ class TradeTests(unittest.TestCase):
             for baseline in snapshots[:-1]:
                 self.assertEqual(baseline, snapshots[-1], target)
 
+    @pytest.mark.slow
     def test_idempotence_and_zero_reset(self):
         rt, c = TradeRuntime(), fixture()
         rt.refresh(c); before = shares(c)
@@ -372,6 +381,7 @@ class TradeTests(unittest.TestCase):
             rt.refresh(c)
             self.assertEqual(sum(map(sum, shares(c))), 0)
 
+    @pytest.mark.slow
     def test_zero_capacity_and_zero_non_crown_power(self):
         rt, c = TradeRuntime(), fixture()
         rt.refresh(c)
@@ -386,6 +396,7 @@ class TradeTests(unittest.TestCase):
         rt.refresh(c)
         self.assertEqual(sum(map(sum, shares(c))), 0)
 
+    @pytest.mark.slow
     def test_substitution_cleanup_preserves_unconsumed_trade_weights(self):
         rt, country = TradeRuntime(), fixture()
         rt.run("sol_prepare_country_trade_income", country)
@@ -401,6 +412,7 @@ class TradeTests(unittest.TestCase):
             self.assertNotIn("sol_location_trade_weight", loc.variables)
         self.assertEqual(shares(country), [[12.5, 12.5, 25, 0, 0], [0, 0, 12.5, 37.5, 0]])
 
+    @pytest.mark.slow
     def test_owner_change_and_missing_old_save_cache(self):
         rt, c = TradeRuntime(), fixture()
         p = c.locations[0]
@@ -413,6 +425,7 @@ class TradeTests(unittest.TestCase):
         p.owner = None
         self.assertEqual(rt.value("local_sol_trade_income_burghers", p), 0)
 
+    @pytest.mark.slow
     def test_independent_countries_and_global_capacity_invariance(self):
         rt, a, b = TradeRuntime(), fixture(), fixture()
         b.external["monthly_trade_income"] = 200
@@ -422,6 +435,7 @@ class TradeTests(unittest.TestCase):
         self.assertEqual(sum(map(sum, shares(b))), 200)
         self.assertFalse(any("global_merchant" in k for k in rt.reads))
 
+    @pytest.mark.slow
     def test_fixed_point_small_pool_survives_large_national_weight(self):
         rt, c = TradeRuntime(fixed=True), fixture()
         c.external["monthly_trade_income"] = .1
@@ -430,6 +444,7 @@ class TradeTests(unittest.TestCase):
         rt.refresh(c)
         self.assertAlmostEqual(sum(map(sum, shares(c))), .1, places=4)
 
+    @pytest.mark.slow
     def test_fixed_point_nonbinary_shares_bound_rounding_loss(self):
         rt, c = TradeRuntime(fixed=True), fixture()
         c.external["monthly_trade_income"] = 1
@@ -440,6 +455,7 @@ class TradeTests(unittest.TestCase):
         rt.refresh(c)
         self.assertLessEqual(abs(sum(map(sum, shares(c))) - 1), .0002)
 
+    @pytest.mark.slow
     def test_raw_country_pass_uses_post_maintenance_post_savings_income(self):
         rt, c = TradeRuntime(), fixture()
         c.locations[0].variables["sol_location_estate_building_maintenance_burghers"] = 3
@@ -450,6 +466,7 @@ class TradeTests(unittest.TestCase):
         self.assertEqual(sum(funds.values()), 97 * 1.25)
         self.assertFalse(any(key.startswith("sol_country_demand_target_") for key in c.variables))
 
+    @pytest.mark.slow
     def test_generated_entry_points_and_compat_inheritance(self):
         for target in ("stable", "sol_standalone"):
             root = ROOT / "src" / target / "in_game/common"
@@ -467,6 +484,7 @@ class TradeTests(unittest.TestCase):
                 keys = {n.key.removeprefix("REPLACE:") for n in parse(path.read_text(encoding="utf-8-sig"))}
                 self.assertFalse(keys & {"sol_solve_country_pop_demand", "sol_compute_location_pop_demand", "sol_prepare_country_trade_income"}, path)
 
+    @pytest.mark.slow
     def test_native_reads_scale_linearly(self):
         rt, c = TradeRuntime(), fixture()
         rt.run("sol_prepare_country_trade_income", c)
@@ -474,6 +492,7 @@ class TradeTests(unittest.TestCase):
             rt.run("sol_compute_location_trade_income", loc)
         self.assertEqual(sum(rt.reads.values()), 7 * len(c.locations) + 2)
 
+    @pytest.mark.slow
     def test_trade_funds_feed_the_shared_pp_and_engel_input(self):
         rt,c=TradeRuntime(),fixture()
         rt.neutral_engel=False

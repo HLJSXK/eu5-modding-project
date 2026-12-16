@@ -11,6 +11,8 @@ import zipfile
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from sol_oos import ROOT, build, compare, file_manifest, parse_trace, read_report
 from sol_oos_trace_source import BOUNDARIES, instrument, render_effects
 from gen_sol_economy_effects import (_render_target, GENERATED_HEADER, _load_good_rows,
@@ -155,6 +157,7 @@ class TraceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build("stable", path, True)
 
+    @pytest.mark.slow
     def test_powershell_collects_hidden_metadata_and_oos_without_source_writes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

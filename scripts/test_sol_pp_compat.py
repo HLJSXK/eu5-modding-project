@@ -15,6 +15,8 @@ from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 import gen_sol_pp_compat as pp
 
 
@@ -97,6 +99,7 @@ class PPCompatibilityTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         pp._validate_pp_version()
 
+    @pytest.mark.slow
     def test_silk_is_compat_only_luxury_member(self) -> None:
         outputs = pp._render_outputs()
         effects = outputs[pp.EFFECTS_OUTPUT]
@@ -164,6 +167,7 @@ class PPCompatibilityTests(unittest.TestCase):
                         (good, pop_type, quantity),
                     )
 
+    @pytest.mark.slow
     def test_compatch_emits_target_scoped_basket_deltas(self) -> None:
         outputs = pp._render_outputs()
         output = outputs[pp.LUMBER_OUTPUT]
@@ -173,6 +177,7 @@ class PPCompatibilityTests(unittest.TestCase):
         self.assertIn("INJECT:silk = {", output)
         self.assertIn("sol_unit_consumption_nobles_fine_cloth", outputs[pp.VALUES_OUTPUT])
 
+    @pytest.mark.slow
     def test_victuals_and_lumber_final_demand_are_zero(self) -> None:
         fur_output = pp._render_outputs()[pp.LUMBER_OUTPUT]
         self.assertIn("TRY_INJECT:fur = {", fur_output)
@@ -200,6 +205,7 @@ class PPCompatibilityTests(unittest.TestCase):
                 places=5,
             )
 
+    @pytest.mark.slow
     def test_victuals_never_enters_sol_accounting(self) -> None:
         outputs = pp._render_outputs()
         accounting = outputs[pp.EFFECTS_OUTPUT]
@@ -209,6 +215,7 @@ class PPCompatibilityTests(unittest.TestCase):
             self.assertNotIn("sol_unit_consumption_nobles_victuals", text)
             self.assertNotIn("sol_substitute_victuals", text)
 
+    @pytest.mark.slow
     def test_lumber_never_enters_compat_solver_or_ui(self) -> None:
         outputs = pp._render_outputs()
         for path in (pp.EFFECTS_OUTPUT, pp.LOCATION_GUI_OUTPUT, pp.SITUATION_GUI_OUTPUT):
@@ -224,6 +231,7 @@ class PPCompatibilityTests(unittest.TestCase):
         self.assertNotIn("@lumber!", outputs[pp.LOCATION_GUI_OUTPUT])
         self.assertNotIn("@lumber!", outputs[pp.SITUATION_GUI_OUTPUT])
 
+    @pytest.mark.slow
     def test_location_window_is_based_on_pp_and_injects_sol_button(self) -> None:
         outputs = pp._render_outputs()
         window = outputs[pp.LOCATION_WINDOW_OUTPUT]
@@ -244,6 +252,7 @@ class PPCompatibilityTests(unittest.TestCase):
             self.assertIn(setting, pp.VISIBLE_CMM_SETTINGS)
             self.assertNotIn(f'sol__{setting}_on_changed', pp.CMM_SCRIPTED_GUI_OUTPUT.read_text(encoding='utf-8-sig'))
 
+    @pytest.mark.slow
     def test_economic_balance_is_cmf_opt_in_and_default_off(self) -> None:
         outputs = pp._render_outputs()
         cmm = outputs[pp.CMM_EFFECTS_OUTPUT]
@@ -269,6 +278,7 @@ class PPCompatibilityTests(unittest.TestCase):
         ):
             self.assertNotIn(f"sol__{setting_id}_on_changed =", scripted_gui)
 
+    @pytest.mark.slow
     def test_pp_silk_localization_uses_unique_keys(self) -> None:
         outputs = pp._render_outputs()
         for path in (pp.LOCATION_GUI_OUTPUT, pp.SITUATION_GUI_OUTPUT):
@@ -297,6 +307,7 @@ class PPCompatibilityTests(unittest.TestCase):
                     ))
             self.assertFalse(pp_keys & upstream_keys, sorted(pp_keys & upstream_keys))
 
+    @pytest.mark.slow
     def test_loaded_sol_pp_stack_has_no_plain_key_collisions(self) -> None:
         roots = {
             "SOL": ROOT / "src/stable",

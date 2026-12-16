@@ -5,6 +5,9 @@ from pathlib import Path
 from types import SimpleNamespace
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+import pytest
+
 from test_sol_substitution import Runtime,Scope,parse
 from sol_substitution import CORE,POPS,GROUPS,CONFIG,render_country_runtime,render_location_spending,render_values,render_modifiers
 from sol_engel_runtime import ACTIVE_POOLS, GROUP_CLASS
@@ -88,6 +91,7 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
     def economic(self,c):
         return {k:v for k,v in c.variables.items() if k.startswith(('sol_sub_multiplier_','sol_sub_size_','sol_good_effective_','sol_sub_hud_'))}
 
+    @pytest.mark.slow
     def test_five_shipped_targets_neutral_match_frozen_beta(self):
         for target in ('stable','sol_standalone','sol_pp_compatibility_submod','sol_mnt_compatibility_submod','sol_jtg_compatibility_submod'):
             rows,kwargs,spend,profile=self.rows_target(target)
@@ -122,6 +126,7 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
                         self.assertFalse(current.local_context)
                         self.assertFalse(any(name.startswith(('sol_diet_','sol_engel_adjusted_','sol_sub_market_population_')) for name,key in current.maps))
 
+    @pytest.mark.slow
     def test_ai_and_human_match_every_target_good_with_local_and_keyed_population(self):
         from sol_substitution import MARKET_SCHEMA
         self.assertEqual(len(set(MARKET_SCHEMA.values())), 4)
@@ -157,6 +162,7 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
                         for key, value in reference.items():
                             self.assertAlmostEqual(actual[key], value, places=5, msg=key)
 
+    @pytest.mark.slow
     def test_shipped_spending_reader_selects_its_own_complete_schema(self):
         from sol_substitution import MARKET_SCHEMA
         for target, schema in MARKET_SCHEMA.items():
@@ -186,6 +192,7 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
                         self.assertAlmostEqual(spending[pop], expected[pop], places=5)
                     self.assertFalse(rt.local_context)
 
+    @pytest.mark.slow
     def test_non_neutral_group_contribution_uses_budget_without_cancelling(self):
         rows=_load_good_rows();rt=self.runtime(rows,{}, {},None);country=self.scenario(rt,rows)
         for loc in country.locations:loc.variables.update(test_need=.5,test_daily=1.5,test_luxury=2.)
@@ -214,6 +221,7 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
                 self.assertAlmostEqual(country.variables['sol_engel_total_good_'+g],target[g],msg='display must observe same reference T: '+g)
         self.assertTrue(any(abs(country.variables['sol_sub_multiplier_'+g]-1)>.1 for g in CORE))
 
+    @pytest.mark.slow
     def test_shared_market_population_weighted_factors(self):
         rows=_load_good_rows();rt=self.runtime(rows,{}, {},None);c=self.scenario(rt,rows)
         first,second=c.locations;second.market=first.market
@@ -234,6 +242,7 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
                     amount=(first.pops[pop]+second.pops[pop])*q[pop]*price;B[g]+=amount;T[g]+=amount*cur[g]/neutral[g]
         for g in CORE:self.assertAlmostEqual(c.variables['sol_sub_multiplier_'+g],T[g]/B[g] if B[g]>0 else 1.,msg=g)
 
+    @pytest.mark.slow
     def test_commoner_average_with_disjoint_occupations_and_soldier_drinks(self):
         from gen_whole_group_baskets import groups_for_pop
         rows = _load_good_rows()
@@ -267,6 +276,7 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
             self.assertAlmostEqual(country.variables['sol_engel_total_good_'+good], expected, msg=good)
         self.assertFalse(rt.local_context)
 
+    @pytest.mark.slow
     def test_actual_curve_lookup_and_shared_pool_are_live(self):
         rows=_load_good_rows();rt=Runtime(rows);rt.neutral_engel=False
         c=self.scenario(rt,rows);first=c.locations[0]
@@ -284,6 +294,7 @@ class BetaEngelDiagnosticTests(unittest.TestCase):
         self.assertNotEqual(before_multipliers,{g:c.variables['sol_sub_multiplier_'+g] for g in CORE})
         self.assertFalse(rt.local_context)
 
+    @pytest.mark.slow
     def test_empty_country_and_shipped_effects_have_no_identity_pipeline(self):
         rt=self.runtime(_load_good_rows(),{}, {},None);c=Scope('country')
         rt.run('sol_refresh_country_substitution',c)

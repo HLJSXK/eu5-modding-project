@@ -99,6 +99,7 @@ def tiny_trace():
                                      [5, 9, "coffee", 3, 50, False]])])
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("good,tag,group,incumbent,muslim,producer,current_bias,legacy_bias", [
     ("coffee", "ZZZ", None, 0, False, False, 0, 0),
     ("coffee", "MAM", None, 0, False, False, 40, 0),

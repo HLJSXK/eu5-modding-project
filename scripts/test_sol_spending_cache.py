@@ -6,6 +6,8 @@ from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from gen_market_unit_consumption import _load_good_rows
 from sol_substitution import CORE, POPS
 from test_sol_substitution import Runtime, Scope, parse
@@ -64,6 +66,7 @@ class SpendingCacheTests(unittest.TestCase):
                                    self.expected(rows, rt, location.owner, location.market, pop))
         self.assertFalse(location.local)
 
+    @pytest.mark.slow
     def test_large_country_reads_each_market_basket_once(self):
         rows, rt, country, markets = self.fixture(markets=3, locations=180)
         for index, good in enumerate(CORE):
@@ -82,6 +85,7 @@ class SpendingCacheTests(unittest.TestCase):
             self.assertFalse(market.variables)
             self.assertIs(rt.maps[('sol_country_market_spending_owner', id(market))], country)
 
+    @pytest.mark.slow
     def test_solve_reads_seven_values_once_only_for_a_verified_single_market(self):
         source = ROOT / 'src/stable/in_game/common/scripted_effects/A_SOL_economy_effects.txt'
         effects = {n.key: n.value for n in parse(source.read_text(encoding='utf-8-sig'))}
@@ -130,6 +134,7 @@ class SpendingCacheTests(unittest.TestCase):
             rt.execute(cleanup, country)
             self.assertFalse(rt.local_context)
 
+    @pytest.mark.slow
     def test_shared_market_rebuilds_when_country_changes(self):
         rows, rt, country, markets = self.fixture()
         location = country.locations[0]
@@ -147,6 +152,7 @@ class SpendingCacheTests(unittest.TestCase):
             self.assertEqual(rt.spending_reads, expected_reads)
         self.assertNotEqual(by_location[location], by_location[other_location])
 
+    @pytest.mark.slow
     def test_country_refresh_invalidates_same_owner_cache(self):
         rows, rt, country, markets = self.fixture()
         location = country.locations[0]
@@ -169,6 +175,7 @@ class SpendingCacheTests(unittest.TestCase):
         rt.run('sol_clear_country_substitution', country)
         self.assertFalse(any(name.startswith('sol_country_market_spending_') and target == id(markets[0]) for name, target in rt.maps))
 
+    @pytest.mark.slow
     def test_world_market_refresh_invalidates_after_price_or_supply_change(self):
         from gen_market_unit_consumption import _generate_refresh_block
         rows, rt, country, markets = self.fixture()
@@ -197,6 +204,7 @@ class SpendingCacheTests(unittest.TestCase):
                 rt.measure_unit_spending(location)
                 self.assertEqual(rt.spending_reads, 246)
 
+    @pytest.mark.slow
     def test_annual_base_and_delta_match_sparse_full_basket(self):
         from gen_market_unit_consumption import _generate_refresh_block
         rows, rt, country, (market,) = self.fixture()
@@ -262,6 +270,7 @@ class SpendingCacheTests(unittest.TestCase):
             totals.append(spending['nobles'])
         self.assertAlmostEqual(totals[1]-totals[0], 20)
 
+    @pytest.mark.slow
     def test_missing_market_or_owner_resets_all_location_totals(self):
         _, rt, country, _ = self.fixture()
         location = country.locations[0]
@@ -275,6 +284,7 @@ class SpendingCacheTests(unittest.TestCase):
             self.assertEqual([spending[pop] for pop in POPS], [0.] * len(POPS))
             self.assertEqual(rt.spending_reads, reads)
 
+    @pytest.mark.slow
     def test_absent_map_and_absent_market_key_contribute_zero(self):
         rows, rt, country, markets = self.fixture()
         for key in list(rt.maps):
@@ -287,6 +297,7 @@ class SpendingCacheTests(unittest.TestCase):
         self.assert_spending(rows, rt, location, spending)
         self.assertEqual(rt.spending_reads, 0)
 
+    @pytest.mark.slow
     def test_pp_zero_lumber_and_neutral_extra_good(self):
         from gen_sol_pp_compat import _compat_good_rows
         rows, rt, country, markets = self.fixture(_compat_good_rows(), locations=3, removed_goods={'lumber'})
@@ -298,6 +309,7 @@ class SpendingCacheTests(unittest.TestCase):
         pairs = sum(round(q[pop], 5) > 0 for _, _, q in rows for pop in POPS)
         self.assertEqual(rt.spending_reads, pairs)
 
+    @pytest.mark.slow
     def test_jtg_extra_quantities_and_mnt_calibrated_quantities(self):
         from gen_sol_jtg_compat import _combined_good_rows, _load_rows
         base = _load_good_rows()

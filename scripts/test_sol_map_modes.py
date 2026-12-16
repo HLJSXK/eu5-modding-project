@@ -7,6 +7,8 @@ import unittest
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from test_sol_lshud_ranking import RankingRuntime, country
 from test_sol_substitution import Scope, parse
 from sol_map_modes_source import MAP_MODES
@@ -43,6 +45,7 @@ class MapRuntime(RankingRuntime):
 
 
 class MapModeTests(unittest.TestCase):
+    @pytest.mark.slow
     def test_sol_tooltip_tiers_include_zero_baseline_populations_at_exact_boundaries(self):
         for target in ("stable", "sol_standalone"):
             runtime = MapRuntime(target)
@@ -62,6 +65,7 @@ class MapModeTests(unittest.TestCase):
                         break
                 self.assertEqual(selected, "MAPMODE_SOL_LIVING_STANDARD_TT_" + tier)
 
+    @pytest.mark.slow
     def test_living_standard_map_reads_amount_and_uses_world_average(self):
         for target in ("stable", "sol_standalone"):
             runtime = MapRuntime(target)
@@ -95,6 +99,7 @@ class MapModeTests(unittest.TestCase):
             self.assertNotIn("per_capita", situation)
             self.assertNotIn("base_total_spending", situation)
 
+    @pytest.mark.slow
     def test_power_raw_percentage_and_neutral_missing_baseline(self):
         for target in ("stable", "sol_standalone"):
             runtime = MapRuntime(target)
@@ -110,6 +115,7 @@ class MapModeTests(unittest.TestCase):
                                               sol_location_final_demand_scale=final_scale)
                     self.assertEqual(runtime.value("sol_map_purchasing_power_value", location), expected)
 
+    @pytest.mark.slow
     def test_old_pp_cache_without_ui_schema_is_pending_on_map(self):
         runtime=MapRuntime()
         location=Scope('location',owner=country(10),variables={'sol_pp_ready':1,'sol_pp_total_basket':100,'sol_pp_total_funds':150})
@@ -126,6 +132,7 @@ class MapModeTests(unittest.TestCase):
                 selected=next(n.value for n in node.value if n.key=='value');break
         self.assertEqual(selected,'SOL_MAP_PENDING')
 
+    @pytest.mark.slow
     def test_rank_colors_follow_overall_rank_including_single_country(self):
         countries = [country(sol) for sol in (10, 30, 20)]
         runtime = MapRuntime(countries=countries)

@@ -10,6 +10,8 @@ from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from sol_engel_ui import POOLS, STRINGS, TIERS, tier_bar_assets, demo_snapshot, render_tooltips
 from gen_sol_ls_gui import _outputs
 
@@ -199,6 +201,7 @@ class EngelUI(unittest.TestCase):
         self.assertIn('sol_engel_nobles_basket_display', amount)
         self.assertNotIn('sol_engel_nobles_sum_display', amount)
 
+    @pytest.mark.slow
     def test_render_tooltip_preview(self):
         sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "ai_gui_assessment/renderer")]
         from PIL import Image

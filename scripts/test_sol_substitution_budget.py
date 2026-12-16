@@ -7,6 +7,8 @@ from decimal import Decimal, ROUND_DOWN
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from sol_substitution import CORE, POPS, response
 from gen_whole_group_baskets import groups_for_pop
 from gen_market_unit_consumption import _load_good_rows
@@ -34,6 +36,7 @@ def oracle(groups, quantities, prices, external, weights, supplied, market_price
 
 
 class BudgetTests(unittest.TestCase):
+    @pytest.mark.slow
     def test_five_actual_target_effects(self):
         fixtures = diagnostic.BetaEngelDiagnosticTests()
         for target in TARGET_NAMES:
@@ -136,6 +139,7 @@ class BudgetTests(unittest.TestCase):
             self.assertAlmostEqual(served_budget,supplied_cost)
             self.assertTrue(all(actual[g] == 0 for g in set(goods) - supplied))
 
+    @pytest.mark.slow
     def test_generated_multimarket_external_and_lifecycle(self):
         rows = _load_good_rows()
         rt = Runtime(rows)
@@ -171,6 +175,7 @@ class BudgetTests(unittest.TestCase):
         for g in CORE:
             self.assertAlmostEqual(country.variables['sol_good_effective_'+g], snapshot[g])
 
+    @pytest.mark.slow
     def test_fully_missing_supply_and_cache_refresh(self):
         runtime = Runtime(_load_good_rows())
         runtime.load_gc("stable")

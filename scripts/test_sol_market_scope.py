@@ -7,6 +7,8 @@ from pathlib import Path
 if hasattr(sys.stdout,'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8',errors='replace')
 
+import pytest
+
 from gen_market_unit_consumption import _load_good_rows
 from test_sol_substitution import Runtime, Scope, CORE, parse, shipped_market_refresh
 
@@ -36,6 +38,7 @@ class MarketScopeTests(unittest.TestCase):
             self.assertFalse(any(name.startswith('sol_diet_') for name in country.lists))
         self.assertFalse(runtime.local_context)
 
+    @pytest.mark.slow
     def test_pre_fix_market_bucket_excerpt_is_rejected(self):
         runtime=self.runtime();market=runtime.market(dict.fromkeys(CORE,1))
         country=self.country(market)
@@ -51,6 +54,7 @@ class MarketScopeTests(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError,'market Stores Variables: no'):
                 runtime.run('legacy',market)
 
+    @pytest.mark.slow
     def test_new_generated_refresh_reaches_size_auto_modifier_and_hud(self):
         runtime=self.runtime();market=runtime.market(dict.fromkeys(CORE,1)|{'cloth':.5})
         country=self.country(market)
@@ -63,6 +67,7 @@ class MarketScopeTests(unittest.TestCase):
         self.assertFalse(market.variables)
         self.assert_clean(runtime,[country])
 
+    @pytest.mark.slow
     def test_shared_market_countries_refresh_without_leaking_population(self):
         runtime=self.runtime();market=runtime.market(dict.fromkeys(CORE,1)|{'cloth':.5})
         first=self.country(market,90);second=self.country(market,7)
@@ -85,6 +90,7 @@ class MarketScopeTests(unittest.TestCase):
         for key,value in snapshot.items():self.assertAlmostEqual(first.variables[key],value)
         self.assert_clean(runtime,[first,second])
 
+    @pytest.mark.slow
     def test_multiple_markets_match_population_weighted_results(self):
         runtime=self.runtime()
         markets=[runtime.market(dict.fromkeys(CORE,1)|{'cloth':weight}) for weight in (.5,2)]
@@ -101,6 +107,7 @@ class MarketScopeTests(unittest.TestCase):
         self.assertAlmostEqual(actual,(90*independent[0]+10*independent[1])/100)
         self.assert_clean(runtime,[country])
 
+    @pytest.mark.slow
     def test_actual_old_quoted_value_and_guard_parameters_are_rejected(self):
         runtime=self.runtime();country=Scope('country')
         for body in (
@@ -120,6 +127,7 @@ class MarketScopeTests(unittest.TestCase):
                     text=path.read_text(encoding='utf-8-sig')
                     self.assertNotRegex(text,r'"[^"\n]*(?:global_)?variable_map\([^"\n]*\$',str(path))
 
+    @pytest.mark.slow
     def test_five_shipped_targets_keep_one_group_pass_and_sparse_collection(self):
         root = Path(__file__).resolve().parents[1] / 'src'
         packages = {
@@ -188,6 +196,7 @@ class MarketScopeTests(unittest.TestCase):
                 self.assertIn("sol_substitute_wheat_display", tooltip)
                 self.assertNotIn("sol_sub_hud_good_", tooltip)
 
+    @pytest.mark.slow
     def test_missing_or_wrong_marker_in_second_market_rebuilds_world_once(self):
         rt = self.runtime()
         rt.load_gc('stable')

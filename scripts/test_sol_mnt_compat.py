@@ -11,6 +11,8 @@ from unittest.mock import patch
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 import gen_sol_mnt_compat as mnt
 
 
@@ -89,6 +91,7 @@ class MntCompatibilityTests(unittest.TestCase):
         self.assertIn("location = { owner = scope:sol_mnt_maintenance_country }", body)
         self.assertIn("sol_mnt_raw_assigned_$estate$", body)
 
+    @pytest.mark.slow
     def test_generated_goods_and_location_gui_match_mnt_contract(self):
         outputs = mnt._render_outputs()
         goods = mnt._parse_top_level_blocks(outputs[mnt.GOODS_OUTPUT], mnt.GOODS_OUTPUT)
@@ -132,6 +135,7 @@ class MntCompatibilityTests(unittest.TestCase):
         self.assertGreater(migration_at, button_at)
         self.assertIn("[Location.MakeScope.ScriptValue('local_sol_total_income')|g2]", gui)
 
+    @pytest.mark.slow
     def test_starvation_leaves_mortality_to_mnt_severity(self):
         outputs = mnt._render_outputs()
         block = mnt._unique_block(
@@ -143,6 +147,7 @@ class MntCompatibilityTests(unittest.TestCase):
         self.assertNotIn("local_monthly_prosperity", block.body)
         self.assertIn("local_supply_limit_modifier = -0.25", block.body)
 
+    @pytest.mark.slow
     def test_generated_authority_blocks_remain_top_level_after_terminal_comments(self):
         outputs = mnt._render_outputs()
         for path in (mnt.PRICES_OUTPUT, mnt.STATIC_OUTPUT):

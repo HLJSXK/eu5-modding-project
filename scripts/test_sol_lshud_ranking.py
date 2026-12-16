@@ -11,6 +11,8 @@ import unittest
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from test_sol_substitution import Runtime, Scope, parse
 from sol_lshud_ranking_source import NEIGHBOURS, render_values, render_world_ranking
 
@@ -197,6 +199,7 @@ class RankingTests(unittest.TestCase):
         self.assertEqual(rt.globals["sol_ls_top_sol"], 25)
         self.assertEqual(rt.globals["sol_ls_world_sol"], 25)
 
+    @pytest.mark.slow
     def test_first_january_ranks_current_living_standard_without_prior_year_samples(self):
         from test_sol_lshud_income import SolYoyRuntime, country_fixture, scale_funds
 
@@ -388,6 +391,7 @@ class RankingTests(unittest.TestCase):
                 self.assertLess(country_indices[0], recipient.value.index(rank_block))
                 self.assertTrue(list(effect_calls(recipient.value[country_indices[0]].value, "gls_full_refresh_country")))
 
+    @pytest.mark.slow
     def test_startup_load_global_helper_ranks_once_after_country_refreshes(self):
         for target in ("stable", "sol_standalone"):
             with self.subTest(target=target):

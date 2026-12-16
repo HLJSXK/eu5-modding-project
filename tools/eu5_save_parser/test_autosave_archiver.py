@@ -13,6 +13,8 @@ import unittest
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 LAUNCHER = ROOT / "tools/eu5_save_parser/autosave_archiver.py"
 SHARED = ROOT / ".eu5-base/scripts"
@@ -43,11 +45,13 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(Path(inspect.getfile(symbol)).resolve(),
                              (SHARED / "autosave_archiver.py").resolve())
 
+    @pytest.mark.slow
     def test_project_default_is_independent_of_current_directory(self):
         result = self.run_tool("--dry-run")
         self.assertIn(str(ROOT / "data/saves/observer_archive"), result.stdout)
         self.assertFalse((self.folder / "data").exists())
 
+    @pytest.mark.slow
     def test_explicit_output_is_forwarded_in_both_forms(self):
         for args in (("--out", "custom archive"), ("--out=custom archive",)):
             with self.subTest(args=args):
@@ -55,6 +59,7 @@ class LauncherTests(unittest.TestCase):
                 state = json.loads((self.folder / "custom archive/archive_state.json").read_text(encoding="utf-8"))
                 self.assertEqual(len(state["playthroughs"]["test-game"]["buckets"]), 1)
 
+    @pytest.mark.slow
     def test_explicit_workspace_is_forwarded(self):
         workspace = self.folder / "another workspace"
         self.run_tool("--workspace", str(workspace))

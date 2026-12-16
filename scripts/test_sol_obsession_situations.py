@@ -173,31 +173,50 @@ def country_cards(main_content):
     return [body for key, _, body in fields(main_content)["vbox"] if key == "situation_card_common"]
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
-def test_generated_bytes_and_cli_check(target):
+def test_stable_and_sol_standalone_obsession_assets_match_byte_for_byte():
+    stable, standalone = (trial.ROOT / "src" / target for target in situations.TARGETS)
+    stable_paths = {
+        path.relative_to(stable).as_posix() for path in stable.rglob("*")
+        if path.name.casefold().startswith("sol_obs") and path.is_file()
+    }
+    standalone_paths = {
+        path.relative_to(standalone).as_posix() for path in standalone.rglob("*")
+        if path.name.casefold().startswith("sol_obs") and path.is_file()
+    }
+    assert stable_paths == standalone_paths
+    assert len(stable_paths) == 63
+    for path in sorted(stable_paths):
+        assert (stable / path).read_bytes() == (standalone / path).read_bytes(), path
+
+
+@pytest.mark.slow
+def test_generated_bytes_and_cli_check():
     expected = situations.generated_files()
     assert len(expected) == 53
-    assert expected == situations.generated_files()
-    root = trial.ROOT / "src" / target
-    before = {name: (root / name).read_bytes() for name in expected}
-    assert before == expected
+    roots = [trial.ROOT / "src" / target for target in situations.TARGETS]
+    for root in roots:
+        assert {name: (root / name).read_bytes() for name in expected} == expected
     result = subprocess.run(
-        [sys.executable, "scripts/gen_sol_obsession_situations.py", "--target", target, "--check"],
+        [sys.executable, "scripts/gen_sol_obsession_situations.py", "--target", "all", "--check"],
         cwd=trial.ROOT, capture_output=True, text=True, check=True,
     )
     assert result.stderr == ""
-    assert result.stdout.strip() == f"Checked {len(expected)} SOL Obsession situation files in {target}."
-    assert {name: (root / name).read_bytes() for name in expected} == before
+    assert result.stdout.splitlines() == [
+        f"Checked {len(expected)} SOL Obsession situation files in {target}."
+        for target in situations.TARGETS
+    ]
+    for root in roots:
+        assert {name: (root / name).read_bytes() for name in expected} == expected
 
 
-@pytest.mark.parametrize("target", trial.TARGETS)
+@pytest.mark.parametrize("target", ("stable", "sol_obsession_trial"))
 def test_generated_obsession_scripts_use_optional_raw_material_checks(target):
     root = trial.ROOT / "src" / target
     for path in root.rglob("*SOL_obs*.txt"):
         assert not re.search(r"\braw_material\s*=\s*goods:", path.read_text(encoding="utf-8-sig")), path
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_native_game_concepts_and_links(target):
     names = {
         "wave": ("situations/sol_obs_coffee", "Fashion Wave", "风尚热潮"),
@@ -247,6 +266,7 @@ def test_native_game_concepts_and_links(target):
             assert "维稳效率降低10%" in strings["sol_obs_coffee_restrict_desc"]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("policy", POLICIES)
 def test_policy_artwork_source_is_transparent_rgba(policy):
     source = trial.ROOT / f"assets/icons/obsession/sol_obs_policy_{policy}.png"
@@ -265,7 +285,7 @@ def test_policy_plaque_source_is_full_bleed_rgba(policy):
     assert set(image.rgba[3::4]) == {255}
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("policy", POLICIES)
 def test_policy_plaque_dds_has_full_dxt5_mip_chain(target, policy):
     path = trial.ROOT / "src" / target / "in_game" / PLAQUE_TEXTURES[policy]
@@ -283,6 +303,7 @@ def test_policy_plaque_dds_has_full_dxt5_mip_chain(target, policy):
     assert set(image.rgba[3::4]) == {255}
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("state", MEDALLION_STATES)
 def test_medallion_source_preserves_silhouette_and_enamel(state):
     path = trial.ROOT / f"assets/icons/obsession/sol_obs_medal_{state}.png"
@@ -301,6 +322,7 @@ def test_medallion_source_preserves_silhouette_and_enamel(state):
         assert max(alpha[y * 256 + x - 4:y * 256 + x + 5]) == 255
 
 
+@pytest.mark.slow
 def test_medallion_glow_source_is_white_and_radial():
     path = trial.ROOT / "assets/icons/obsession/sol_obs_medal_glow.png"
     image = read_image_rgba(path)
@@ -322,7 +344,7 @@ def test_medallion_glow_source_is_white_and_radial():
     assert list(profile[peak:]) == sorted(profile[peak:], reverse=True)
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("state", (*MEDALLION_STATES, "glow"))
 def test_medallion_dds_keeps_transparency_and_full_mip_chain(target, state):
     path = trial.ROOT / f"src/{target}/in_game/gfx/interface/sol_obs/sol_obs_medal_{state}.dds"
@@ -347,7 +369,7 @@ def test_medallion_dds_keeps_transparency_and_full_mip_chain(target, state):
                 assert red <= 120 or green >= 0.45 * red
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("policy, holes, highlight", [
     ("restrict", ((102, 67), (102, 68)), (70, 82)),
     ("ignore", ((21, 74), (33, 75), (56, 70), (71, 70), (94, 75), (106, 74), (26, 41), (100, 41)),
@@ -385,7 +407,7 @@ def test_policy_dds_padding_holes_and_edges(target, policy, holes, highlight):
                 assert min(composite[index * 4:index * 4 + 3]) < 200, (policy, x, y)
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_situations_have_native_hooks_and_share_heat_and_outcome_stripes(target):
     generated = fields(parse(read(target, SITUATIONS)))
     map_modes = fields(parse(read(target, MAPS)))
@@ -419,7 +441,8 @@ def test_situations_have_native_hooks_and_share_heat_and_outcome_stripes(target)
             assert mirror.value(stripe, location, None) == expected
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.slow
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_generic_events_dispatch_from_each_goods_native_monthly_hook(target, good):
     situation = fields(fields(parse(read(target, SITUATIONS)))[f"sol_obs_{good}"])
@@ -454,7 +477,7 @@ def test_generic_events_dispatch_from_each_goods_native_monthly_hook(target, goo
     assert not mirror.conditions(fields(dispatch)["limit"], country, None)
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_generic_event_namespace_and_static_modifier_inventory(target):
     assert parse(read(target, GENERIC_EVENTS))[0] == ("namespace", "=", "sol_obs_gen")
     assert [key for key, _, _ in parse(read(target, GENERIC_EVENTS))[1:]] == [
@@ -467,7 +490,7 @@ def test_generic_event_namespace_and_static_modifier_inventory(target):
     }
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_market_surge_goods_demands(target):
     demands = "\n".join(
         f"sol_obs_{good}_market_surge = {{ {good} = 10 hidden = yes category = special_demands }}"
@@ -477,7 +500,7 @@ def test_market_surge_goods_demands(target):
         demands + "\nsol_obs_tobacco_bootstrap = { tobacco = 20 category = special_demands }")
 
 
-@pytest.mark.parametrize("target", trial.TARGETS)
+@pytest.mark.parametrize("target", ("stable", "sol_obsession_trial"))
 def test_tobacco_bootstrap_is_packaged_with_runtime_and_bilingual_demand(target):
     demand = fields(parse(read(target, GOODS_DEMAND)))["sol_obs_tobacco_bootstrap"]
     assert fields(demand) == {"tobacco": "20", "category": "special_demands"}
@@ -504,7 +527,7 @@ def assert_option_societal_shifts(mirror, actual, original, changes):
         assert mirror.societal_value_changes == expected
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_all_generic_event_triggers_illustrations_and_options(target, good):
     hot = f"sol_obs_display_hot20_share_{good}"
@@ -612,7 +635,7 @@ def test_all_generic_event_triggers_illustrations_and_options(target, good):
             assert_option_societal_shifts(mirror, option, original, changes.get((number, letter), ()))
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("language", ("english", "simp_chinese"))
 def test_generic_event_localization_covers_every_reference(target, language):
     file = "SOL_obs_generic_events"
@@ -648,7 +671,7 @@ def test_generic_event_localization_covers_every_reference(target, language):
     assert loc.keys() == required
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_legacy_pulse_delegates_to_independent_human_country_rolls(target):
     source = parse(read(target, LEGACY_ON_ACTIONS))
     assert source[:1] == parse("four_yearly_country_pulse = { on_actions = { sol_obs_legacy_pulse } }")
@@ -703,7 +726,7 @@ def test_legacy_pulse_delegates_to_independent_human_country_rolls(target):
         # Keep this cooldown active while checking the other goods.
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_legacy_event_types_illustrations_cooldowns_and_options(target):
     def satisfaction(estate, constant):
         return f"add_estate_satisfaction = {{ type = estate_type:{estate}_estate value = {constant} }}"
@@ -765,7 +788,7 @@ def test_legacy_event_types_illustrations_cooldowns_and_options(target):
     assert all("sol_obs_legacy" not in name for name in fields(parse(read(target, MODIFIERS))))
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("language", ("english", "simp_chinese"))
 def test_legacy_localization_covers_every_event_and_option(target, language):
     file = "SOL_obs_legacy_events"
@@ -786,7 +809,7 @@ def test_legacy_localization_covers_every_event_and_option(target, language):
     assert all(bool(re.search(r"[\u4e00-\u9fff]", value)) == (language == "simp_chinese") for value in loc.values())
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_situation_effects_and_localization_registrations(target):
     effects = parse(read(target, SITUATION_EFFECTS))
     registrations = parse(read(target, EFFECT_LOCALIZATION))
@@ -860,7 +883,7 @@ def test_situation_effects_and_localization_registrations(target):
                     assert verbs[language == "simp_chinese"] in text.lower()
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_event_files_have_no_inline_stance_pulse_or_policy_clear(target):
     obsolete = r"SOL_OBS_EV_TT_(?:STANCE_UP|STANCE_DOWN|CAPITAL_HEAT|IGNORE)"
     for path in (EVENTS, GENERIC_EVENTS):
@@ -874,6 +897,7 @@ def test_event_files_have_no_inline_stance_pulse_or_policy_clear(target):
                 assert "[sol_obs_stance|e]" not in translations[f"{event_id}.{choice}.tt"]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(("args", "expected"), [
     (("--task", "Refactor Obsession event effects"), 1),
     (("--task", "Adjust post-settlement Obsession legacy events"), 1),
@@ -950,7 +974,7 @@ def test_generic_event_delayed_trigger_and_shared_effects(good):
     assert "sol_obs_dose" not in mirror.local
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_actions_have_complete_registrations_and_localization(target):
     actions = fields(parse(read(target, ACTIONS)))
     lists = fields(parse(read(target, AI_LISTS)))
@@ -1027,7 +1051,7 @@ def test_actions_have_complete_registrations_and_localization(target):
         assert len([key for key in keys if key.startswith("PERFORM_sol_obs_")]) == 45
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_panels_use_native_read_only_widgets(target, good):
     source = read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui")
@@ -1119,7 +1143,7 @@ def test_panels_use_native_read_only_widgets(target, good):
     assert icon.read_bytes()[:4] == b"DDS "
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_observer_panel_uses_situation_scope_and_gates_country_bindings(target, good):
     source = read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui")
@@ -1170,7 +1194,7 @@ def test_observer_panel_uses_situation_scope_and_gates_country_bindings(target, 
             assert situation_values.findall(years) == [f"sol_obs_display_sit_years_{commodity}"]
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, good):
     panel, = parse_script(read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui"))
@@ -1294,7 +1318,7 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
             assert strings[key].endswith(period) and "\\n" not in strings[key]
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_situation_cards_center_the_same_content_width(target, good):
     panel, = parse_script(read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui"))
@@ -1313,7 +1337,7 @@ def test_situation_cards_center_the_same_content_width(target, good):
             assert content_props["name"] == f"sol_obs_outcome_track_{good}"
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_horizontal_policy_card_uses_native_action_buttons(target, good):
     panel, = parse_script(read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui"))
@@ -1385,7 +1409,7 @@ def test_horizontal_policy_card_uses_native_action_buttons(target, good):
         assert labels[0]["default_format"] == "#tooltip_label"
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_spread_market_card_twin_rings_and_legends(target, good):
     panel, = parse_script(read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui"))
@@ -1489,7 +1513,7 @@ def test_spread_market_card_twin_rings_and_legends(target, good):
         assert "tooltipwidget" not in props(wrap)
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_stance_track_layers_bipolar_bars_behind_medallions(target, good):
     source = read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui")
@@ -1609,7 +1633,7 @@ def test_stance_track_layers_bipolar_bars_behind_medallions(target, good):
             assert label["default_format"] == style
 
 
-@pytest.mark.parametrize("target", trial.TARGETS)
+@pytest.mark.parametrize("target", ("stable", "sol_obsession_trial"))
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_policy_cleanup_is_self_contained(target, good):
     mirror = Mirror()
@@ -1691,7 +1715,7 @@ def test_global_wave_ends_after_consecutive_quiet_months_and_resolves_stragglers
     assert not mirror.conditions(situation["can_start"], world, None)
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_tobacco_old_world_arrival_restarts_the_situation_clocks(target):
     mirror = situation_mirror(target)
     situation = fields(fields(parse(read(target, SITUATIONS)))["sol_obs_tobacco"])
@@ -1720,7 +1744,7 @@ def test_tobacco_old_world_arrival_restarts_the_situation_clocks(target):
     assert mirror.conditions(outcome_trigger, world, None)
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_tobacco_wave_subsides_tooltip_describes_the_old_world_gate(target):
     key = "SOL_OBS_TOBACCO_WAVE_SUBSIDES_TT"
     assert localized(target, "english")[key] == (
@@ -1732,7 +1756,7 @@ def test_tobacco_wave_subsides_tooltip_describes_the_old_world_gate(target):
     )
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_policy_switches_apply_only_state_and_modifiers(target, good):
     mirror = situation_mirror(target)
@@ -1816,7 +1840,7 @@ def test_unlatched_policy_retires_when_capital_heat_falls_below_visibility(good)
     assert f"sol_obs_outcome_{good}" not in country.variables
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good", trial.GOODS)
 @pytest.mark.parametrize("policy,monthly", [(None, 0.00004), (0, 0.00004), (-1, -0.00045), (1, 0.00051)])
 def test_tiny_border_spark_moves_stance_without_latching_or_settling(target, good, policy, monthly):
@@ -1846,6 +1870,7 @@ def test_tiny_border_spark_moves_stance_without_latching_or_settling(target, goo
     assert {wave, months, outcome}.isdisjoint(country.variables)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("good", trial.GOODS)
 @pytest.mark.parametrize("code", [-1, 1])
 @pytest.mark.parametrize("already_at_threshold", [False, True])
@@ -1895,7 +1920,7 @@ def test_threshold_settles_and_removes_temporary_modifiers_with_heat(good, code)
     assert policy not in country.variables and country.modifiers == {demand: 1}
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_baptism_of_coffee_requires_rome_market_stock_or_european_catholic_heat(target):
     mirror = situation_mirror(target)
     baptism = fields(fields(parse(read(target, HISTORICAL_EVENTS)))["sol_obs_dhe.1"])["trigger"]
@@ -1928,6 +1953,7 @@ def test_baptism_of_coffee_requires_rome_market_stock_or_european_catholic_heat(
     assert mirror.conditions(baptism, papacy, None)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("good", trial.GOODS)
 @pytest.mark.parametrize("outcome_month", [None, 20])
 @pytest.mark.parametrize("residue", ["policy", "promote_mod", "restrict_mod", "wave_demand_mod"])
@@ -1986,6 +2012,7 @@ def test_country_visibility_and_action_potential_use_same_local_window(good):
     expect(True)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_policy_spread_multipliers_compose_with_drink_pivots_and_stay_out_of_trial(good):
     mirror = situation_mirror()
@@ -2057,7 +2084,7 @@ def test_stance_drift_multiplies_spread_by_the_sum_of_attitude_rows(
         assert country.variables["sol_obs_stance_coffee"] == pytest.approx(stance + 3 * drift)
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_wine_background_only_affects_tea_culture_resistance(target, good):
     mirror = situation_mirror(target=target)
@@ -2069,7 +2096,7 @@ def test_wine_background_only_affects_tea_culture_resistance(target, good):
     assert mirror.resolve(f"sol_obs_stance_culture_{good}", country, None) == 0
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_stance_display_components_require_land_heat_and_an_unsettled_outcome(target, good):
     mirror = situation_mirror(target, fixed_point=True, age=3)
@@ -2109,7 +2136,7 @@ def test_stance_display_components_require_land_heat_and_an_unsettled_outcome(ta
             assert mirror.resolve(f"sol_obs_display_stance_{part}_{good}", scope, None) == 0
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_societal_value_stance_and_ai_score(target, good):
     mirror = situation_mirror(target, fixed_point=True)
@@ -2181,7 +2208,8 @@ def test_ai_roll_uses_ten_equal_buckets_and_persists_after_visibility_gap(good):
     pytest.fail(f"Missing AI roll for {good}")
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.slow
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good,tag,culture,incumbent,muslim,producer,wine,bias", [
     ("coffee", "MAM", None, 0, False, False, False, 40),
     ("coffee", "YEM", "arabic", 0, False, False, False, 40),
@@ -2250,7 +2278,7 @@ def test_ai_only_favors_its_target_policy_with_influence_before_settlement(good,
     assert ai_weights() == dict.fromkeys(weights, -100)
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good,rival,event_id", [("tea", "coffee", "sol_obs_tea_pivot.1"),
                                                  ("coffee", "tea", "sol_obs_tea_pivot.2")])
 @pytest.mark.parametrize("choice", ["a", "b"])
@@ -2346,7 +2374,7 @@ def test_drink_pivot_offers_one_delayed_event_and_applies_only_the_chosen_option
     assert "sol_obs_tea_pivot_offered" not in country.variables
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good,rival", [("tea", "coffee"), ("coffee", "tea")])
 @pytest.mark.parametrize("incumbent_strength,outcome,pivots", [
     ("obsession", None, True), ("tradition", None, False),
@@ -2375,7 +2403,7 @@ def test_pivot_offer_accepts_incumbent_strength_and_respects_challenger_outcome(
     assert bool(mirror.queued_events) == pivots
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("rejected,rival", [("coffee", "tea"), ("tea", "coffee")])
 @pytest.mark.parametrize("update_rejected", [False, True])
 def test_drink_update_heals_rejected_incumbent_before_pivot_and_acquisition(
@@ -2395,7 +2423,7 @@ def test_drink_update_heals_rejected_incumbent_before_pivot_and_acquisition(
     assert country.variables["sol_obs_incumbent_since"] == 121
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("hot,outcome,rival_outcome,origin,keeps_tea", [
     (3, None, None, False, False),
     (4, None, None, False, True),
@@ -2426,7 +2454,7 @@ def test_drink_update_clears_only_invalid_incumbents(target, hot, outcome, rival
     assert country.variables["sol_obs_cap_coffee"] == (.3 if keeps_tea else 1)
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good,origin,stance,keeps_incumbent", [
     ("coffee", True, 0, False),
     ("tea", False, 0, False),
@@ -2454,7 +2482,7 @@ def test_resolving_tradition_or_rejection_updates_incumbent(target, good, origin
         assert "sol_obs_incumbent" not in country.variables
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("rival_outcome,origin,promotes", [(None, False, True), (1, False, False), (0, True, False)])
 def test_coffee_obsession_promotes_before_fatigue_saturation(target, rival_outcome, origin, promotes):
     mirror = situation_mirror(target)
@@ -2479,6 +2507,7 @@ def test_coffee_obsession_promotes_before_fatigue_saturation(target, rival_outco
     assert capital.variables["sol_obs_f_coffee"] == (7 if promotes else 100)
 
 
+@pytest.mark.slow
 def test_observer_package_has_no_situation_symbols_or_event_dependency():
     files = trial.generated_files()
     observer_code = "\n".join(data.decode("utf-8-sig") for path, data in files.items() if path.endswith(".txt"))
@@ -2519,6 +2548,7 @@ def test_quarterly_totals_reset_and_coffee_origin_flag_requires_active_origin(ha
         assert [mirror.globals[f"sol_obs_{field}_{good}"] for field in trial.WORLD_COUNTERS] == [2, 1, 1]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_display_values_distinguish_pending_from_tradition(good):
     mirror = Mirror()
@@ -2582,7 +2612,7 @@ def test_country_display_values_keep_defensive_defaults(good, monkeypatch):
             assert mirror.resolve(name, None, None) == defaults.get(name, 0), name
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_world_display_values_read_globals_from_situation_scope(target, good):
     mirror = situation_mirror(target)
@@ -2656,7 +2686,7 @@ def test_display_values_guard_reads_and_normalize_spread(good):
     assert display("hot45_share") == 0
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_stance_spread_guards_and_clamps_counts_before_dividing(target):
     source = read(target, VALUES)
     assert not re.search(r"sol_obs_spread_\d+_threshold", source)
@@ -2674,7 +2704,7 @@ def test_stance_spread_guards_and_clamps_counts_before_dividing(target):
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_spread_and_fashion_multiplier_fixed_point_boundaries(target, good):
     mirror = situation_mirror(target, fixed_point=True)
     hot20_var, hot45_var, outcome_var = (f"sol_obs_{field}_{good}" for field in ("hot20", "hot45", "outcome"))
@@ -2713,7 +2743,7 @@ def test_spread_and_fashion_multiplier_fixed_point_boundaries(target, good):
         assert mirror.resolve(f"sol_obs_stance_spread_{good}", country, None) == float(spread)
 
 
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 @pytest.mark.parametrize("language,title", [
     ("english", "Fashion Demand Multiplier"),
     ("simp_chinese", "风尚需求倍率"),
@@ -2726,8 +2756,9 @@ def test_fashion_multiplier_tooltip_localization(target, language, title):
     assert re.findall(r"\[sol_obs_(\w+)\|e\]", demand) == ["wave", *MEDALLION_STATES]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("good", trial.GOODS)
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_capital_market_values_guard_scopes_and_fill_idle_slice(target, good, monkeypatch):
     mirror = Mirror(fixed_point=True)
     source = read(target, VALUES)
@@ -2808,7 +2839,7 @@ def test_capital_market_values_guard_scopes_and_fill_idle_slice(target, good, mo
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
-@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("target", ("stable",))
 def test_display_stance_thresholds_and_bar_clamps(target, good):
     mirror = Mirror(fixed_point=True)
     mirror.values.update(fields(parse(read(target, VALUES))))

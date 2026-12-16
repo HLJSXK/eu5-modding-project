@@ -12,6 +12,8 @@ import unittest
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 from sol_living_standard_source import (ESTATES, SOL_ONLY_TOKENS, FEEDBACK_MODIFIERS,
                                         FLAT_MODIFIER, PERCENT_MODIFIER, BUILDING_SOURCES,
                                         public_name, render_effects, render_values,
@@ -130,6 +132,7 @@ def mentions_sol(node):
 
 
 class LivingStandardTests(unittest.TestCase):
+    @pytest.mark.slow
     def test_native_flat_and_percent_formula_and_floors(self):
         # x, flat contributions, percent contributions, expected SOL.
         for x, flat, percent, expected in (
@@ -230,6 +233,7 @@ class LivingStandardTests(unittest.TestCase):
                 for field in icon.value:
                     self.assertTrue((roots[0] / "main_menu" / field.value).is_file())
 
+    @pytest.mark.slow
     def test_feedback_boundaries_and_native_units(self):
         runtime = LivingStandardRuntime()
         modifiers = {n.key: {c.key: c.value for c in n.value}
@@ -285,6 +289,7 @@ class LivingStandardTests(unittest.TestCase):
                 if 'sol_total' not in name and name != 'sol_location_sol':
                     self.assertEqual(place.variables[name], value, name)
 
+    @pytest.mark.slow
     def test_feedback_uses_existing_apply_pass_and_cleanup_paths(self):
         for target in BASE_TARGETS:
             effects = {node.key: node.value for _, node in effects_of(target)}
@@ -424,6 +429,7 @@ class LivingStandardTests(unittest.TestCase):
         for place, old in zip(country.locations, powers):
             self.assertAlmostEqual(place.variables["sol_location_liquid_funds"] / place.variables["sol_location_base_total_spending"], old / 2)
 
+    @pytest.mark.slow
     def test_sol_surfaces_never_format_amounts_as_percent_or_subtract_one(self):
         for target in ALL_TARGETS:
             for path in (ROOT / "src" / target).rglob("*"):
@@ -435,6 +441,7 @@ class LivingStandardTests(unittest.TestCase):
                         self.assertNotRegex(binding, r"\|[^\]]*%", str(path))
                         self.assertNotIn("Subtract_CFixedPoint", binding, str(path))
 
+    @pytest.mark.slow
     def test_demand_path_never_reads_living_standard(self):
         for target in ALL_TARGETS:
             for path, effect in effects_of(target):
@@ -449,6 +456,7 @@ class LivingStandardTests(unittest.TestCase):
                             with self.subTest(target=target, variable=name):
                                 self.assertFalse(mentions_sol(node), f"{path}: {name} reads SOL")
 
+    @pytest.mark.slow
     def test_location_sol_is_the_last_step_of_the_demand_pass(self):
         for target in BASE_TARGETS:
             effects = {node.key: node.value for _, node in effects_of(target)}
@@ -475,6 +483,7 @@ class LivingStandardTests(unittest.TestCase):
                 self.assertEqual(found, calls, name)
                 self.assertFalse(any(mentions_sol(n) for n in effects[name]), name)
 
+    @pytest.mark.slow
     def test_script_values_keep_demand_and_sol_apart(self):
         for target in ALL_TARGETS:
             folder = ROOT / "src" / target / "in_game/common/script_values"

@@ -14,6 +14,8 @@ from tempfile import TemporaryDirectory
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'ai_gui_assessment/renderer'))
 from pdx import parse
@@ -582,6 +584,7 @@ def assert_performance_registration(test, effects, gui):
 
 
 class SubstitutionTests(unittest.TestCase):
+    @pytest.mark.slow
     def test_performance_settings_and_effective_gates(self):
         common = ROOT / 'src/stable/in_game/common'
         assert_performance_registration(self,
@@ -608,6 +611,7 @@ class SubstitutionTests(unittest.TestCase):
                                     expected = expected and rt.enabled and rt.master
                                 self.assertEqual(rt.condition(trigger, country), expected)
 
+    @pytest.mark.slow
     def test_packaged_external_scratch_has_only_refresh_local_readers(self):
         targets = ('stable', 'sol_standalone', 'sol_pp_compatibility_submod',
                    'sol_mnt_compatibility_submod', 'sol_jtg_compatibility_submod')
@@ -655,6 +659,7 @@ class SubstitutionTests(unittest.TestCase):
             self.assertEqual(price_weight(boundary-.00001), below)
             self.assertEqual(price_weight(boundary+.00001), above)
 
+    @pytest.mark.slow
     def test_generated_neutral_overlap_and_cleanup(self):
         rt, country, loc = self.fixture(dict.fromkeys(CORE, 1))
         rt.run('sol_refresh_country_substitution', country)
@@ -672,6 +677,7 @@ class SubstitutionTests(unittest.TestCase):
         rt.run('sol_clear_country_substitution', country)
         self.assertFalse(country.variables)
 
+    @pytest.mark.slow
     def test_generated_overlap_matches_independent_response(self):
         weights = dict.fromkeys(CORE, 1)
         weights.update(cloth=.5, lumber=.25, wine=2, fish=1.5)
@@ -682,6 +688,7 @@ class SubstitutionTests(unittest.TestCase):
         expected = response(weights, active, pop='nobles')
         for good in CORE: self.assertAlmostEqual(country.variables['sol_sub_multiplier_' + good], expected[good])
 
+    @pytest.mark.slow
     def test_generated_two_markets_and_no_self_accumulation(self):
         rt, country, loc = self.fixture({'cloth': .5, 'leather': 1}, {'cloth': -.75})
         loc2 = Scope('location', market=rt.market({'cloth': 2, 'leather': 1}), owner=country, pops={'nobles': 5})
@@ -705,6 +712,7 @@ class SubstitutionTests(unittest.TestCase):
         self.assertFalse(any(k.startswith('sol_sub_') or k.startswith('sol_substitute_') for k in country.variables))
         self.assertEqual(country.variables['sol_good_effective_cloth'], .25)
 
+    @pytest.mark.slow
     def test_no_supply_single_member_zero_external_and_empty_country(self):
         rt, country, loc = self.fixture({'cloth': .5}, {'cloth': -1.5})
         rt.run('sol_refresh_country_substitution', country)
@@ -722,6 +730,7 @@ class SubstitutionTests(unittest.TestCase):
         self.assertEqual(aggregate([{'a': 1}, {'a': 1}], [{'a': .5}, {'a': 1.5}])['a'], 1)
         self.assertEqual(aggregate([{'a': 0}], [{'a': 2}])['a'], 1)
 
+    @pytest.mark.slow
     def test_generated_tier_boundaries_and_map_overwrite(self):
         rt, country, loc = self.fixture({'cloth': 1})
         rt.effects['tier'] = parse('\n'.join(market_details('cloth', ['nobles'])))
@@ -735,6 +744,7 @@ class SubstitutionTests(unittest.TestCase):
         rt.run('tier', loc.market)
         self.assertEqual(rt.maps[('sol_market_good_spending_nobles_cloth', id(loc.market))], 0)
 
+    @pytest.mark.slow
     def test_generated_location_effective_factor_once_and_shared_market(self):
         rt, country, loc = self.fixture({'cloth': .5, 'leather': 1}, {'cloth': -.75})
         other = Scope('country', external={'cloth': .5}, locations=[])
@@ -756,6 +766,7 @@ class SubstitutionTests(unittest.TestCase):
         spending = rt.measure_unit_spending(loc)
         self.assertEqual(spending['nobles'], 0)
 
+    @pytest.mark.slow
     def test_periodic_refresh_rebuilds_market_population_and_external_inputs(self):
         rt, country, loc = self.fixture({'cloth': .5, 'leather': 1})
         rt.run('sol_refresh_country_substitution', country)
@@ -780,6 +791,7 @@ class SubstitutionTests(unittest.TestCase):
         self.assertFalse(country.variables)
         self.assertEqual(rt.auto_strength('cloth', country), 0)
 
+    @pytest.mark.slow
     def test_hud_goods_cache_discards_stale_slots_and_missing_data(self):
         rt = Runtime(self.rows)
         country = Scope('country', variables={'sol_substitute_initialized': 1})
@@ -803,6 +815,7 @@ class SubstitutionTests(unittest.TestCase):
         rt.run('sol_clear_country_substitution', country)
         self.assertFalse(country.variables)
 
+    @pytest.mark.slow
     def test_missing_supply_and_pp_frozen_goods(self):
         rt, country, loc = self.fixture({'cloth': .5, 'leather': 1})
         rt.maps[('sol_market_consumes_leather', id(loc.market))] = 0
@@ -818,6 +831,7 @@ class SubstitutionTests(unittest.TestCase):
         spending = pp.measure_unit_spending(loc)
         self.assertEqual(spending['nobles'], 3)
 
+    @pytest.mark.slow
     def test_commoner_condiments_substitute_with_no_sugar(self):
         for pops in ({'peasants': 100}, {'laborers': 100}, {'soldiers': 100},
                      {'nobles': 1, 'laborers': 30, 'peasants': 60, 'soldiers': 9}):
@@ -836,6 +850,7 @@ class SubstitutionTests(unittest.TestCase):
                     self.assertAlmostEqual(country.variables['sol_sub_multiplier_' + good], expected)
                 self.assertAlmostEqual(country.variables['sol_sub_multiplier_sugar'], 1)
 
+    @pytest.mark.slow
     def test_unsubscribed_groups_do_not_change_overlap_response(self):
         rt, country, loc = self.fixture(dict.fromkeys(CORE, 1) | {'wine': 2})
         loc.pops = {'laborers': 100}
@@ -850,6 +865,7 @@ class SubstitutionTests(unittest.TestCase):
         for good in ('tea', 'coffee', 'cocoa', 'fine_cloth', 'incense'):
             self.assertNotIn('sol_sub_size_' + good, country.variables)
 
+    @pytest.mark.slow
     def test_size_dead_zone_matches_native_scale_effective_and_unit_spending(self):
         rt, country, loc = self.fixture({'cloth': 1})
         # Execute the emitted per-good publication block on exact signed boundary
@@ -880,6 +896,7 @@ class SubstitutionTests(unittest.TestCase):
                     spending = rt.measure_unit_spending(loc)
                     self.assertAlmostEqual(spending['nobles'], 10*(magnitude + size))
 
+    @pytest.mark.slow
     def test_engel_targets_and_published_sizes_across_prices_and_shortages(self):
         # The current beta algorithm observes fixed-reference targets. The old
         # fixed-money/identity contract is recorded in test_sol_substitution_budget.
@@ -905,6 +922,7 @@ class SubstitutionTests(unittest.TestCase):
                     self.assertAlmostEqual(country.variables['sol_good_effective_'+good], 1+external+delta)
                 self.assertFalse(rt.local_context)
 
+    @pytest.mark.slow
     def test_location_spending_matches_country_adjusted_market_basket(self):
         rt, country, loc = self.fixture(dict.fromkeys(CORE, 1) | {'wine': 2})
         rt.run('sol_refresh_country_substitution', country)
@@ -1003,6 +1021,7 @@ class SubstitutionTests(unittest.TestCase):
         self.assertNotIn('sol_market_substitute_weight', country)
         self.assertNotIn('blockoverride \"sol_good_tooltip\"', location)
 
+    @pytest.mark.slow
     def test_substitution_display_lifecycle(self):
         rt, country, loc = self.fixture({'cloth': .5, 'leather': 1})
         self.assertEqual(rt.value('sol_substitute_status_display', country), 1)
@@ -1031,6 +1050,7 @@ class SubstitutionTests(unittest.TestCase):
         self.assertAlmostEqual(d['a'], 2/3)
         self.assertAlmostEqual(d['b'], 4/3)
 
+    @pytest.mark.slow
     def test_interface_coverage_and_packaging(self):
         types = (ROOT / '.eu5-base/reference_game_files/game/main_menu/common/modifier_type_definitions/00_modifier_types.txt').read_text(encoding='utf-8-sig')
         for good in CORE: self.assertRegex(types, rf'(?m)^global_{good}_pop_demand\s*=')

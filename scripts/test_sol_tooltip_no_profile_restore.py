@@ -6,6 +6,9 @@ from pathlib import Path
 from copy import deepcopy
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+import pytest
+
 from test_sol_substitution import parse,Scope
 import test_sol_beta_engel_diagnostic as beta_helpers
 import test_sol_engel_runtime as engel_helpers
@@ -15,6 +18,7 @@ ROOT=Path(__file__).resolve().parents[1]
 BEFORE=ROOT/'docs/analysis/engel_tooltips_no_profile_restore_20261118/before_generated'
 
 class TooltipRestoreTests(unittest.TestCase):
+    @pytest.mark.slow
     def test_five_targets_economic_state_matches_pre_restore(self):
         helper=beta_helpers.BetaEngelDiagnosticTests()
         for target in ('stable','sol_standalone','sol_pp_compatibility_submod','sol_mnt_compatibility_submod','sol_jtg_compatibility_submod'):
@@ -59,6 +63,7 @@ class TooltipRestoreTests(unittest.TestCase):
                                                       for estate in supported))
                 engel_helpers.EngelTests().assert_sorted_goods(current,a)
 
+    @pytest.mark.slow
     def test_old_display_schema_is_rejected_but_pp_remains_ready(self):
         rt,c,l,m=engel_helpers.EngelTests().fixture();rt.run('sol_solve_country_pop_demand',c)
         for scope in (c,l):
@@ -72,6 +77,7 @@ class TooltipRestoreTests(unittest.TestCase):
         rt.run('sol_solve_country_pop_demand',c)
         self.assertEqual(rt.value('sol_engel_target_goods_ready_display',c),1)
 
+    @pytest.mark.slow
     def test_actual_local_country_rows_expand_their_attached_children(self):
         from gui import GuiDB,Expander,collect_files
         from engine import Engine
@@ -104,6 +110,7 @@ class TooltipRestoreTests(unittest.TestCase):
             self.assertIn(f"{values['sol_engel_nobles_sum_display']:.2f}",engine.text_of(budget))
             self.assertGreater(values['sol_pp_nobles_y_display'],0)
 
+    @pytest.mark.slow
     def test_actual_base_plus_jtg_hud_nested_tooltip(self):
         import gen_sol_jtg_compat as jtg
         rows=jtg._combined_good_rows(jtg._load_rows());rt=EngelRuntime(rows)

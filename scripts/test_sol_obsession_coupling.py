@@ -15,6 +15,7 @@ from test_sol_obsession_trial import mirror_country, parse as parse_obsession
 from test_sol_substitution import Runtime, Scope, parse
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("target", ["stable", "sol_standalone"])
 @pytest.mark.parametrize("good,peer", [("coffee", "cocoa"), ("tea", "cocoa"), ("tobacco", "beer")])
 def test_wave_demand_multiplies_market_response_and_has_a_fashion_only_readout(target, good, peer):
@@ -62,6 +63,7 @@ def test_wave_demand_multiplies_market_response_and_has_a_fashion_only_readout(t
         assert mirror.resolve(readout, actor, None) == pytest.approx(1 + bonus)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("target", ["stable", "sol_standalone"])
 @pytest.mark.parametrize("good,rival,event_id", [("tea", "coffee", "sol_obs_tea_pivot.1"),
                                                  ("coffee", "tea", "sol_obs_tea_pivot.2")])
@@ -100,7 +102,7 @@ def test_capital_pivot_changes_native_wave_demand_in_the_sol_solve(target, good,
 
 
 @pytest.mark.parametrize("good", GOODS)
-@pytest.mark.parametrize("target", ["stable", "sol_standalone"])
+@pytest.mark.parametrize("target", ["stable"])
 @pytest.mark.parametrize("outcome,suffix,factor", [(-1, "rejection", .5), (0, None, 1.), (1, "obsession", 2.)])
 def test_settlement_and_legacy_outcomes_keep_permanent_native_demand(good, target, outcome, suffix, factor):
     mirror = situation_mirror(target)
@@ -157,6 +159,7 @@ def test_empty_country_clears_an_unresolved_wave_and_readout_guards_context(good
     assert mirror.resolve(readout, actor, None) == 1
 
 
+@pytest.mark.slow
 def test_native_demand_reaches_solver_and_raw_spending_closes_to_funds():
     runtime, country, location, market = test_sol_engel_runtime.EngelTests().fixture(y=1.)
     packaged = read("stable", "in_game/common/scripted_effects/C_SOL_substitution.txt")
