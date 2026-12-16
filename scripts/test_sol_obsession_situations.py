@@ -1779,7 +1779,7 @@ def test_policy_switches_apply_only_state_and_modifiers(target, good):
     assert available() == {"restrict", "ignore"}
     actor.variables[hot] = 1
     mirror.values[f"sol_obs_affinity_{good}"] = "1"
-    promoted_stance = 10 + 3 * (0.24 * (0.5 + 1.6))
+    promoted_stance = 10 + 3 * (0.12 * (0.25 + 2.6))
     mirror.effect("sol_obs_update_country", actor)
     assert actor.variables[stance] == pytest.approx(promoted_stance)
     demand = f"sol_obs_{good}_wave_demand_mod"
@@ -1818,7 +1818,7 @@ def test_unlatched_policy_retires_when_capital_heat_falls_below_visibility(good)
 
 @pytest.mark.parametrize("target", situations.TARGETS)
 @pytest.mark.parametrize("good", trial.GOODS)
-@pytest.mark.parametrize("policy,monthly", [(None, 0.00018), (0, 0.00018), (-1, -0.00061), (1, 0.00075)])
+@pytest.mark.parametrize("policy,monthly", [(None, 0.00004), (0, 0.00004), (-1, -0.00045), (1, 0.00051)])
 def test_tiny_border_spark_moves_stance_without_latching_or_settling(target, good, policy, monthly):
     mirror = situation_mirror(target, fixed_point=True)
     country = Scope(num_locations=1000)
@@ -1860,7 +1860,7 @@ def test_stance_settles_at_threshold_without_a_latched_domestic_wave(good, code,
     locations[0].variables[heat] = 1.07
     locations[0].variables[fatigue] = 42
     locations[-1].variables[heat] = 20
-    start, direction = (100, -code) if already_at_threshold else (99.99, code)
+    start, direction = (100, -code) if already_at_threshold else (99.995, code)
     country.variables.update({stance: start * code, policy: direction, hot: 1})
 
     mirror.effect(f"sol_obs_update_country_{good}", country)
@@ -2040,14 +2040,14 @@ def test_stance_drift_multiplies_spread_by_the_sum_of_attitude_rows(
     country.variables.update(sol_obs_hot20_coffee=hot, sol_obs_hot45_coffee=deep, sol_obs_incumbent=incumbent)
     if policy is not None:
         country.variables["sol_obs_policy_coffee"] = policy
-    spread = (0.24 * hot + 0.12 * deep) / 100
-    policy_modifier = {-1: -2.2, 1: 1.6}.get(policy, 0)
+    spread = (0.12 * hot + 0.06 * deep) / 100
+    policy_modifier = {-1: -2.8, 1: 2.6}.get(policy, 0)
     for stance, traditionalism, values in ((40, 0, 0), (-40, 0, 0), (40, 100, 0.4)):
         country.variables["sol_obs_stance_coffee"] = stance
         country.links["societal_value:traditionalist_vs_innovative"] = traditionalism
-        drift = spread * (0.5 + policy_modifier + market + culture + values)
+        drift = spread * (0.25 + policy_modifier + market + culture + values)
         for field, expected in {
-            "spread": spread, "base": 0.5, "policy": policy_modifier, "market": market,
+            "spread": spread, "base": 0.25, "policy": policy_modifier, "market": market,
             "culture": culture, "values": values, "drift": drift,
         }.items():
             assert mirror.resolve(f"sol_obs_display_stance_{field}_coffee", country, None) == pytest.approx(
@@ -2086,7 +2086,7 @@ def test_stance_display_components_require_land_heat_and_an_unsettled_outcome(ta
         "sol_obs_incumbent": 2 if good == "coffee" else 1,
     })
     parts = ("spread", "market", "culture", "values")
-    expected = (0.1068, -0.6, -1.6 if good in trial.DRINKS else -0.6, 0.425)
+    expected = (0.0534, -0.6, -1.6 if good in trial.DRINKS else -0.6, 0.425)
     for part, value in zip(parts, expected):
         assert mirror.resolve(f"sol_obs_stance_{part}_{good}", country, None) == pytest.approx(value)
         assert mirror.resolve(f"sol_obs_display_stance_{part}_{good}", country, None) == pytest.approx(value)
@@ -2181,26 +2181,34 @@ def test_ai_roll_uses_ten_equal_buckets_and_persists_after_visibility_gap(good):
     pytest.fail(f"Missing AI roll for {good}")
 
 
+@pytest.mark.parametrize("target", situations.TARGETS)
 @pytest.mark.parametrize("good,tag,culture,incumbent,muslim,producer,wine,bias", [
-    ("coffee", "YEM", None, 0, False, False, False, 45),
-    ("coffee", None, "iranian", 0, False, False, False, 45),
-    ("coffee", "PAP", None, 0, False, False, False, -25),
-    ("coffee", "FRA", None, 2, False, False, False, 20),
+    ("coffee", "MAM", None, 0, False, False, False, 40),
+    ("coffee", "YEM", "arabic", 0, False, False, False, 40),
+    ("coffee", None, "german", 0, False, False, False, 15),
+    *(("coffee", None, group, 0, False, False, False, 0) for group in ("iranian", "netherlandish")),
+    ("coffee", "PAP", None, 2, False, False, False, -25),
+    ("coffee", "FRA", "french", 2, False, False, False, 15),
     ("tea", "KOR", None, 0, False, False, False, 45),
-    *(("tea", tag, None, 0, False, False, False, 45) for tag in ("GBR", "QNG", "RUS", "NED")),
-    ("tea", None, "jurchen", 1, False, False, False, 25),
+    *(("tea", tag, None, 0, False, False, False, 45) for tag in ("GBR", "QNG", "RUS", "NED", "MOR")),
+    ("tea", "QNG", "jurchen", 1, False, False, True, 25),
+    ("tea", None, "jurchen", 1, False, False, False, 15),
+    ("tea", None, "iranian", 0, False, False, False, 35),
     ("tea", None, None, 0, False, False, True, -20),
-    ("tobacco", "ENG", None, 0, False, False, False, -10),
+    ("tobacco", "ENG", "british", 0, False, False, False, -10),
     *(("tobacco", tag, None, 0, False, False, False, -10) for tag in ("GBR", "QNG", "RUS")),
     ("tobacco", "TUR", None, 0, True, False, False, -20),
     ("tobacco", None, None, 0, True, False, False, -10),
-    *(("tobacco", tag, None, 0, False, False, False, 45) for tag in ("SPA", "NED")),
-    ("tobacco", None, "iberian", 0, False, False, False, 45),
-    ("tobacco", None, "japanese", 0, False, True, False, 35),
-    ("tobacco", None, None, 0, False, True, False, 45),
+    *(("tobacco", tag, None, 0, False, False, False, 40) for tag in ("SPA", "NED")),
+    ("tobacco", "POR", "iberian", 0, True, True, False, 30),
+    ("tobacco", None, "iberian", 0, False, True, False, 20),
+    ("tobacco", None, "iberian", 0, False, False, False, 20),
+    ("tobacco", None, "japanese", 0, False, True, False, 10),
+    ("tobacco", None, None, 0, False, True, False, 20),
 ])
-def test_ai_score_uses_historical_bias_and_persistent_roll(good, tag, culture, incumbent, muslim, producer, wine, bias):
-    mirror = situation_mirror()
+def test_ai_score_uses_historical_bias_and_persistent_roll(
+        target, good, tag, culture, incumbent, muslim, producer, wine, bias):
+    mirror = situation_mirror(target)
     country = Scope(tag=tag,
                     culture=Scope(groups=[f"culture_group:{culture}_group"] if culture else []),
                     religion=Scope(group="religion_group:muslim" if muslim else "religion_group:christian"),
@@ -2221,7 +2229,7 @@ def test_ai_score_uses_historical_bias_and_persistent_roll(good, tag, culture, i
 
 
 @pytest.mark.parametrize("good", trial.GOODS)
-@pytest.mark.parametrize("score,target", [(14, -1), (15, 0), (85, 0), (86, 1)])
+@pytest.mark.parametrize("score,target", [(14, -1), (15, 0), (80, 0), (81, 1)])
 def test_ai_only_favors_its_target_policy_with_influence_before_settlement(good, score, target):
     mirror = situation_mirror()
     root = Scope()
@@ -2659,7 +2667,7 @@ def test_stance_spread_guards_and_clamps_counts_before_dividing(target):
         assert guard[2] == (("exists", "=", "this"), ("num_locations", ">", "0"),
                             ("has_variable", "=", f"sol_obs_hot20_{good}"))
         assert deep[2][0][2] == (("has_variable", "=", f"sol_obs_hot45_{good}"),)
-        for ops, heat, weight in ((shallow, 20, "0.24"), (deep[2][1][2], 45, "0.12")):
+        for ops, heat, weight in ((shallow, 20, "0.12"), (deep[2][1][2], 45, "0.06")):
             assert tuple(ops) == (("value", "=", f"var:sol_obs_hot{heat}_{good}"),
                                   ("min", "=", "0"), ("max", "=", "num_locations"),
                                   ("divide", "=", "num_locations"), ("multiply", "=", weight))
@@ -2687,11 +2695,11 @@ def test_spread_and_fashion_multiplier_fixed_point_boundaries(target, good):
         hot45 = min(max(Decimal(str(raw45 or 0)), 0), hot20)
         share20 = fixed5(Decimal(hot20) / locations) if locations else Decimal(0)
         share45 = fixed5(Decimal(hot45) / locations) if locations else Decimal(0)
-        spread = fixed5(share20 * Decimal("0.24"))
+        spread = fixed5(share20 * Decimal("0.12"))
         if locations and raw20 is not None and raw45 is not None:
             deep_count = min(max(Decimal(str(raw45)), 0), locations)
             deep_share = fixed5(Decimal(deep_count) / locations)
-            spread += fixed5(deep_share * Decimal("0.12"))
+            spread += fixed5(deep_share * Decimal("0.06"))
         wave_size = share20 + fixed5(share45 * Decimal("1.5"))
         multiplier = {-1: 0.5, 0: 1, 1: 2, None: 1 + wave_size}[outcome]
         for field, expected in {

@@ -26,7 +26,19 @@ Current uses the following parameters for same-good export contacts.
 
 Coffee export sources qualify through market contact of at least 20, a market center owner with Coffee Obsession, or current Coffee production after the Yemen origin starts. The completion flag requires an actual origin and preserves the production source after the origin location is cleared. Christian Coffee affinity is 0.75, and the wine background applies to Tea alone. Before 1600, Tea export contact is blocked at centers in Western Europe, Eastern Europe, and the Middle East. A market crossing heat 60 on a non-cooling pass gives owned cold locations below full fatigue a 0.05 pulse.
 
-Tea applies fallback pulses after quarterly exports in the Low Countries in 1600–1639 and in Great Britain in 1645–1684. Each pulse adds 1.2 local heat and a 2.0 market receipt. A location reaching heat 20 permanently disables the fallback for its region. Archived traces without a coastal column use the shared reference map's port definitions for the random coastal fallback. Current uses the beta multiplicative attitude rows. Incumbency requires Obsession, a tea origin without Rejection, or an active unsettled drink whose rival has no Obsession. Heat-based acquisition excludes Tradition and Rejection. A newly obsessed drink taking over from a non-obsessed rival without tea-origin protection recovers full capacity before the fatigue check.
+Tea applies fallback pulses after quarterly exports in the Low Countries in 1600–1639 and in Great Britain in 1645–1684. Each pulse adds 1.2 local heat and a 2.0 market receipt. A location reaching heat 20 permanently disables the fallback for its region. Archived traces without a coastal column use the shared reference map's port definitions for the random coastal fallback. Incumbency requires Obsession, a tea origin without Rejection, or an active unsettled drink whose rival has no Obsession. Heat-based acquisition excludes Tradition and Rejection. A newly obsessed drink taking over from a non-obsessed rival without tea-origin protection recovers full capacity before the fatigue check.
+
+The current `B2_split_k12` calibration multiplies the monthly domestic spread (`0.12 × heat-20 share + 0.06 × heat-45 share`) by the sum of the attitude rows. Base attitude contributes +0.25, Promote +2.6, Ignore 0, and Restrict −2.8. Each good applies three months of drift on its quarterly update.
+
+The current AI restricts below 15, promotes above 80, and ignores scores from 15 through 80. Historical bias is clamped to [−35, +45] before adding the roll and societal values. Core tags take precedence over the fallback for each good.
+
+| Good | Core tag bonus | Fallback bonus | Penalties |
+| --- | ---: | --- | --- |
+| Coffee | +40 | +15 for a listed culture group | −25 for PAP or Tea incumbency |
+| Tea | +45 | +35 for a listed culture group | −20 for Coffee incumbency or capital wine background |
+| Tobacco | +40 | +20 for a listed culture group or owned Tobacco production | −10 for a restriction tag or group and −10 for Muslim religion group |
+
+The archived `legacy_0761c49e` ruleset restricts below 35 and promotes above 65, with the original historical biases and a [−35, +35] clamp.
 
 The backtest reports per-date errors for world and subcontinent counts, pivot errors, and major-tag outcome agreement. It preserves the distinction between unresolved and Tradition.
 

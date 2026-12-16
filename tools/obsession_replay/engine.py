@@ -34,11 +34,14 @@ LEGACY_POLICY_BIASES = (
     (("TUR", "PAP", "MNG", "ENG", "MOS", "JAP"), ("chinese", "british", "russian", "japanese")),
     (("CAS", "POR", "HOL"), ("iberian", "netherlandish")),
 )
-CURRENT_POLICY_BIASES = tuple(
-    (tags + formed_tags, groups)
-    for (tags, groups), formed_tags in zip(
-        LEGACY_POLICY_BIASES, ((), ("GBR", "QNG", "RUS", "NED"), ("QNG", "GBR", "RUS"), ("SPA", "NED"))
-    )
+CURRENT_POLICY_BIASES = (
+    (("TUR", "YEM", "MAM", "ETH", "VEN", "FRA", "HAB"),
+     ("arabic", "arabian", "ethiopian", "turkic", "italian", "french", "german")),
+    (("ENG", "GBR", "MNG", "QNG", "JAP", "KOR", "MOS", "RUS", "POR", "HOL", "NED", "MOR"),
+     ("chinese", "japanese", "jurchen", "tibetan", "mongolian", "british", "russian", "netherlandish", "iranian")),
+    (("TUR", "PAP", "MNG", "QNG", "ENG", "GBR", "MOS", "RUS", "JAP"),
+     ("chinese", "british", "russian", "japanese")),
+    (("CAS", "SPA", "POR", "HOL", "NED"), ("iberian", "netherlandish")),
 )
 PIVOT_BIASES = (
     (("FRA", "HAB", "VEN", "TUR", "MAM", "YEM"), ("french", "german", "italian", "iberian")),
@@ -85,12 +88,13 @@ class World:
         self.values = np.zeros((3, ncountry))
         self.political = np.zeros(ncountry)
         self.policy_bias = np.zeros((4, ncountry), dtype=bool)
+        if not legacy:
+            self.policy_tags = np.zeros_like(self.policy_bias)
         self.pivot_bias = np.zeros((2, ncountry), dtype=bool)
         self.muslim = np.zeros(ncountry, dtype=bool)
         self.pap = np.zeros(ncountry, dtype=bool)
         self.tags = {}
         faith = [None] * ncountry
-        policy_biases = LEGACY_POLICY_BIASES if legacy else CURRENT_POLICY_BIASES
         for key, c in frame["countries"].items():
             cid = country_ids[int(key)]
             self.capital[cid] = location_ids.get(c["capital_loc"], -1)
@@ -98,7 +102,11 @@ class World:
             self.political[cid] = c["political_influence"]
             faith[cid] = c["religion_group"]
             self.pap[cid] = c["tag"] == "PAP"
-            self.policy_bias[:, cid] = [tendency(c, *bias) for bias in policy_biases]
+            if legacy:
+                self.policy_bias[:, cid] = [tendency(c, *bias) for bias in LEGACY_POLICY_BIASES]
+            else:
+                self.policy_tags[:, cid] = [c["tag"] in tags for tags, _ in CURRENT_POLICY_BIASES]
+                self.policy_bias[:, cid] = [tendency(c, (), groups) for _, groups in CURRENT_POLICY_BIASES]
             self.pivot_bias[:, cid] = [tendency(c, *bias) for bias in PIVOT_BIASES]
             self.pivot_bias[0, cid] |= faith[cid] == "muslim"
             self.pivot_bias[1, cid] |= faith[cid] == "buddhist" or c["culture"] == "korean_culture"
@@ -401,12 +409,18 @@ class Replay:
         if self.legacy:
             enthusiast, tobacco_restrict, tobacco_muslim = 30, -35, -15
             bias_max, restrict_below, promote_above = 35, 35, 65
+            biases = (enthusiast * w.policy_bias[0] - 25 * (w.pap | (self.incumbent == 2)),
+                      enthusiast * w.policy_bias[1] - 20 * ((self.incumbent == 1) | w.wine[w.capital]),
+                      tobacco_restrict * w.policy_bias[2] + tobacco_muslim * w.muslim + enthusiast * w.policy_bias[3])
         else:
-            enthusiast, tobacco_restrict, tobacco_muslim = 45, -10, -10
-            bias_max, restrict_below, promote_above = 45, 15, 85
-        biases = (enthusiast * w.policy_bias[0] - 25 * (w.pap | (self.incumbent == 2)),
-                  enthusiast * w.policy_bias[1] - 20 * ((self.incumbent == 1) | w.wine[w.capital]),
-                  tobacco_restrict * w.policy_bias[2] + tobacco_muslim * w.muslim + enthusiast * w.policy_bias[3])
+            bias_max, restrict_below, promote_above = 45, 15, 80
+            coffee = np.where(w.policy_tags[0], 40, np.where(w.policy_bias[0], 15, 0))
+            tea = np.where(w.policy_tags[1], 45, np.where(w.policy_bias[1], 35, 0))
+            tobacco = np.where(w.policy_tags[3], 40, np.where(w.policy_bias[3], 20, 0))
+            tobacco_restrict = w.policy_tags[2] | w.policy_bias[2]
+            biases = (coffee - 25 * (w.pap | (self.incumbent == 2)),
+                      tea - 20 * ((self.incumbent == 1) | w.wine[w.capital]),
+                      tobacco - 10 * tobacco_restrict - 10 * w.muslim)
         for gi in np.flatnonzero(self.sit_started & ~self.sit_ended):
             # One policy evaluation per country per year, with a stable phase
             # per country. Currency is an exogenous snapshot input.

@@ -41,8 +41,8 @@ def test_ode_matches_shipped_fixed_point(generated, kind, x, f, cap, barrier, ga
         assert f == pytest.approx(mirror.local["sol_obs_f"], abs=1e-12)
 
 
-@pytest.mark.parametrize("policy", [-1, 0, 1])
-def test_current_and_legacy_stance(generated, policy):
+@pytest.mark.parametrize("policy,monthly", [(-1, -.30902), (0, -.12254), (1, .05061)])
+def test_current_and_legacy_stance(generated, policy, monthly):
     current = generated.situation_mirror(fixed_point=True, age=3)
     market = generated.Scope(**{'"goods_supply_in_market(goods:coffee)"': 2,
                                 '"goods_demand_in_market(goods:coffee)"': 10})
@@ -59,11 +59,12 @@ def test_current_and_legacy_stance(generated, policy):
     args = (45, 21, 100, 40, policy, 2, 10, .8, True, True, (50, 30, 0), True)
     # Archived additive rows, including the 1% monthly decay.
     assert stance_drift(True, *args) == pytest.approx(.4 - .3 - .25 - .5 + .09 - .4 + 1.5 * policy)
+    current_args = (*args[4:8], False, *args[9:])
+    assert stance_drift(False, *args[:4], *current_args) == monthly
     for hot20, hot45, size in ((45, 21, 100), (1, 1, 3), (3, 2, 7), (9, 8, 7)):
         country.links["num_locations"] = size
         country.variables.update(sol_obs_hot20_coffee=hot20, sol_obs_hot45_coffee=hot45)
         counts = (hot20, hot45, size)
-        current_args = (*args[4:8], False, *args[9:])
         drift = stance_drift(False, *counts, 40, *current_args)
         assert drift == current.resolve("sol_obs_display_stance_drift_coffee", country, None)
         assert drift == stance_drift(False, *counts, -40, *current_args)
@@ -98,20 +99,29 @@ def tiny_trace():
                                      [5, 9, "coffee", 3, 50, False]])])
 
 
-@pytest.mark.parametrize("good,tag,group,muslim,producer,current_bias,legacy_bias", [
-    ("coffee", "ZZZ", None, False, False, 0, 0),
-    ("coffee", "YEM", "arabic", False, False, 45, 30),
-    ("coffee", "PAP", None, False, False, -25, -25),
-    *(("tea", tag, None, False, False, 45, 0) for tag in ("GBR", "QNG", "RUS", "NED")),
-    *(("tobacco", tag, None, False, False, -10, 0) for tag in ("GBR", "QNG", "RUS")),
-    *(("tobacco", tag, None, False, False, 45, 0) for tag in ("SPA", "NED")),
-    ("tobacco", "TUR", None, True, False, -20, -35),
-    ("tobacco", "ZZZ", None, True, False, -10, -15),
-    ("tobacco", "ZZZ", "japanese", False, True, 35, -5),
-    ("tobacco", "ZZZ", None, False, True, 45, 30),
+@pytest.mark.parametrize("good,tag,group,incumbent,muslim,producer,current_bias,legacy_bias", [
+    ("coffee", "ZZZ", None, 0, False, False, 0, 0),
+    ("coffee", "MAM", None, 0, False, False, 40, 0),
+    ("coffee", "YEM", "arabic", 2, False, False, 15, 5),
+    ("coffee", "ZZZ", "german", 0, False, False, 15, 30),
+    ("coffee", "ZZZ", "iranian", 0, False, False, 0, 30),
+    ("coffee", "PAP", None, 0, False, False, -25, -25),
+    *(("tea", tag, None, 0, False, False, 45, 0) for tag in ("GBR", "QNG", "RUS", "NED", "MOR")),
+    ("tea", "QNG", "jurchen", 1, False, False, 25, 10),
+    ("tea", "ZZZ", "jurchen", 0, False, False, 35, 30),
+    ("tea", "ZZZ", "iranian", 0, False, False, 35, 0),
+    *(("tobacco", tag, None, 0, False, False, -10, 0) for tag in ("GBR", "QNG", "RUS")),
+    *(("tobacco", tag, None, 0, False, False, 40, 0) for tag in ("SPA", "NED")),
+    ("tobacco", "POR", "iberian", 0, True, True, 30, 15),
+    ("tobacco", "ENG", "british", 0, False, False, -10, -35),
+    ("tobacco", "TUR", None, 0, True, False, -20, -35),
+    ("tobacco", "ZZZ", None, 0, True, False, -10, -15),
+    ("tobacco", "ZZZ", "japanese", 0, False, True, 10, -5),
+    ("tobacco", "ZZZ", "iberian", 0, False, False, 20, 30),
+    ("tobacco", "ZZZ", None, 0, False, True, 20, 30),
 ])
 def test_ai_policy_matches_generated_targets_and_legacy_rules(
-        generated, good, tag, group, muslim, producer, current_bias, legacy_bias):
+        generated, good, tag, group, incumbent, muslim, producer, current_bias, legacy_bias):
     trace = tiny_trace()
     frame = trace["frames"][0]
     faith = "muslim" if muslim else "christian"
@@ -125,14 +135,17 @@ def test_ai_policy_matches_generated_targets_and_legacy_rules(
         religion=generated.Scope(group=f"religion_group:{faith}"),
         every_owned_location=[generated.Scope(raw_material="goods:tobacco" if producer else None)],
     )
+    country.variables["sol_obs_incumbent"] = incumbent
+    roll_var = f"sol_obs_ai_roll_{good}"
     gi = GOODS.index(good)
-    for ruleset, bias, low, high in (("current", current_bias, 15, 85),
+    for ruleset, bias, low, high in (("current", current_bias, 15, 80),
                                     ("legacy_0761c49e", legacy_bias, 35, 65)):
         replay = Replay(trace, ruleset=ruleset)
         cid = replay.country_ids[3]
         replay.clock = cid % 12
         replay.sit_started[gi] = True
         replay.hot20[gi, cid] = 1
+        replay.incumbent[cid] = incumbent
         for roll in (0, 5, low - bias - 1, low - bias, high - bias, high - bias + 1, 95):
             if not 0 <= roll <= 100:
                 continue
@@ -143,7 +156,9 @@ def test_ai_policy_matches_generated_targets_and_legacy_rules(
             assert replay.policy[gi, cid] == target
             if not replay.legacy:
                 if roll:
-                    country.variables[f"sol_obs_ai_roll_{good}"] = roll
+                    country.variables[roll_var] = roll
+                else:
+                    country.variables.pop(roll_var, None)
                 assert mirror.resolve(f"sol_obs_ai_score_{good}", country, None) == score
                 assert mirror.resolve(f"sol_obs_ai_target_{good}", country, None) == target
 
