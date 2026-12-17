@@ -184,7 +184,7 @@ def test_stable_and_sol_standalone_obsession_assets_match_byte_for_byte():
         if path.name.casefold().startswith("sol_obs") and path.is_file()
     }
     assert stable_paths == standalone_paths
-    assert len(stable_paths) == 63
+    assert len(stable_paths) == 87
     for path in sorted(stable_paths):
         assert (stable / path).read_bytes() == (standalone / path).read_bytes(), path
 
@@ -192,7 +192,7 @@ def test_stable_and_sol_standalone_obsession_assets_match_byte_for_byte():
 @pytest.mark.slow
 def test_generated_bytes_and_cli_check():
     expected = situations.generated_files()
-    assert len(expected) == 53
+    assert len(expected) == 77
     roots = [trial.ROOT / "src" / target for target in situations.TARGETS]
     for root in roots:
         assert {name: (root / name).read_bytes() for name in expected} == expected
@@ -219,15 +219,15 @@ def test_generated_obsession_scripts_use_optional_raw_material_checks(target):
 @pytest.mark.parametrize("target", ("stable",))
 def test_native_game_concepts_and_links(target):
     names = {
-        "wave": ("situations/sol_obs_coffee", "Fashion Wave", "风尚热潮"),
-        "heat": ("trade_goods/icon_goods_coffee", "Fashion Heat", "风尚热度"),
+        "wave": ("game_concepts/sol_obs_concept_wave", "Fashion Wave", "风尚热潮"),
+        "heat": ("game_concepts/sol_obs_concept_heat", "Fashion Heat", "风尚热度"),
         "stance": ("generic_actions/sol_obs_policy_ignore", "Fashion Stance", "风尚立场"),
         "outcome": ("disasters/end_requirements_green", "Fashion Outcome", "风尚结局"),
         "rejection": ("generic_actions/sol_obs_policy_restrict", "Rejection", "排斥"),
         "tradition": ("generic_actions/sol_obs_policy_ignore", "Tradition", "传统"),
-        "obsession": ("generic_actions/sol_obs_policy_promote", "Obsession", "痴迷"),
+        "obsession": ("game_concepts/sol_obs_concept_obsession", "Obsession", "痴迷"),
         "policy": ("generic_actions/sol_obs_policy_promote", "Fashion Policy", "风尚政策"),
-        "incumbency": ("trade_goods/icon_goods_tea", "Drink Incumbency", "饮品先占"),
+        "incumbency": ("game_concepts/sol_obs_concept_incumbency", "Drink Incumbency", "饮品先占"),
     }
     definitions = parse_script(read(target, CONCEPTS))
     assert len(definitions) == len(names)
@@ -237,7 +237,7 @@ def test_native_game_concepts_and_links(target):
     }
     icons = trial.ROOT / "src" / target / "main_menu/gfx/interface/icons"
     for texture, _, _ in names.values():
-        if texture.startswith(("situations/", "generic_actions/")):
+        if texture.startswith(("game_concepts/", "generic_actions/")):
             assert (icons / f"{texture}.dds").read_bytes()[:4] == b"DDS "
 
     reference = VANILLA / "main_menu/common/game_concepts/00_game_concepts.txt"
@@ -1013,7 +1013,7 @@ def test_actions_have_complete_registrations_and_localization(target):
                         ("game_data", "=", (("category", "=", "country"),))),
     }
     assert fields(map(shape, parse_script(read(target, PRICE_MODIFIER_ICONS)))) == {
-        cost_modifier: (("positive", "=", "gfx/interface/icons/modifier_types/pardon_price_cost_modifier.dds"),),
+        cost_modifier: (("positive", "=", "gfx/interface/icons/modifier_types/sol_obs_action_policy_cost_modifier.dds"),),
     }
     assert len(lists) == 3
     for good in trial.GOODS:
@@ -1141,6 +1141,7 @@ def test_panels_use_native_read_only_widgets(target, good):
         assert value_bindings <= fields(parse(read(target, VALUES))).keys()
     icon = trial.ROOT / "src" / target / f"main_menu/gfx/interface/icons/situations/sol_obs_{good}.dds"
     assert icon.read_bytes()[:4] == b"DDS "
+    assert f'texture = "gfx/interface/illustrations/situation/sol_obs_{good}.dds"' in source
 
 
 @pytest.mark.parametrize("target", ("stable",))
@@ -2306,7 +2307,7 @@ def test_drink_pivot_offers_one_delayed_event_and_applies_only_the_chosen_option
     event = events[event_id]
     props = fields(event)
     assert (props["type"], props["category"], props["outcome"], props["image"].strip('"')) == (
-        "country_event", "situation_event", "neutral", situations.ILLUSTRATION,
+        "country_event", "situation_event", "neutral", "gfx/interface/illustrations/situation/sol_obs_tea_pivot.dds",
     )
     options = {fields(rhs)["name"]: rhs for key, _, rhs in event if key == "option"}
     assert list(options) == [f"{event_id}.a", f"{event_id}.b"]

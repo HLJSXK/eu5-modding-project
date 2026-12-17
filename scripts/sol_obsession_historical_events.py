@@ -7,6 +7,7 @@ import sys
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import sol_obsession_art as art
 from gen_sol_obsession_trial import (
     STANCE_THRESHOLD, block, inline, invoke, obs, remove, remove_if_present, set_, stance_shift,
     unresolved, when,
@@ -518,9 +519,10 @@ def render_event(number, event):
             ai = block("ai_will_select", "value = 25", when(event.options[2].trigger, "subtract = 12.5"))
         options.append(block("option", f"name = {key}.{letter}", "historical_option = yes" if letter == "a" else "",
                              block("trigger", option.trigger) if option.trigger else "", ai, *option.effects))
+    image = art.vanilla_icon(f"historical_{event.good}")
     return block(key, "type = country_event", f"title = {key}.title", f"desc = {key}.desc",
                  f"historical_info = {key}.historical_info", "outcome = neutral", "fire_only_once = yes",
-                 f'image = "gfx/interface/icons/trade_goods/illustrations/icon_goods_{event.good}.dds"',
+                 f'image = "{image}"',
                  block("dynamic_historical_event", *(f"tag = {tag}" for tag in event.tags.split()),
                        f"from = {event.year}.1.1", "to = 1836.1.1", "monthly_chance = 5"),
                  block("trigger", *event.trigger),
@@ -610,9 +612,11 @@ def buildings():
 
 def cabinet_actions():
     details = (
-        ("nocturnal_crackdown", "adm", "increase_control", "global_max_control = 0.05", ""),
-        ("salon_surveillance", "dip", "counter_espionage_action", "counter_espionage = 0.75", ""),
-        ("enforce_tobacco_ban", "adm", "stabilize_country", "stability_investment = 0.10",
+        ("nocturnal_crackdown", "adm", art.VANILLA["nocturnal_crackdown"].split("/")[-1],
+         "global_max_control = 0.05", ""),
+        ("salon_surveillance", "dip", art.VANILLA["salon_surveillance"].split("/")[-1],
+         "counter_espionage = 0.75", ""),
+        ("enforce_tobacco_ban", "adm", art.CABINET.name, "stability_investment = 0.10",
          block("progress", block("scope:actor", "value = stability"))),
     )
     return [
@@ -855,9 +859,20 @@ def localization(event_list, effect_strings):
     ):
         strings[obs(f"{name}_action")] = action
         strings[obs(f"{name}_active")] = active
-    for suffix in ("action_progress", "action_progress_wordier", "action_progress_long_wordier", "action_progress_tooltip"):
-        alias = f"$stabilize_country_{suffix}$"
-        strings[obs(f"enforce_tobacco_ban_{suffix}")] = (alias, alias)
+    current = "[SCOPE.sCountry('actor').GetCurrencyValue('stability')|2%]"
+    contribution = "[SCOPE.sCabinet('cabinet').GetEffectiveSkillOnlyEffect]"
+    balance = "[SCOPE.sCountry('actor').GetCurrencyBalance('stability')|+=2]"
+    months = "[SCOPE.sCountry('actor').GetCurrencyMonthsToMax('stability')]"
+    progress = obs("enforce_tobacco_ban_action_progress")
+    strings[progress] = (current, current)
+    strings[progress + "_wordier"] = (f"[stability|e]: {current}", f"[stability|e]：{current}")
+    strings[progress + "_long_wordier"] = (f"@stability! #W {current}#!", f"@stability!#W {current}#!")
+    strings[progress + "_tooltip"] = (
+        f"Enforcing the ban adds {contribution} @stability! [stability|e] each month. "
+        f"Total monthly change: {balance}\n"
+        f"Months to maximum stability: #W {months}#!",
+        f"执行禁烟令每月提供{contribution}@stability![stability|e]，每月总变化为{balance}。\n"
+        f"还需#W {months}#!个月才能达到上限。")
     for name in ("java_coffee_estate", "enlightenment_coffeehouse", "tea_road_caravanserai"):
         strings[obs(f"{name}_maintenance")] = OBJECT_TEXT[name][0]
     strings["STATIC_MODIFIER_NAME_sol_obs_commutation_act_mod"] = OBJECT_TEXT["commutation_act"][0]
@@ -891,4 +906,5 @@ def generated_files(header):
         lines = [f"l_{language}:", *(f" {key}: {json.dumps(value[index], ensure_ascii=False)}"
                                     for key, value in strings.items())]
         files[path] = ("\n".join(lines) + "\n").encode("utf-8-sig")
+    files.update(art.payloads(art.HISTORICAL))
     return files

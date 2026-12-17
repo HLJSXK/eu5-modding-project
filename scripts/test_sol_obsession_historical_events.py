@@ -349,6 +349,7 @@ def test_cabinet_and_parliament_effects(source):
         assert set(action) - {"ability", "allow_multiple", "icon", "potential", "country_modifier"} == (
             {"progress"} if name == "enforce_tobacco_ban" else set())
         if name == "enforce_tobacco_ban":
+            assert action["icon"] == "sol_obs_enforce_tobacco_ban"
             assert action["progress"] == parse("scope:actor = { value = stability }")
 
     issue = fields(objects(source, "parliament_issue")["sol_obs_commutation_act"])
@@ -412,6 +413,11 @@ def test_unlocks_and_bilingual_localization(source):
         assert header == f"l_{language}:"
         entries = {key: json.loads(value) for key, value in (line.strip().split(": ", 1) for line in lines)}
         assert len(entries) == len(lines)
+        progress = "sol_obs_enforce_tobacco_ban_action_progress"
+        for suffix in ("", "_wordier", "_long_wordier"):
+            assert "GetCurrencyValue('stability')" in entries[progress + suffix]
+        assert "GetCurrencyBalance('stability')" in entries[progress + "_tooltip"]
+        assert "GetEffectiveSkillOnlyEffect" in entries[progress + "_tooltip"]
         assert keys <= entries.keys()
         assert all(entries[key].strip() for key in keys)
         for effect in ("shift_catholic_coffee_stance", "shift_dual_stance"):

@@ -91,9 +91,12 @@ def main() -> None:
         # the compatibility generators, which rebuild the goods block inside their output.
         _run(["scripts/gen_sol_ls_gui.py", "--target", target_arg, *mode_args])
         _run(["scripts/gen_sol_lshud.py", "--target", target_arg, *mode_args])
+        _run(["scripts/sol_obsession_art.py", "--check" if args.check else "--render"])
         for target in base_targets:
             _run(["scripts/gen_sol_obsession_trial.py", "--target", target, *mode_args])
         _run(["scripts/gen_sol_obsession_situations.py", "--target", target_arg, *mode_args])
+        if "stable" in base_targets:
+            _run(["scripts/export_obsession_events_site.py", *mode_args])
         _run(["scripts/gen_sol_goods_tooltip.py", "--target", target_arg, *mode_args])
         _run(["scripts/gen_sol_messages.py", "--target", target_arg, *mode_args])
 

@@ -388,7 +388,9 @@ def test_main_runtime_has_distinct_files_and_symbols(target):
         if path.suffix == ".dds":
             # Situation and map-mode icons have independent key-based lookup paths.
             situation_icon = root / "main_menu/gfx/interface/icons/situations" / path.name
-            assert set(root.rglob(path.name)) == {path, situation_icon}
+            banner = root / "main_menu/gfx/interface/illustrations/situation" / path.name
+            assert set(root.rglob(path.name)) == {path, situation_icon, banner}
+            assert situation_icon.read_bytes() == expected != banner.read_bytes()
             continue
         assert list(root.rglob(path.name)) == [path]
         assert expected.startswith(b"\xef\xbb\xbf")

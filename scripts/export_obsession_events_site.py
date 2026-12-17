@@ -1,4 +1,5 @@
 """Build the file:// Obsession review catalogue from stable and the local EU5 mirror."""
+import argparse
 from collections import Counter, deque
 from dataclasses import dataclass
 import json
@@ -598,11 +599,18 @@ class Exporter:
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="check the catalogue without writing")
+    args = parser.parse_args()
     data = Exporter().build()
     events = data["events"]
-    DIST.mkdir(parents=True, exist_ok=True)
-    (DIST / "data.js").write_text(PREFIX + json.dumps(data, ensure_ascii=False, indent=2) + ";\n",
-                                  encoding="utf-8", newline="\n")
+    output = DIST / "data.js"
+    content = PREFIX + json.dumps(data, ensure_ascii=False, indent=2) + ";\n"
+    if not output.is_file() or output.read_text(encoding="utf-8") != content:
+        if args.check:
+            sys.exit(f"Out of date: {output}")
+        DIST.mkdir(parents=True, exist_ok=True)
+        output.write_text(content, encoding="utf-8", newline="\n")
     print(len(events), "events,", sum(len(e["options"]) for e in events), "options")
     for field in ("category", "commodity"):
         print(field, dict(Counter(e[field] for e in events)))

@@ -10,7 +10,7 @@ from textwrap import indent
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from compose_sol_mapmode_icons import variant_dds
+import sol_obsession_art as art
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1558,10 +1558,7 @@ def localization(lang, *, include_trial=True):
 
 
 def obsession_icons():
-    """Build the shared Obsession icons with the existing pure-Python DDS encoder."""
-    data = variant_dds()
-    icons = ("sol_living_standard", "sol_purchasing_power", "sol_substitution")
-    return {good: data[icon] for good, icon in zip(GOODS, icons)}
+    return art.payloads(art.COMMODITIES, folder=f"{art.ICONS}/map_modes")
 
 
 def generated_files(*, include_trial=True):
@@ -1594,9 +1591,7 @@ def generated_files(*, include_trial=True):
         output[f"main_menu/localization/{lang}/SOL_obs_l_{lang}.yml"] = (
             localization(lang, include_trial=include_trial) + "\n"
         ).encode("utf-8-sig")
-    icon_path = "main_menu/gfx/interface/icons/map_modes"
-    for good, payload in obsession_icons().items():
-        output[f"{icon_path}/sol_obs_{good}.dds"] = payload
+    output.update(obsession_icons())
     return output
 
 
