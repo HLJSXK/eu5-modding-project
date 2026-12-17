@@ -71,6 +71,23 @@ Keep the five-location gate, candidate order, pivot thresholds, ascending vertex
 
 The country budget begins after substitution refresh. Each land location consumes its prepared funds in the demand pass before it calculates its Engel budget. Locations without markets pass through the same budget helper for cleanup. Finalization copies PP funds and baskets after PP display finalization. A direct finalizer call still initializes the sums and traverses owned land. scripts/test_sol_engel_runtime.py compares both dispatch paths with the Round 2 traversal.
 
+## Obsession profiler series (2026-12-16)
+
+**Required for every profile** — follow the [EU5 Script Profiler card](eu5_script_profiler.md).
+Lead every run and cross-year table with Bottleneck Time and Vanilla (原版) alongside
+SOL excluding Fashion, SOL total and Obsession/Fashion. Show Grouped Entry BN Sum
+(overlapping 108 index), % vs Vanilla and % of All Entries first. Give multiples
+against Vanilla for the named peak and auxiliary multithreaded detail Σ Self. These source
+groups apply to recorded profiles. The three economic categories above apply to cost models.
+
+For new dumps use `scripts/parse_sol_profiler.py SERIES --archive YEAR`. Index a pre-copied pair offline with `RUN --init-archive LABEL`, reparse with `RUN` and compare with `SERIES --compare`. The 1342 label comes from the user. The two exports supply no dates or unit. Check for cumulative captures before comparing years. The 1342 sample has 12 monthly steps, four service passes per good and one January telemetry call.
+
+For **1342 and every later year**, the user requires **Bottleneck Time first** for stutter and tick-speed analysis. Always show multithreaded Total (inclusive) and Self (exclusive) alongside it as secondary context. Rank by Bottleneck and retain a separate Self ranking. Neither the [October measurement notes](../../technical/SOL_Profiler_Analysis_20261027.md) nor the [December BN examples](../../design/obsession/108_InGame_Live_Verification_And_Profiling_20261207.md) define the engine's thread attribution. The CSVs cannot establish elapsed time, a specific thread or an exact stall duration.
+
+The [1342 archive](../../../data/perf_logs/obsession_20261216/prof_1342_20261216_194117/) at `57448d6f96a0` demonstrates **inclusive, overlapping Bottleneck** in `profiling_roots.csv`. In Bottleneck / Total / Self U, the pulse, immediate wrapper and month step each show 0.496 / 0.496 / 0.000. The nested cycle shows 0.487 / 0.487 / 0.000, tea loop 0.182 / 0.182 / 0.002, tea country update 0.179 / 0.179 / 0.001 and its L2035 trigger 0.002 / 0.002 / 0.002. Excluding comment-only lines inside this month step aligns cycle L4996 with the country loops. Center sync is L1069 (0.004 U Bottleneck and Total). Recheck positions after source changes.
+
+`profiling.csv` repeats the pulse and tobacco visibility (0.019 / 0.148 / 0.005 U). Visibility, its country helper and hot20 have 28,793, 34,730 and 60,751 calls respectively. Shared callers prevent parent subtraction. Never sum Bottleneck or Total as elapsed time within or across views. Only detail Self supports file and scope shares. Keep detail leaders separate from entry leaders. The historical 108 entry index overlaps and cannot establish group Bottleneck totals or shares.
+
 ## Obsession monthly service (2026-12-04)
 
 The user supplied a 12-month EU5 profile from 1680.4.1 showing 11,391 active nodes per month and 4.585 of 5.50 annual seconds in the three node service effects. Hoist location affinity, policy multiplier, barrier, and drink capacity within one service call. Keep the public script values and standalone substep callable. Preserve the order of every five-decimal fixed-point operation, especially tobacco's `1 - x / 100`, the fatigue update from pre-substep heat, and the adjacency multiplications.
