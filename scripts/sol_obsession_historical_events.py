@@ -630,7 +630,8 @@ def parliament_issue():
     return block("sol_obs_commutation_act", "estate = burghers_estate",
                  inline("modifier_when_in_debate", "global_merchant_capacity_modifier = 0.05"),
                  block("allow", unlocked("parliament_issue", "commutation_act"),
-                       "NOT = { has_variable = sol_obs_commutation_act_passed }"),
+                       block("custom_tooltip", "text = sol_obs_commutation_act_not_passed_tt",
+                             "NOT = { has_variable = sol_obs_commutation_act_passed }")),
                  inline("on_debate_passed", invoke("pass_commutation_act")),
                  inline("on_debate_failed", "parliament_debate_failed_effect = yes"), "chance = 50")
 
@@ -875,6 +876,8 @@ def localization(event_list, effect_strings):
         f"还需#W {months}#!个月才能达到上限。")
     for name in ("java_coffee_estate", "enlightenment_coffeehouse", "tea_road_caravanserai"):
         strings[obs(f"{name}_maintenance")] = OBJECT_TEXT[name][0]
+    strings["sol_obs_commutation_act_not_passed_tt"] = (
+        "The Commutation Act has not yet passed", "《减税法案》尚未通过")
     strings["STATIC_MODIFIER_NAME_sol_obs_commutation_act_mod"] = OBJECT_TEXT["commutation_act"][0]
     strings["STATIC_MODIFIER_DESC_sol_obs_commutation_act_mod"] = (
         "Lower tea duties have brought more business into legal markets.", "茶税降低后，更多茶叶交易回到了合法市场。")

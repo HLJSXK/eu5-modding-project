@@ -3283,7 +3283,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.1 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 50,
+          "line_number": 71,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -3497,7 +3497,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.2 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 51,
+          "line_number": 72,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -3787,7 +3787,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.3 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 52,
+          "line_number": 73,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -4034,7 +4034,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.4 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 53,
+          "line_number": 74,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -4438,7 +4438,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.5 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 54,
+          "line_number": 75,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -4706,7 +4706,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.6 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 55,
+          "line_number": 76,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -4972,7 +4972,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.7 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 56,
+          "line_number": 77,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -5316,7 +5316,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.8 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 57,
+          "line_number": 78,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -5658,7 +5658,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.9 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 58,
+          "line_number": 79,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -6019,7 +6019,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.10 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 59,
+          "line_number": 80,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -6232,7 +6232,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.11 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 60,
+          "line_number": 81,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -6476,7 +6476,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.101 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 230,
+          "line_number": 269,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -6690,7 +6690,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.102 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 231,
+          "line_number": 270,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -6980,7 +6980,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.103 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 232,
+          "line_number": 271,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -7227,7 +7227,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.104 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 233,
+          "line_number": 272,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -7631,7 +7631,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.105 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 234,
+          "line_number": 273,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -7899,7 +7899,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.106 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 235,
+          "line_number": 274,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -8165,7 +8165,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.107 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 236,
+          "line_number": 275,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -8509,7 +8509,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.108 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 237,
+          "line_number": 276,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -8851,7 +8851,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.109 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 238,
+          "line_number": 277,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -9212,7 +9212,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.110 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 239,
+          "line_number": 278,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -9425,7 +9425,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.111 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 240,
+          "line_number": 279,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -9669,7 +9669,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.201 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 411,
+          "line_number": 471,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -9883,7 +9883,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.202 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 412,
+          "line_number": 472,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -10173,7 +10173,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.203 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 413,
+          "line_number": 473,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -10420,7 +10420,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.204 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 414,
+          "line_number": 474,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -10824,7 +10824,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.205 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 415,
+          "line_number": 475,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -11092,7 +11092,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.206 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 416,
+          "line_number": 476,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -11358,7 +11358,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.207 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 417,
+          "line_number": 477,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -11702,7 +11702,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.208 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 418,
+          "line_number": 478,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -12044,7 +12044,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.209 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 419,
+          "line_number": 479,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -12405,7 +12405,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.210 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 420,
+          "line_number": 480,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -12618,7 +12618,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_gen.211 days = 1 }",
           "source_file": "src/stable/in_game/common/situations/SOL_obs_situations.txt",
-          "line_number": 421,
+          "line_number": 481,
           "conditions": [
             {
               "zh": "玩家国家",
@@ -14946,19 +14946,21 @@ window.SOL_OBSESSION_EVENTS_DATA = {
       "name": {
         "key": "STATIC_MODIFIER_NAME_sol_obs_coffee_restrict_mod",
         "raw_zh": "$sol_obs_coffee_restrict$",
-        "zh": "咖啡·严管",
+        "zh": "限制咖啡消费",
         "raw_en": "$sol_obs_coffee_restrict$",
-        "en": "Restrict (Coffee)"
+        "en": "Restrict Coffee Consumption"
       },
       "stats": [
+        "sol_obs_coffee_spread_speed = -0.35",
+        "sol_obs_coffee_stance_attitude = -2.8",
         "import_efficiency = -0.05",
         "stability_cost_efficiency = -0.10",
-        "monthly_towards_traditionalist = societal_value_tiny_monthly_move"
+        "monthly_towards_traditionalist = societal_value_monthly_move"
       ],
       "constants": {
-        "societal_value_tiny_monthly_move": "0.025"
+        "societal_value_monthly_move": "0.1"
       },
-      "raw": "sol_obs_coffee_restrict_mod = {\n    game_data = { category = country }\n    import_efficiency = -0.05\n    stability_cost_efficiency = -0.10\n    monthly_towards_traditionalist = societal_value_tiny_monthly_move\n}",
+      "raw": "sol_obs_coffee_restrict_mod = {\n    game_data = { category = country }\n    sol_obs_coffee_spread_speed = -0.35\n    sol_obs_coffee_stance_attitude = -2.8\n    import_efficiency = -0.05\n    stability_cost_efficiency = -0.10\n    monthly_towards_traditionalist = societal_value_monthly_move\n}",
       "linked": [],
       "source_file": "src/stable/main_menu/common/static_modifiers/SOL_obs_modifiers.txt",
       "line_number": 2
@@ -14968,21 +14970,23 @@ window.SOL_OBSESSION_EVENTS_DATA = {
       "name": {
         "key": "STATIC_MODIFIER_NAME_sol_obs_coffee_promote_mod",
         "raw_zh": "$sol_obs_coffee_promote$",
-        "zh": "咖啡·促进",
+        "zh": "推广咖啡消费",
         "raw_en": "$sol_obs_coffee_promote$",
-        "en": "Promote (Coffee)"
+        "en": "Promote Coffee Consumption"
       },
       "stats": [
+        "sol_obs_coffee_spread_speed = 0.35",
+        "sol_obs_coffee_stance_attitude = 2.6",
         "import_efficiency = 0.05",
-        "monthly_towards_innovative = societal_value_tiny_monthly_move"
+        "monthly_towards_innovative = societal_value_monthly_move"
       ],
       "constants": {
-        "societal_value_tiny_monthly_move": "0.025"
+        "societal_value_monthly_move": "0.1"
       },
-      "raw": "sol_obs_coffee_promote_mod = {\n    game_data = { category = country }\n    import_efficiency = 0.05\n    monthly_towards_innovative = societal_value_tiny_monthly_move\n}",
+      "raw": "sol_obs_coffee_promote_mod = {\n    game_data = { category = country }\n    sol_obs_coffee_spread_speed = 0.35\n    sol_obs_coffee_stance_attitude = 2.6\n    import_efficiency = 0.05\n    monthly_towards_innovative = societal_value_monthly_move\n}",
       "linked": [],
       "source_file": "src/stable/main_menu/common/static_modifiers/SOL_obs_modifiers.txt",
-      "line_number": 9
+      "line_number": 11
     },
     "sol_obs_coffee_market_surge": {
       "kind": "demand",
@@ -15007,43 +15011,47 @@ window.SOL_OBSESSION_EVENTS_DATA = {
       "name": {
         "key": "STATIC_MODIFIER_NAME_sol_obs_tea_restrict_mod",
         "raw_zh": "$sol_obs_tea_restrict$",
-        "zh": "茶叶·严管",
+        "zh": "限制茶叶消费",
         "raw_en": "$sol_obs_tea_restrict$",
-        "en": "Restrict (Tea)"
+        "en": "Restrict Tea Consumption"
       },
       "stats": [
+        "sol_obs_tea_spread_speed = -0.35",
+        "sol_obs_tea_stance_attitude = -2.8",
         "import_efficiency = -0.05",
         "stability_cost_efficiency = -0.10",
-        "monthly_towards_traditionalist = societal_value_tiny_monthly_move"
+        "monthly_towards_traditionalist = societal_value_monthly_move"
       ],
       "constants": {
-        "societal_value_tiny_monthly_move": "0.025"
+        "societal_value_monthly_move": "0.1"
       },
-      "raw": "sol_obs_tea_restrict_mod = {\n    game_data = { category = country }\n    import_efficiency = -0.05\n    stability_cost_efficiency = -0.10\n    monthly_towards_traditionalist = societal_value_tiny_monthly_move\n}",
+      "raw": "sol_obs_tea_restrict_mod = {\n    game_data = { category = country }\n    sol_obs_tea_spread_speed = -0.35\n    sol_obs_tea_stance_attitude = -2.8\n    import_efficiency = -0.05\n    stability_cost_efficiency = -0.10\n    monthly_towards_traditionalist = societal_value_monthly_move\n}",
       "linked": [],
       "source_file": "src/stable/main_menu/common/static_modifiers/SOL_obs_modifiers.txt",
-      "line_number": 15
+      "line_number": 19
     },
     "sol_obs_tea_promote_mod": {
       "kind": "modifier",
       "name": {
         "key": "STATIC_MODIFIER_NAME_sol_obs_tea_promote_mod",
         "raw_zh": "$sol_obs_tea_promote$",
-        "zh": "茶叶·促进",
+        "zh": "推广茶叶消费",
         "raw_en": "$sol_obs_tea_promote$",
-        "en": "Promote (Tea)"
+        "en": "Promote Tea Consumption"
       },
       "stats": [
+        "sol_obs_tea_spread_speed = 0.35",
+        "sol_obs_tea_stance_attitude = 2.6",
         "import_efficiency = 0.05",
-        "monthly_towards_innovative = societal_value_tiny_monthly_move"
+        "monthly_towards_innovative = societal_value_monthly_move"
       ],
       "constants": {
-        "societal_value_tiny_monthly_move": "0.025"
+        "societal_value_monthly_move": "0.1"
       },
-      "raw": "sol_obs_tea_promote_mod = {\n    game_data = { category = country }\n    import_efficiency = 0.05\n    monthly_towards_innovative = societal_value_tiny_monthly_move\n}",
+      "raw": "sol_obs_tea_promote_mod = {\n    game_data = { category = country }\n    sol_obs_tea_spread_speed = 0.35\n    sol_obs_tea_stance_attitude = 2.6\n    import_efficiency = 0.05\n    monthly_towards_innovative = societal_value_monthly_move\n}",
       "linked": [],
       "source_file": "src/stable/main_menu/common/static_modifiers/SOL_obs_modifiers.txt",
-      "line_number": 22
+      "line_number": 28
     },
     "sol_obs_tea_market_surge": {
       "kind": "demand",
@@ -15068,43 +15076,47 @@ window.SOL_OBSESSION_EVENTS_DATA = {
       "name": {
         "key": "STATIC_MODIFIER_NAME_sol_obs_tobacco_restrict_mod",
         "raw_zh": "$sol_obs_tobacco_restrict$",
-        "zh": "烟草·严管",
+        "zh": "限制烟草消费",
         "raw_en": "$sol_obs_tobacco_restrict$",
-        "en": "Restrict (Tobacco)"
+        "en": "Restrict Tobacco Consumption"
       },
       "stats": [
+        "sol_obs_tobacco_spread_speed = -0.35",
+        "sol_obs_tobacco_stance_attitude = -2.8",
         "import_efficiency = -0.05",
         "stability_cost_efficiency = -0.10",
-        "monthly_towards_traditionalist = societal_value_tiny_monthly_move"
+        "monthly_towards_traditionalist = societal_value_monthly_move"
       ],
       "constants": {
-        "societal_value_tiny_monthly_move": "0.025"
+        "societal_value_monthly_move": "0.1"
       },
-      "raw": "sol_obs_tobacco_restrict_mod = {\n    game_data = { category = country }\n    import_efficiency = -0.05\n    stability_cost_efficiency = -0.10\n    monthly_towards_traditionalist = societal_value_tiny_monthly_move\n}",
+      "raw": "sol_obs_tobacco_restrict_mod = {\n    game_data = { category = country }\n    sol_obs_tobacco_spread_speed = -0.35\n    sol_obs_tobacco_stance_attitude = -2.8\n    import_efficiency = -0.05\n    stability_cost_efficiency = -0.10\n    monthly_towards_traditionalist = societal_value_monthly_move\n}",
       "linked": [],
       "source_file": "src/stable/main_menu/common/static_modifiers/SOL_obs_modifiers.txt",
-      "line_number": 28
+      "line_number": 36
     },
     "sol_obs_tobacco_promote_mod": {
       "kind": "modifier",
       "name": {
         "key": "STATIC_MODIFIER_NAME_sol_obs_tobacco_promote_mod",
         "raw_zh": "$sol_obs_tobacco_promote$",
-        "zh": "烟草·促进",
+        "zh": "推广烟草消费",
         "raw_en": "$sol_obs_tobacco_promote$",
-        "en": "Promote (Tobacco)"
+        "en": "Promote Tobacco Consumption"
       },
       "stats": [
+        "sol_obs_tobacco_spread_speed = 0.35",
+        "sol_obs_tobacco_stance_attitude = 2.6",
         "import_efficiency = 0.05",
-        "monthly_towards_innovative = societal_value_tiny_monthly_move"
+        "monthly_towards_innovative = societal_value_monthly_move"
       ],
       "constants": {
-        "societal_value_tiny_monthly_move": "0.025"
+        "societal_value_monthly_move": "0.1"
       },
-      "raw": "sol_obs_tobacco_promote_mod = {\n    game_data = { category = country }\n    import_efficiency = 0.05\n    monthly_towards_innovative = societal_value_tiny_monthly_move\n}",
+      "raw": "sol_obs_tobacco_promote_mod = {\n    game_data = { category = country }\n    sol_obs_tobacco_spread_speed = 0.35\n    sol_obs_tobacco_stance_attitude = 2.6\n    import_efficiency = 0.05\n    monthly_towards_innovative = societal_value_monthly_move\n}",
       "linked": [],
       "source_file": "src/stable/main_menu/common/static_modifiers/SOL_obs_modifiers.txt",
-      "line_number": 35
+      "line_number": 45
     },
     "sol_obs_tobacco_market_surge": {
       "kind": "demand",
@@ -15374,7 +15386,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
         "chance = 50"
       ],
       "constants": {},
-      "raw": "sol_obs_commutation_act = {\n    estate = burghers_estate\n    modifier_when_in_debate = { global_merchant_capacity_modifier = 0.05 }\n    allow = {\n        has_unlocked_parliament_issue_trigger = { type = sol_obs_commutation_act }\n        NOT = { has_variable = sol_obs_commutation_act_passed }\n    }\n    on_debate_passed = { sol_obs_pass_commutation_act = yes }\n    on_debate_failed = { parliament_debate_failed_effect = yes }\n    chance = 50\n}",
+      "raw": "sol_obs_commutation_act = {\n    estate = burghers_estate\n    modifier_when_in_debate = { global_merchant_capacity_modifier = 0.05 }\n    allow = {\n        has_unlocked_parliament_issue_trigger = { type = sol_obs_commutation_act }\n        custom_tooltip = {\n            text = sol_obs_commutation_act_not_passed_tt\n            NOT = { has_variable = sol_obs_commutation_act_passed }\n        }\n    }\n    on_debate_passed = { sol_obs_pass_commutation_act = yes }\n    on_debate_failed = { parliament_debate_failed_effect = yes }\n    chance = 50\n}",
       "linked": [
         {
           "phase": "on_debate_passed",
@@ -15606,7 +15618,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
       "raw": "sol_obs_tobacco_rejection_mod = {\n    game_data = { category = country }\n    global_tobacco_pop_demand = -0.5\n}",
       "linked": [],
       "source_file": "src/stable/main_menu/common/static_modifiers/SOL_obs_modifiers.txt",
-      "line_number": 76
+      "line_number": 88
     }
   },
   "scripts": {

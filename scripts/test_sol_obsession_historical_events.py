@@ -355,7 +355,13 @@ def test_cabinet_and_parliament_effects(source):
     issue = fields(objects(source, "parliament_issue")["sol_obs_commutation_act"])
     assert issue["estate"] == "burghers_estate"
     assert issue["modifier_when_in_debate"] == parse("global_merchant_capacity_modifier = 0.05")
-    assert ("has_variable", "=", "sol_obs_commutation_act_passed") in set(walk(issue["allow"]))
+    assert issue["allow"] == parse("""
+        has_unlocked_parliament_issue_trigger = { type = sol_obs_commutation_act }
+        custom_tooltip = {
+            text = sol_obs_commutation_act_not_passed_tt
+            NOT = { has_variable = sol_obs_commutation_act_passed }
+        }
+    """)
     assert issue["on_debate_failed"] == parse("parliament_debate_failed_effect = yes")
     assert issue["on_debate_passed"] == parse("sol_obs_pass_commutation_act = yes")
     passage = fields(fields(fields(script(source, EFFECTS))["sol_obs_pass_commutation_act"])["custom_description"])
@@ -369,8 +375,30 @@ def test_cabinet_and_parliament_effects(source):
         "global_merchant_capacity_modifier": "0.10"}
 
 
+def test_vanilla_unlock_helpers_already_localize_their_flags():
+    game = ROOT / ".eu5-base/reference_game_files/game"
+    helpers = (game / COMMON / "scripted_triggers/country_triggers.txt").read_text(encoding="utf-8-sig")
+    registry = (game / COMMON / "trigger_localization/scripted_triggers.txt").read_text(encoding="utf-8-sig")
+    required = set()
+    for kind in OBJECTS:
+        gate = f"has_unlocked_{kind}_trigger"
+        body = re.search(rf"^{gate} = \{{.*?^\}}", helpers, re.M | re.S)[0]
+        description = fields(fields(parse(body))[gate])["custom_description"]
+        assert fields(description)["has_variable"] == f"unlocked_{kind}_$type$"
+        key = fields(description)["text"]
+        entry = re.search(rf"^{key} = \{{.*?^\}}", registry, re.M | re.S)[0]
+        variants = fields(fields(parse(entry))[key])
+        for role in ("none", "first", "third", "global"):
+            required.add(variants[role])
+            required.add(variants.get(f"{role}_not", f"NOT_{variants[role]}"))
+    for language in ("english", "simp_chinese"):
+        path = game / "main_menu/localization" / language / f"scripted_triggers_l_{language}.yml"
+        keys = set(re.findall(r'^ (\w+): "[^"\n]+"', path.read_text(encoding="utf-8-sig"), re.M))
+        assert required <= keys, (language, required - keys)
+
+
 def test_unlocks_and_bilingual_localization(source):
-    keys = set()
+    keys = {"sol_obs_commutation_act_not_passed_tt"}
     all_events = events(source)
     all_objects = set()
     for kind in OBJECTS:

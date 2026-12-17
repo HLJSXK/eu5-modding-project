@@ -23,7 +23,7 @@ ICONS = Path("main_menu/gfx/interface/icons")
 BANNERS = Path("main_menu/gfx/interface/illustrations/situation")
 GOODS = ("coffee", "tea", "tobacco")
 SIZES = {
-    "icon_128": (128, 128), "modifier_64": (64, 64), "card_64x90": (64, 90),
+    "icon_128": (128, 128), "modifier_64": (64, 64), "arrow_168x52": (168, 52), "card_64x90": (64, 90),
     "banner_1080x440": (1080, 440), "square_png": (128, 128), "button_png": (296, 120),
 }
 
@@ -31,13 +31,18 @@ SIZES = {
 def test_complete_manifest():
     art.check_manifest()
     assert not art.PLANNED
-    assert len(art.VECTORS) == 12 and len(art.PAINTINGS) == 15 and len(art.ORIGINALS) == 10
-    assert set(art.VECTORS) == {*art.COMMODITIES, *art.CONCEPTS, art.MODIFIER, art.CABINET, *art.BUILDINGS}
+    assert len(art.VECTORS) == 14 and len(art.PAINTINGS) == 15 and len(art.ORIGINALS) == 10
+    assert set(art.VECTORS) == {*art.COMMODITIES, *art.CONCEPTS, art.MODIFIER, art.CABINET,
+                                *art.BUILDINGS, *art.ARROWS.values()}
+    assert set(art.ARROWS) == {"left", "right"}
+    for side, asset in art.ARROWS.items():
+        assert asset.targets == (f"in_game/gfx/interface/sol_obs/sol_obs_drift_{side}.dds",)
+        assert asset.profile == "arrow_168x52"
     assert set(art.PAINTINGS) == {*art.BANNERS.values(), *art.REFORMS, *art.CLERGY, *art.BURGHERS}
     assert set(art.HISTORICAL) == {*art.BUILDINGS, *art.CARDS, art.CABINET}
     assert set(art.ACTIVE) == set(art.VECTORS + art.PAINTINGS)
     assert art.ALL_ASSETS == art.ACTIVE + art.ORIGINALS
-    assert len({a.name for a in art.ALL_ASSETS}) == 37
+    assert len({a.name for a in art.ALL_ASSETS}) == 39
     assert {a.svg for a in art.VECTORS} == set(art.ART.rglob("*.svg"))
     assert {a.png for a in art.ALL_ASSETS} == set(art.ART.rglob("*.png"))
     assert len(art.CARDS) == 11 and all(a.profile == "card_64x90" for a in art.CARDS)
@@ -48,7 +53,7 @@ def test_complete_manifest():
         assert asset.targets == (f"{BANNERS.as_posix()}/sol_obs_{stem}.dds",)
         assert asset.profile == "banner_1080x440"
     paths = {Path(path) for asset in art.ALL_ASSETS for path in asset.targets}
-    assert len(paths) == 40
+    assert len(paths) == 42
     for root in ROOTS:
         assert {file.relative_to(root) for file in root.rglob("sol_obs_*.dds")} == paths
     assert {p.relative_to(TRIAL) for p in TRIAL.rglob("*.dds")} == {
@@ -72,6 +77,18 @@ def test_vector_calibration(asset):
     assert image.tobytes() == art.render(asset).tobytes()
     s50, _ = art.palette_metrics(image)
     assert s50 <= (38 if asset in art.BUILDINGS else 52)
+
+
+@pytest.mark.parametrize("side", ("left", "right"))
+def test_drift_arrow_has_a_point_and_an_opaque_number_field(side):
+    with Image.open(ROOTS[0] / art.ARROWS[side].targets[0]) as image:
+        tip, tail = (12, 155) if side == "left" else (155, 12)
+        alpha = image.getchannel("A")
+        assert alpha.getpixel((tip, 26)) == 255 and alpha.getpixel((tip, 12)) == 0
+        assert alpha.getpixel((tail, 12)) == 255
+        assert alpha.crop((36, 12, 132, 40)).getextrema() == (255, 255)
+        red, green, _, _ = image.getpixel((84, 26))
+        assert red > green if side == "left" else green > red
 
 
 @pytest.mark.parametrize("asset", art.ALL_ASSETS, ids=lambda asset: asset.name)
@@ -117,7 +134,7 @@ def test_no_borrowed_art(root):
     other = {sha256(p.read_bytes()).digest() for p in root.rglob("*.dds")
              if not p.name.startswith("sol_obs_")}
     current = {sha256((root / a.targets[0]).read_bytes()).digest() for a in art.ALL_ASSETS}
-    assert other and len(current) == 37 and current.isdisjoint(other)
+    assert other and len(current) == 39 and current.isdisjoint(other)
 
 
 def objects(root, path, count):
@@ -173,6 +190,15 @@ def test_native_lookups(root):
     binding = objects(menu, "modifier_icons/SOL_obs_price_modifiers.txt", 1)[modifier]["positive"]
     assert binding == f"gfx/interface/icons/modifier_types/{modifier}.dds"
     assert (root / "main_menu" / binding).is_file()
+    bindings = objects(menu, "modifier_icons/SOL_obs_policy_modifiers.txt", 6)
+    assert bindings.keys() == objects(menu, "modifier_type_definitions/SOL_obs_policy_modifiers.txt", 6).keys()
+    for good in GOODS:
+        for suffix, icon in (("spread_speed", "game_concepts/sol_obs_concept_wave"),
+                             ("stance_attitude", "generic_actions/sol_obs_policy_ignore")):
+            path = bindings[f"sol_obs_{good}_{suffix}"]["positive"]
+            assert path == f"gfx/interface/icons/{icon}.dds"
+            with Image.open(root / "main_menu" / path) as image:
+                assert image.size == (128, 128)
     concepts = objects(menu, "game_concepts/SOL_obs_game_concepts.txt", 9)
     for name in ("wave", "heat", "obsession", "incumbency", "stance", "policy", "tradition", "rejection", "outcome"):
         texture = concepts[f"sol_obs_{name}"]["texture"]

@@ -264,6 +264,8 @@ class Mirror:
                     self.run(rhs[1:], targets[self.random_choice], scope)
             elif key == "hidden_effect":
                 self.run(rhs, scope, prev)
+            elif key == "custom_tooltip" and isinstance(rhs, str):
+                continue  # A localization key alone has no executable effects.
             elif key == "trigger_event_non_silently":
                 self.queued_events.append((scope, {key: value for key, _, value in rhs}))
             elif key == "add_country_modifier":

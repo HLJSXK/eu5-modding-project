@@ -41,6 +41,7 @@ class Profile:
 PROFILES = {
     "icon_128": Profile((128, 128), margin=6),
     "modifier_64": Profile((64, 64), margin=3),
+    "arrow_168x52": Profile((168, 52), margin=2),
     "card_64x90": Profile((64, 90)),
     "banner_1080x440": Profile((1080, 440)),
     # Existing PNGs are delivered at double density except for the button faces.
@@ -98,7 +99,8 @@ BANNERS = {
                output_name="sol_obs_tea_pivot" if key == "pivot" else f"sol_obs_{key}")
     for key in (*GOODS, "pivot")
 }
-VECTORS = (*COMMODITIES, *CONCEPTS, MODIFIER, CABINET, *BUILDINGS)
+ARROWS = {side: Asset(f"sol_obs_drift_{side}", "arrow_168x52", (PANEL,)) for side in ("left", "right")}
+VECTORS = (*COMMODITIES, *CONCEPTS, MODIFIER, CABINET, *BUILDINGS, *ARROWS.values())
 PAINTINGS = (*BANNERS.values(), *CARDS)
 ACTIVE = VECTORS + PAINTINGS
 
@@ -194,8 +196,12 @@ def render(asset, *, preview_scale=1):
     from render_sol_icon import fit, render as shaded_icon
 
     profile = PROFILES[asset.profile]
-    return fit(shaded_icon(asset.svg, edge_darken=0.42),
-               size=profile.size[0] * preview_scale, margin=profile.margin * preview_scale)
+    width, height = (n * preview_scale for n in profile.size)
+    image = fit(shaded_icon(asset.svg, edge_darken=0.42),
+                size=width, margin=profile.margin * preview_scale)
+    # The shared fit is square. Trim only the transparent padding around wide badges.
+    top = (width - height) // 2
+    return image.crop((0, top, width, top + height)) if top else image
 
 
 def read_png(asset):

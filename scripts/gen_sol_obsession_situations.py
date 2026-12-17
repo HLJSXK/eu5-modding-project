@@ -8,9 +8,9 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from gen_sol_obsession_trial import (
-    DRINKS, GOODS, LOCAL_WAVE_MONTHS, POLICY_CODES, ROOT, STANCE_THRESHOLD,
+    DRINKS, GOODS, LOCAL_WAVE_MONTHS, POLICY_CODES, POLICY_SPREAD_DELTAS, ROOT, STANCE_THRESHOLD,
     PIVOT_EVENTS, PIVOT_NAMESPACE, WORLD_COUNTERS, block, change, clear_wave_demand, fallback_value, heat_map,
-    inline, inline_args, invoke, local_cleanup, obs, set_, stance_shift, tobacco_bootstrap_demand,
+    inline, inline_args, invoke, local_cleanup, obs, policy_branches, set_, stance_shift, tobacco_bootstrap_demand,
     unresolved, when,
 )
 import sol_obsession_art as art
@@ -39,6 +39,12 @@ POLICY_PLAQUE_DENSITY = 2
 POLICY_ROW_WIDTH = 3 * POLICY_BUTTON_WIDTH + 2 * POLICY_BUTTON_SPACING
 POLICY_PRICE = "sol_obs_action_policy"
 POLICY_COST_MODIFIER = f"{POLICY_PRICE}_cost_modifier"
+BASE_STANCE_ATTITUDE = 0.25
+POLICY_STANCE_DELTAS = {"restrict": -2.8, "promote": 2.6}
+POLICY_MODIFIER_ICONS = {
+    "spread_speed": art.CONCEPT_TEXTURES["wave"],
+    "stance_attitude": art.CONCEPT_TEXTURES["stance"],
+}
 LEGACY_NAMESPACE = "sol_obs_legacy"
 SITUATION_DISPLAY_FIELDS = (*WORLD_COUNTERS, "sit_years")
 OUTCOME_CENTERS = tuple(
@@ -56,7 +62,8 @@ OUTCOME_GLOW_TINTS = {
 class Policy:
     key: str
     modifiers: tuple[str, ...]
-    title: tuple[str, str]
+    plaque_label: tuple[str, str]
+    action_name: tuple[str, str]
     description: tuple[str, str]
     message: tuple[str, str]
 
@@ -79,29 +86,25 @@ class Policy:
 
 POLICIES = (
     Policy("restrict", ("import_efficiency = -0.05", "stability_cost_efficiency = -0.10",
-                        "monthly_towards_traditionalist = societal_value_tiny_monthly_move"),
+                        "monthly_towards_traditionalist = societal_value_monthly_move"),
            ("Restrict", "严管"),
-           ("Restrict {good} consumption. Spread slows by 35%, [import_efficiency|e] falls by 5%, and stability "
-            "investment efficiency falls by 10%. Applies a −200% attitude modifier to unsettled [sol_obs_stance|e]. "
-            "Societal values shift slightly toward Traditionalist each month.",
-            "限制{good}消费会使传播速度降低35%。[import_efficiency|e]降低5%，维稳效率降低10%。"
-            "尚未定型时，为[sol_obs_stance|e]施加 −200% 的态度修正。社会价值观每月略微向守旧偏移。"),
+           ("Restrict {good} Consumption", "限制{good}消费"),
+           ("Curb {good} consumption to preserve local customs.",
+            "限制{good}消费，维护本地习俗。"),
            ("We have restricted {good} consumption.", "我们已限制{good}消费。")),
     Policy("ignore", (),
            ("Ignore", "忽视"),
-           ("End the current [sol_obs_policy|e] for {good} and remove its modifiers. "
-            "Unsettled [sol_obs_stance|e] follows local conditions.",
-            "结束当前的{good}[sol_obs_policy|e]并移除其修正。尚未定型时，[sol_obs_stance|e]随当地条件变化。"),
+           ("Leave {good} Unregulated", "放任{good}消费"),
+           ("Let local tastes decide whether {good} catches on.",
+            "{good}能否流行，就看当地人的喜好。"),
            ("We have ended our policy on {good}.", "我们已结束当前的{good}政策。")),
     Policy("promote", ("import_efficiency = 0.05",
-                       "monthly_towards_innovative = societal_value_tiny_monthly_move"),
+                       "monthly_towards_innovative = societal_value_monthly_move"),
            ("Promote", "促进"),
-           ("Promote {good} consumption. Spread accelerates by 35% and [import_efficiency|e] rises by 5%. "
-            "Applies a +100% attitude modifier to unsettled [sol_obs_stance|e]. "
-            "Societal values shift slightly toward Innovative each month.",
-            "促进{good}消费会使传播速度提高35%，[import_efficiency|e]提高5%。"
-            "尚未定型时，为[sol_obs_stance|e]施加 +100% 的态度修正。社会价值观每月略微向创新偏移。"),
-           ("We have promoted {good} consumption.", "我们已开始促进{good}消费。")),
+           ("Promote {good} Consumption", "推广{good}消费"),
+           ("Encourage merchants to bring {good} to a wider public.",
+            "鼓励商人推广{good}，让更多人尝试这一新风尚。"),
+           ("We have promoted {good} consumption.", "我们已开始推广{good}消费。")),
 )
 GOOD_NAMES = {
     "coffee": ("Coffee", "咖啡"),
@@ -138,11 +141,12 @@ CONCEPTS = {
     "sol_obs_stance": (
         art.CONCEPT_TEXTURES["stance"], ("Fashion Stance", "风尚立场"),
         ("National stance starts at 0 and ranges from −100 to +100. Its monthly change is the domestic spread base "
-         "multiplied by the sum of the +100% base attitude and the percentage modifiers from [sol_obs_policy|e], "
+         f"multiplied by the sum of the {BASE_STANCE_ATTITUDE:+.0%} base attitude and the percentage modifiers "
+         "from [sol_obs_policy|e], "
          "the capital [market|e], local affinity, [sol_obs_incumbency|e], and [societal_value|e]s. "
          "Reaching either extreme immediately locks the [sol_obs_outcome|e].",
          "国家立场从0开始，范围为−100至+100。每月变化等于国内普及基础乘以态度百分比总和。"
-         "态度由 +100% 的自然态度基线以及[sol_obs_policy|e]、首都[market|e]、当地偏好、"
+         f"态度由 {BASE_STANCE_ATTITUDE:+.0%} 的自然态度基线以及[sol_obs_policy|e]、首都[market|e]、当地偏好、"
          "[sol_obs_incumbency|e]和[societal_value|e]提供的修正相加得出。"
          "达到−100或+100时立即锁定[sol_obs_outcome|e]。"),
     ),
@@ -176,10 +180,10 @@ CONCEPTS = {
         ("A country can Restrict, Ignore, or Promote a fashion. It starts at Ignore, and each switch costs "
          "20 [political_influence|e]. Active policies shift unsettled [sol_obs_stance|e], change domestic spread, "
          "and affect [import_efficiency|e] and [stability_investment|e] efficiency. "
-         "Each month, Restrict shifts [societal_value|e]s slightly toward Traditionalist and Promote toward Innovative.",
+         "Each month, [societal_value|e]s shift by 0.10 toward Traditionalist under Restrict or toward Innovative under Promote.",
          "国家可选择严管、忽视或促进，初始为忽视。每次切换消耗20点[political_influence|e]。"
          "生效的政策会改变尚未定型的[sol_obs_stance|e]、国内传播速度、[import_efficiency|e]及[stability_investment|e]的维稳效率。"
-         "严管使[societal_value|e]每月略微向守旧偏移，促进则使其向创新偏移。"),
+         "严管使[societal_value|e]每月向守旧偏移0.10，促进则使其每月向创新偏移0.10。"),
     ),
     "sol_obs_incumbency": (
         art.CONCEPT_TEXTURES["incumbency"], ("Drink Incumbency", "饮品先占"),
@@ -205,14 +209,49 @@ def map_tooltip(good):
         block("else", "custom_tooltip = SOL_OBS_MAP_NO_OWNER"))
 
 
+CONDITION_TEXT = {
+    "unsettled": ("{name} fashion has not yet settled", "{name}风尚尚未定型"),
+    "restrict": ("Not already restricting {good} consumption", "当前未在限制{name}消费"),
+    "ignore": ("An active {good} policy is currently in effect", "当前未处于放任{name}消费状态"),
+    "promote": ("Not already promoting {good} consumption", "当前未在推广{name}消费"),
+    "active": ("The {good} wave is active in at least one of our locations", "我国至少有一处地点正经历{name}热潮"),
+    "capital": ("{name} heat in the capital is at least 20", "首都的{name}热度至少为20"),
+    "seen": ("The {good} wave has reached our country", "{name}热潮已传入我国"),
+    "settled": ("{name} fashion has settled", "{name}风尚已定型"),
+    "dated": ("The date when {good} fashion settled is known", "已有{name}风尚定型的日期记录"),
+    "recent": (f"{{name}} fashion settled less than {LOCAL_WAVE_MONTHS} months ago",
+               f"{{name}}风尚定型至今未满{LOCAL_WAVE_MONTHS}个月"),
+    "survey": ("Global figures for the {good} wave are available", "已有全球{name}热潮的统计数据"),
+    "world_active": ("The {good} wave is active in at least one country", "至少有一个国家正经历{name}热潮"),
+    "not_ended": ("The {good} wave has not already ended", "{name}热潮尚未结束"),
+    "started": ("The start of the {good} wave has been recorded", "已有{name}热潮开始时间的记录"),
+    "duration": ("The {good} wave has lasted at least 20 years", "{name}热潮已持续至少20年"),
+    "tracking": ("Periods of global inactivity are being tracked for the {good} wave",
+                 "已开始统计全球{name}热潮的沉寂期"),
+    "quiet": ("The {good} wave has been inactive worldwide for 24 consecutive months",
+              "全球{name}热潮已连续沉寂24个月"),
+}
+ORIGIN_CONDITIONS = {
+    "coffee": ("coffee_origin_done", ("At least 20 years have passed since the coffee wave began in Yemen",
+                                      "也门兴起咖啡热潮至今已满20年")),
+    "tobacco": ("tobacco_old_world_reached", ("The tobacco wave has reached the Old World", "烟草热潮已传入旧世界")),
+}
+
+
+def condition(good, requirement, predicate):
+    # Keep NOT inside the row. Each label states the requirement even when it fails.
+    return block("custom_tooltip", f"text = sol_obs_{good}_requires_{requirement}", predicate)
+
+
 def country_visible(good):
     return block(obs(f"country_visible_{good}"), block("OR",
-        f"sol_obs_hot20_{good} > 0",
-        f"capital ?= {{ sol_obs_x_{good} >= 20 }}",
-        block("AND", f"has_variable = sol_obs_wave_seen_{good}", unresolved(good)),
-        block("AND", f"has_variable = sol_obs_outcome_{good}",
-              f"has_variable = sol_obs_outcome_month_{good}",
-              f"sol_obs_outcome_age_{good} < {LOCAL_WAVE_MONTHS}")))
+        condition(good, "active", f"sol_obs_hot20_{good} > 0"),
+        block("capital ?=", condition(good, "capital", f"sol_obs_x_{good} >= 20")),
+        block("AND", condition(good, "seen", f"has_variable = sol_obs_wave_seen_{good}"),
+              condition(good, "unsettled", unresolved(good))),
+        block("AND", condition(good, "settled", f"has_variable = sol_obs_outcome_{good}"),
+              condition(good, "dated", f"has_variable = sol_obs_outcome_month_{good}"),
+              condition(good, "recent", f"sol_obs_outcome_age_{good} < {LOCAL_WAVE_MONTHS}"))))
 
 
 def situation(good):
@@ -221,22 +260,21 @@ def situation(good):
     quiet = f"sit_quiet_months_{good}"
     ended = f"sit_ended_{good}"
     wave = f"has_variable = sol_obs_wave_seen_{good}"
-    origin_gate = {"coffee": "coffee_origin_done", "tobacco": "tobacco_old_world_reached"}.get(good)
+    origin = ORIGIN_CONDITIONS.get(good)
     return block(obs(good),
         "monthly_spawn_chance = monthly_spawn_chance_unique",
         block("can_start",
-              f"has_global_variable = {obs(hot)}",
-              f"global_var:{obs(hot)} >= 1",
-              f"NOT = {{ has_global_variable = {obs(ended)} }}"),
+              condition(good, "survey", f"has_global_variable = {obs(hot)}"),
+              condition(good, "world_active", f"global_var:{obs(hot)} >= 1"),
+              condition(good, "not_ended", f"NOT = {{ has_global_variable = {obs(ended)} }}")),
         block("outcome",
               f'name = "sol_obs_{good}_wave_subsides"',
-              block("trigger", block("custom_tooltip",
-                    f"text = SOL_OBS_{good.upper()}_WAVE_SUBSIDES_TT",
-                    f"has_global_variable = {obs(age)}",
-                    f"global_var:{obs(age)} >= 240",
-                    f"has_global_variable = {obs(quiet)}",
-                    f"global_var:{obs(quiet)} >= 24",
-                    f"has_global_variable = {obs(origin_gate)}" if origin_gate else ""))),
+              block("trigger",
+                    condition(good, "started", f"has_global_variable = {obs(age)}"),
+                    condition(good, "duration", f"global_var:{obs(age)} >= 240"),
+                    condition(good, "tracking", f"has_global_variable = {obs(quiet)}"),
+                    condition(good, "quiet", f"global_var:{obs(quiet)} >= 24"),
+                    condition(good, "origin", f"has_global_variable = {obs(origin[0])}") if origin else "")),
         block("visible", invoke(f"country_visible_{good}")),
         block("on_start", set_(age, 0, "global_"), set_(quiet, 0, "global_")),
         block("on_monthly",
@@ -266,12 +304,17 @@ def action(good, policy):
     if policy.code:
         effects.extend((
             set_(policy_var, policy.code),
-            block("add_country_modifier", f"modifier = {action_id}_mod", "years = -1", "mode = add_and_extend"),
+            block("add_country_modifier", f"modifier = {action_id}_mod", "years = -1", "mode = add_and_extend",
+                  "desc = sol_obs_policy_duration_desc"),
         ))
+    else:
+        effects.append(f"custom_tooltip = {action_id}_effect_tt")
     return block(action_id, "type = situation", f"icon = {policy.icon}",
         "ai_tick = monthly", "ai_tick_frequency = 12", "automation_tick = never",
         block("potential", potential),
-        block("allow", block("scope:actor ?=", unresolved(good), allow)),
+        block("allow", block("scope:actor ?=",
+                             condition(good, "unsettled", unresolved(good)),
+                             condition(good, policy.key, allow))),
         f"price = price:{POLICY_PRICE}",
         block("select_trigger", "looking_for_a = situation", "target_flag = recipient",
               'name = "choose_situation"', "column = { data = name }",
@@ -639,7 +682,8 @@ def spread_display_values(good):
         ("hot45", hot45_ops, f"{has_hot45}\n{has_hot20}"),
     ):
         limit = f"exists = this\n{guards}\nnum_locations > 0"
-        yield block(obs(f"display_{field}_{good}"), "value = 0", when(limit, *ops))
+        if field == "hot45":
+            yield block(obs(f"display_hot45_{good}"), "value = 0", when(limit, *ops))
         yield block(obs(f"display_{field}_share_{good}"), "value = 0",
                     when(limit, *ops, "divide = num_locations"), "min = 0", "max = 1")
     # max(hot20 - max(raw hot45, 0), 0) also subtracts at most hot20.
@@ -658,7 +702,6 @@ def display_values(good):
                             global_=field in WORLD_COUNTERS)
     # Cached counts can outlive an ownership change until the monthly refresh.
     yield from spread_display_values(good)
-    yield guarded_value(f"wave_years_{good}", obs(f"wave_months_{good}"), "divide = 12")
     yield guarded_value(f"sit_years_{good}", obs(f"sit_age_{good}"), "divide = 12", global_=True)
     outcome = f"sol_obs_outcome_{good}"
     resolved = f"exists = this\nhas_variable = {outcome}"
@@ -734,16 +777,17 @@ def stance_values(good):
                 "min = -0.6", "max = 0.6")
     base = obs(f"display_stance_base_{good}")
     policy = obs(f"display_stance_policy_{good}")
-    yield block(base, "value = 0", when(active, "value = 0.25"))
-    yield block(policy, "value = 0",
-                when(active,
-                     when(f"sol_obs_display_policy_{good} = -1", "value = -2.8"),
-                     when(f"sol_obs_display_policy_{good} = 1", "value = 2.6", key="else_if")))
+    yield block(base, "value = 0", when(active, f"value = {BASE_STANCE_ATTITUDE}"))
+    attitudes = policy_branches(f"sol_obs_display_policy_{good}", lambda key: f"value = {POLICY_STANCE_DELTAS[key]}")
+    yield block(policy, "value = 0", when(active, *attitudes))
     for component in components:
         yield block(component.replace("sol_obs_", "sol_obs_display_", 1), "value = 0",
                     when(active, f"value = {component}"))
+    # Match the update effect even before an endpoint has been resolved.
+    stance = obs(f"stance_{good}")
+    movable = f"{active}\n{stance} > {-STANCE_THRESHOLD}\n{stance} < {STANCE_THRESHOLD}"
     yield block(obs(f"display_stance_drift_{good}"), "value = 0",
-                when(active, f"value = {spread}",
+                when(movable, f"value = {spread}",
                      block("multiply", f"value = {base}", f"add = {policy}", f"add = {market}",
                            f"add = {culture}", f"add = {values}")))
 
@@ -805,11 +849,9 @@ def market_good(field, good):
 
 
 def market_display_values(good):
-    for field, accessor in (("supply", "goods_supply_in_market"), ("demand", "goods_demand_in_market"),
-                            ("price", "market_price")):
+    for field in ("supply", "demand"):
         yield block(obs(f"display_market_{field}_{good}"), "value = 0",
-                    capital_market(f'value = "{accessor}(goods:{good})"'),
-                    "min = 0")
+                    capital_market(f"value = {market_good(field, good)}"), "min = 0")
     supply = market_good("supply", good)
     demand = market_good("demand", good)
     fraction = obs(f"market_positive_demand_fulfillment_{good}")
@@ -817,8 +859,6 @@ def market_display_values(good):
                 f"divide = {demand}", "min = 0", "max = 1")
     yield block(obs(f"display_market_idle_{good}"), "value = 1",
                 capital_market(when(inline("OR", f"{supply} > 0 {demand} > 0"), "value = 0")))
-    yield block(obs(f"display_market_balance_{good}"), f"value = sol_obs_display_market_supply_{good}",
-                f"subtract = sol_obs_display_market_demand_{good}")
     yield block(obs(f"display_market_fulfillment_{good}"), "value = 0", capital_market(
         when(f"{demand} > 0", f"value = {fraction}"),
         when(f"{supply} > 0", "value = 1", key="else_if")))
@@ -828,17 +868,16 @@ def gui_block(name, *body):
     return block(f'blockoverride "{name}"', *body).replace('" = {', '" {', 1)
 
 
-def display_binding(field, good=None):
-    suffix = f"_{good}" if good else ""
+def display_binding(field, good):
     scope = "SituationView.GetActiveSituation.GetSituation" if field in SITUATION_DISPLAY_FIELDS else "Player"
-    return f"{scope}.MakeScope.ScriptValue('sol_obs_display_{field}{suffix}')"
+    return f"{scope}.MakeScope.ScriptValue('sol_obs_display_{field}_{good}')"
 
 
-def display_text(field, good=None, fmt="0"):
+def display_text(field, good, fmt="0"):
     return f"[{display_binding(field, good)}|{fmt}]"
 
 
-def matches(field, code, good=None):
+def matches(field, code, good):
     return f"EqualTo_CFixedPoint({display_binding(field, good)}, '(CFixedPoint){code}')"
 
 
@@ -850,6 +889,11 @@ def tooltip_text(text, *, title=None):
     return block("TooltipTextBlock",
                  gui_block("block_title", f'text = "{title}"') if title else "",
                  gui_block("text", f'text = "{text}"', "align = left|nobaseline", "max_width = 400"))
+
+
+def tooltip_pairs(title, context):
+    return block("TooltipStringPairList", f'textcontext = "{context}"',
+                 gui_block("block_title", f'text = "{title}"'))
 
 
 def tooltip_row(label, value):
@@ -940,18 +984,9 @@ def ring_legend(y, label, value, color=None):
 
 
 def spread_column(good, goods_icon):
-    unspread = f'[Subtract_CFixedPoint({display_binding("total_locations")}, {display_binding("hot20", good)})|0]'
     return block(
         "widget", f'name = "sol_obs_spread_wrap_{good}"', "size = { 226 70 }",
         "position = { 0 0 }", "alwaystransparent = no",
-        tooltip("SOL_OBS_PIE_SPREAD_LABEL", goods_icon, "sol_obs_heat", tooltip_table(
-            "SOL_OBS_TT_SPREAD_HEADER",
-            tooltip_row("SOL_OBS_TT_SPREAD_ESTABLISHED", display_text("hot45", good)),
-            tooltip_row("SOL_OBS_TT_SPREAD_ACTIVE", display_text("hot20_only", good)),
-            tooltip_row("SOL_OBS_TT_SPREAD_UNSPREAD", unspread),
-            tooltip_row("SOL_OBS_TT_SPREAD_TOTAL", display_text("total_locations")),
-            tooltip_row("SOL_OBS_TT_SPREAD_PARTICIPATION", f"[Localize('SOL_OBS_TT_SPREAD_YEARS_{good.upper()}')]"),
-        )),
         ring_chart(good, "spread", goods_icon, (
             ("hot45", SPREAD_DEEP_COLOR),
             ("hot20_only", SPREAD_HOT_COLOR),
@@ -966,15 +1001,6 @@ def market_column(good):
     return block(
         "widget", f'name = "sol_obs_market_wrap_{good}"', "size = { 226 70 }",
         "position = { 242 0 }", "alwaystransparent = no",
-        tooltip("SOL_OBS_MARKET_SD_TITLE", DEMAND_ICON, "market", tooltip_table(
-            "SOL_OBS_TT_MARKET_HEADER",
-            tooltip_row("SOL_OBS_TT_MARKET_SUPPLY", display_text("market_supply", good, "1")),
-            tooltip_row("SOL_OBS_TT_MARKET_DEMAND", display_text("market_demand", good, "1")),
-            tooltip_row("SOL_OBS_TT_MARKET_BALANCE", display_text("market_balance", good, "+=1")),
-            tooltip_row("SOL_OBS_TT_MARKET_FULFILLMENT", display_text("market_fulfillment", good, "0%")),
-            tooltip_row("SOL_OBS_TT_MARKET_PRICE", display_text("market_price", good, "2")),
-            tooltip_row("SOL_OBS_TT_MARKET_MULTIPLIER", f'{display_text("sub_multiplier", good, "2")}x'),
-        ), tooltip_text("SOL_OBS_DEMAND_TT")),
         ring_chart(good, "market", DEMAND_ICON, (
             ("market_supply", MARKET_SUPPLY_COLOR),
             ("market_demand", MARKET_DEMAND_COLOR),
@@ -995,6 +1021,23 @@ def progressbar(good, name, field, color, x, *, inverted=False):
         "invertprogress = yes" if inverted else "",
         f'progresstexture = "{BAR_ART}/bar_{color}.dds"', f'noprogresstexture = "{BAR_ART}/bar_track.dds"',
         "texture_density = 2", "spriteType = Corneredstretched", "spriteborder = { 12 0 }",
+    )
+
+
+def drift_arrow(good, side, midpoint):
+    drift = display_binding("stance_drift", good)
+    comparison = "LessThan" if side == "left" else "GreaterThan"
+    visible = f"{comparison}_CFixedPoint({drift}, '(CFixedPoint)0')"
+    # Offset the text away from the point. Keep the whole rail available for hover.
+    inset = 16 if side == "left" else 6
+    return block(
+        "widget", f'name = "sol_obs_drift_{side}_{good}"',
+        f"position = {{ {midpoint - 42} 1 }}", "size = { 84 26 }", "alwaystransparent = yes",
+        f'visible = "[{visible}]"',
+        inline("icon", f'texture = "{art.texture(art.ARROWS[side])}" size = {{ 84 26 }} '
+               'texture_density = 2 alwaystransparent = yes'),
+        inline("text_single", f'position = {{ {inset} 0 }} size = {{ 62 26 }} autoresize = no '
+               f'align = center|nobaseline fontsize = 15 raw_text = "[{drift}|=2]" alwaystransparent = yes'),
     )
 
 
@@ -1033,15 +1076,7 @@ def medallion(good, center, code, state, emblem, width, color):
 
 
 def outcome_track(good, goods_icon):
-    culture = "INCUMBENCY" if good in DRINKS else "AFFINITY"
-    drift_table = tooltip_table(
-        f"SOL_OBS_TT_STANCE_HEADER_{good.upper()}",
-        tooltip_row("SOL_OBS_COUNTRY_STANCE", f'{display_text("stance", good, "+=0")} / {STANCE_THRESHOLD}'),
-        tooltip_row("SOL_OBS_TT_STANCE_SPREAD", display_text("stance_spread", good, "+=2")),
-        *(tooltip_row(f"SOL_OBS_TT_STANCE_{label}", display_text(f"stance_{component}", good, "+=0%"))
-          for label, component in (("BASE", "base"), ("POLICY", "policy"), ("MARKET", "market"),
-                                   (culture, "culture"), ("VALUES", "values"))),
-    )
+    upper = good.upper()
     nodes = (
         (-1, "rejection", POLICIES[0].texture, 84, "#R"),
         (0, "tradition", POLICIES[1].texture, 100, "#Y"),
@@ -1051,22 +1086,30 @@ def outcome_track(good, goods_icon):
     return block(
         "widget", f'name = "sol_obs_outcome_track_{good}"', f"size = {{ {POLICY_ROW_WIDTH} 100 }}",
         "alwaystransparent = no",
-        tooltip("SOL_OBS_COUNTRY_STANCE", goods_icon, "sol_obs_stance",
-                drift_table, tooltip_text("SOL_OBS_STANCE_SETTLEMENT_TT")),
+        tooltip("SOL_OBS_TT_STANCE_TITLE", goods_icon, "sol_obs_stance",
+                tooltip_pairs("SOL_OBS_TT_STANCE_CHANGE", f"SOL_OBS_TT_STANCE_NET_{upper}"),
+                tooltip_pairs("SOL_OBS_TT_STANCE_DOMESTIC", f"SOL_OBS_TT_STANCE_SPREAD_{upper}"),
+                tooltip_pairs("SOL_OBS_TT_STANCE_MODIFIED", f"SOL_OBS_TT_STANCE_FACTORS_{upper}"),
+                tooltip_text("SOL_OBS_TT_STANCE_FLAVOR")),
         block("widget", f'name = "sol_obs_outcome_rail_{good}"', f"position = {{ {left} 29 }}",
               f"size = {{ {right - left} 18 }}", "alwaystransparent = yes",
               inline("background", "using = tooltip_table_field_texture alpha = 0.55")),
         progressbar(good, "stance_neg", "track_left", "red", left, inverted=True),
         progressbar(good, "stance_pos", "track_right", "green", center),
         *(layer for x, node in zip(OUTCOME_CENTERS, nodes) for layer in medallion(good, x, *node)),
+        drift_arrow(good, "left", (left + center) // 2),
+        drift_arrow(good, "right", (center + right) // 2),
     )
 
 
 def stance_card(good, goods_icon):
+    readout = f"{display_text('stance', good, '+=0')} / {STANCE_THRESHOLD}"
     return block(
         "situation_card_common", f'name = "sol_obs_stance_card_{good}"',
         gui_block("common_header_icon_texture", f'texture = "{goods_icon}"'),
         gui_block("common_header_text", 'text = "SOL_OBS_STANCE_CARD_TITLE"'),
+        gui_block("common_header_extra_right",
+                  block("text_single", "alwaystransparent = yes", f'raw_text = "{readout}"')),
         gui_block("card_common_bottom_margin", "margin = { 8 12 }"),
         gui_block("common_bottom_content", "expand = {}", outcome_track(good, goods_icon), "expand = {}"),
     )
@@ -1202,50 +1245,31 @@ LABELS = {
     "SOL_OBS_RESOLVED_TT": ("These countries have reached a lasting [sol_obs_outcome|e] in this [sol_obs_wave|e].",
                             "这些国家已在[sol_obs_wave|e]中形成长期[sol_obs_outcome|e]。"),
     "SOL_OBS_TT_SUBSIDES_HEADER": ("Wave Subsides When", "热潮消退条件"),
-    "SOL_OBS_CARD_SPREAD_MARKET": ("Domestic Spread & Market", "本国普及与市场供需"),
-    "SOL_OBS_PIE_SPREAD_LABEL": ("Spread", "本国普及"),
+    "SOL_OBS_CARD_SPREAD_MARKET": ("Domestic Overview", "本国概况"),
     "SOL_OBS_SPREAD_HOT_LABEL": ("Hot Spread", "热潮普及"),
     "SOL_OBS_SPREAD_DEEP_LABEL": ("Established", "深入流行"),
-    "SOL_OBS_MARKET_SD_TITLE": ("Capital Market", "首都市场供需"),
     "SOL_OBS_MARKET_SUPPLY_LABEL": ("Supply", "市场供应"),
     "SOL_OBS_MARKET_DEMAND_LABEL": ("Demand", "市场需求"),
     "SOL_OBS_MARKET_MULT_LABEL": ("Fashion Mult.", "风尚倍率"),
-    "SOL_OBS_TT_SPREAD_HEADER": ("Domestic Spread", "本国传播分布"),
-    "SOL_OBS_TT_SPREAD_ESTABLISHED": ("Established ([sol_obs_heat|e] ≥ 45)", "深入流行（[sol_obs_heat|e] ≥ 45）"),
-    "SOL_OBS_TT_SPREAD_ACTIVE": ("Active (20 ≤ [sol_obs_heat|e] < 45)", "热潮活跃（20 ≤ [sol_obs_heat|e] < 45）"),
-    "SOL_OBS_TT_SPREAD_UNSPREAD": ("Unspread ([sol_obs_heat|e] < 20)", "尚未普及（[sol_obs_heat|e] < 20）"),
-    "SOL_OBS_TT_SPREAD_TOTAL": ("Total Domestic Locations", "本国地点总数"),
-    "SOL_OBS_TT_SPREAD_PARTICIPATION": ("Time in the [sol_obs_wave|e]", "本国参与[sol_obs_wave|e]"),
-    "SOL_OBS_TT_MARKET_HEADER": ("Capital Market", "首都市场数据"),
-    "SOL_OBS_TT_MARKET_SUPPLY": ("Capital [market|e] [supply|e]", "首都[market|e][supply|e]"),
-    "SOL_OBS_TT_MARKET_DEMAND": ("Capital [market|e] [demand|e]", "首都[market|e][demand|e]"),
-    "SOL_OBS_TT_MARKET_BALANCE": ("Net Balance", "供需净额"),
-    "SOL_OBS_TT_MARKET_FULFILLMENT": ("Demand Fulfillment", "需求满足率"),
-    "SOL_OBS_TT_MARKET_PRICE": ("[market_price|e]", "[market_price|e]"),
-    "SOL_OBS_TT_MARKET_MULTIPLIER": ("Fashion Demand Multiplier", "风尚需求倍率"),
-    "SOL_OBS_DEMAND_TT": (
-        "Fashion's current effect on this country's pop demand for the good. "
-        "During a [sol_obs_wave|e], the multiplier rises with domestic spread, up to 3.5x. "
-        "After settlement, it is permanently 0.5x for [sol_obs_rejection|e], "
-        "1.0x for [sol_obs_tradition|e], or 2.0x for [sol_obs_obsession|e].",
-        "风尚对本国该商品人口需求的当前倍率。"
-        "[sol_obs_wave|e]期间，倍率随国内普及程度提高，最高为 3.5x。"
-        "定型后，倍率永久固定为[sol_obs_rejection|e] 0.5x、[sol_obs_tradition|e] 1.0x 或[sol_obs_obsession|e] 2.0x。",
-    ),
-    "SOL_OBS_STANCE_CARD_TITLE": ("National Stance & Outcome", "本国立场与结局走向"),
-    "SOL_OBS_COUNTRY_STANCE": ("Stance", "立场"),
+    "SOL_OBS_STANCE_CARD_TITLE": ("National Stance", "本国立场"),
+    "SOL_OBS_TT_STANCE_TITLE": ("Monthly Stance Breakdown", "每月立场变化明细"),
+    "SOL_OBS_TT_STANCE_CHANGE": ("Stance Change", "立场变化"),
+    "SOL_OBS_TT_STANCE_NET_LABEL": ("Monthly Net Change", "每月净变化"),
+    "SOL_OBS_TT_STANCE_DOMESTIC": ("Domestic Spread", "本国普及情况"),
+    "SOL_OBS_TT_STANCE_SPREAD_BASE": ("Domestic Spread Base", "国内普及基础"),
+    "SOL_OBS_TT_STANCE_MODIFIED": ("Modified by", "随后受到如下修正"),
     "SOL_OBS_TT_STANCE_POLICY": ("[sol_obs_policy|e]", "[sol_obs_policy|e]"),
-    "SOL_OBS_TT_STANCE_SPREAD": ("Domestic Spread Base", "国内普及基础"),
     "SOL_OBS_TT_STANCE_BASE": ("Base Attitude", "自然态度基线"),
     "SOL_OBS_TT_STANCE_MARKET": ("Capital [market|e]", "首都[market|e]供需"),
     "SOL_OBS_TT_STANCE_INCUMBENCY": ("Affinity & [sol_obs_incumbency|e]", "文化偏好与[sol_obs_incumbency|e]"),
     "SOL_OBS_TT_STANCE_AFFINITY": ("Local Affinity", "当地文化偏好"),
     "SOL_OBS_TT_STANCE_VALUES": ("Societal Values", "社会价值观"),
-    "SOL_OBS_STANCE_SETTLEMENT_TT": (
-        "Monthly [sol_obs_stance|e] change equals the domestic spread base multiplied by the sum of the attitude percentages. "
-        f"At −{STANCE_THRESHOLD} or +{STANCE_THRESHOLD}, the [sol_obs_outcome|e] locks immediately.",
-        "[sol_obs_stance|e]每月变化等于国内普及基础乘以各项态度百分比之和。"
-        f"达到 −{STANCE_THRESHOLD} 或 +{STANCE_THRESHOLD} 时立即锁定[sol_obs_outcome|e]。",
+    "SOL_OBS_TT_STANCE_FLAVOR": (
+        "As an exotic good enters parlors and marketplaces, public taste, trade flows, and royal edicts slowly "
+        "reshape national custom month by month. Once sentiment tips to either extreme, it hardens into a lasting "
+        "[sol_obs_outcome|e].",
+        "当异域新物传入市井与宫廷，民间的好恶、商路的盈缺与朝廷的政令会在日积月累中悄然重塑国民习俗。"
+        "一旦舆论与消费习惯偏向极致，便会沉淀为难以逆转的长期[sol_obs_outcome|e]。",
     ),
     "SOL_OBS_NODE_REJECTION": ("Rejection (0.5x)", "排斥 (0.5x)"),
     "SOL_OBS_NODE_TRADITION": ("Tradition (1.0x)", "传统 (1.0x)"),
@@ -1265,9 +1289,11 @@ LABELS = {
         f"[sol_obs_stance|e]升至+{STANCE_THRESHOLD}时定型为痴迷，获得永久的人口需求 +100% 修正。",
     ),
     "SOL_OBS_POLICY_CARD_TITLE": ("National Policy", "国家政策"),
-    "SOL_OBS_POLICY_EFFECT_RESTRICT": ("−35% Spread", "传播 −35%"),
     "SOL_OBS_POLICY_EFFECT_IGNORE": ("Laissez-faire", "保持现状"),
-    "SOL_OBS_POLICY_EFFECT_PROMOTE": ("+35% Spread", "传播 +35%"),
+    "sol_obs_policy_duration_desc": (
+        "until we change policy, settle our outcome, or the situation ends",
+        "直到切换政策、本国结局定型或该局势结束",
+    ),
     "SOL_OBS_OUTCOME_REJECTION": ("Rejection", "排斥"),
     "SOL_OBS_OUTCOME_TRADITION": ("Tradition", "传统"),
     "SOL_OBS_OUTCOME_OBSESSION": ("Obsession", "痴迷"),
@@ -1330,6 +1356,41 @@ LABELS = {
 }
 
 
+SITUATION_DESCRIPTIONS = {
+    "coffee": (
+        "From the ports of the Red Sea, a bitter dark brew now travels by caravan and merchant vessel into "
+        "bazaars, courts, and bustling coffeehouses across the globe. Over steaming cups, merchants, scholars, "
+        "and burghers gather to trade news and debate public affairs, even as conservative clerics and "
+        "magistrates eye such lively assemblies with suspicion. This sweeping [sol_obs_wave|e] will reshape "
+        "everyday custom, and each realm's response will determine its lasting [sol_obs_outcome|e].",
+        "这种出自红海沿岸的苦涩黑饮，正循着商队与海船走入各地的集市、宫廷与咖啡馆。在喧闹的炉火与杯盏之间，"
+        "商贾、学者与市民争相辩论时局、互通消息，而守旧的教士与官府则对其聚众议政的风气心存戒备。"
+        "这场席卷世界的[sol_obs_wave|e]终将重塑各地的日常礼俗，"
+        "而各国的抉择也将决定本国最终走向何种[sol_obs_outcome|e]。",
+    ),
+    "tea": (
+        "Fragrant leaves and pressed bricks from the East now cross steppe caravan trails and ocean lanes "
+        "alike, reaching distant courts, merchant houses, and city parlors. From prized porcelain rituals to "
+        "everyday sociability, this refined stimulant is already redrawing silver flows, maritime trade, and "
+        "manners. As this [sol_obs_wave|e] spreads, the choices of rulers and the pull of trade will forge "
+        "each realm's lasting [sol_obs_outcome|e].",
+        "原产东方的芬芳茶砖与散茶，正借由陆上商道与远洋帆船跨越山海，走入万里之外的沙龙、商行与寻常人家。"
+        "从宫廷瓷器礼仪到市井茶肆雅集，这一清雅提神的异域饮品正牵动白银流向、海运贸易与社会风尚。"
+        "随着这场[sol_obs_wave|e]在各国蔓延，统治者的态度与市场的脉动将共同塑造长久的[sol_obs_outcome|e]。",
+    ),
+    "tobacco": (
+        "Carried across the Atlantic from the New World, a pungent dried leaf is pouring into Old World ports, "
+        "garrisons, and taverns. Praised by traders and planters as a lucrative solace yet condemned by "
+        "monarchs and clergy as a ruinous vice and fire hazard, it sparks both stern bans and lucrative "
+        "monopolies. Amid this global [sol_obs_wave|e], taxation, smuggling, and moral debate collide to "
+        "decide every country's lasting [sol_obs_outcome|e].",
+        "来自美洲新大陆的奇异烟叶，正随跨洋商船涌入旧世界的港口、军营与酒馆。有人盛赞它提神解乏、利润丰厚，"
+        "也有人斥其为败坏风纪、酿成火灾的异端恶草，屡降禁令严惩不贷。在这场席卷诸洲的[sol_obs_wave|e]中，"
+        "专卖税源、走私暗流与道德之争交织碰撞，各国的应对将沉淀为不可逆转的[sol_obs_outcome|e]。",
+    ),
+}
+
+
 DEMAND_MODIFIERS = (
     ("wave_demand", "1", ("{name} Wave Demand", "{name}热潮需求"),
      ("The spread of the wave increases pop demand for {commodity}.", "{name}热潮的普及提高了人口需求。")),
@@ -1355,24 +1416,47 @@ def localization(language):
         strings[f"game_concept_{concept}"] = title[chinese]
         strings[f"game_concept_{concept}_desc"] = description[chinese]
     for policy in POLICIES:
-        strings[f"SOL_OBS_POLICY_{policy.key.upper()}"] = policy.title[chinese]
+        strings[f"SOL_OBS_POLICY_{policy.key.upper()}"] = policy.plaque_label[chinese]
+        if policy.code:
+            spread = f"{POLICY_SPREAD_DELTAS[policy.key]:+.0%}".replace("-", "−")
+            strings[f"SOL_OBS_POLICY_EFFECT_{policy.key.upper()}"] = f"传播 {spread}" if chinese else f"{spread} Spread"
     for good in GOODS:
         name = GOOD_NAMES[good][chinese]
         commodity = name if chinese else name.lower()
         key = obs(good)
+        for requirement, text in CONDITION_TEXT.items():
+            strings[f"{key}_requires_{requirement}"] = text[chinese].format(name=name, good=commodity)
+        if good in ORIGIN_CONDITIONS:
+            strings[f"{key}_requires_origin"] = ORIGIN_CONDITIONS[good][1][chinese]
+        strings.update({
+            f"MODIFIER_TYPE_NAME_{key}_spread_speed": f"{name}风尚传播速度" if chinese else f"{name} Fashion Spread Speed",
+            f"MODIFIER_TYPE_DESC_{key}_spread_speed": (
+                f"影响{name}风尚在国内的传播速度。" if chinese else
+                f"Changes how quickly the fashion for {commodity} spreads in our country."
+            ),
+            f"MODIFIER_TYPE_NAME_{key}_stance_attitude": f"{name}风尚立场态度" if chinese else f"{name} Fashion Stance Attitude",
+            f"MODIFIER_TYPE_DESC_{key}_stance_attitude": (
+                f"调整计算{name}[sol_obs_stance|e]每月变化时使用的态度百分比。" if chinese else
+                f"Adjusts the attitude percentage used to calculate the monthly change in {name} [sol_obs_stance|e]."
+            ),
+            f"{key}_ignore_effect_tt": (
+                f"移除当前{name}政策及其修正效果，传播速度与[sol_obs_stance|e]恢复为无政策修正状态。" if chinese else
+                f"Removes the active {name} policy and its modifier. Spread speed and [sol_obs_stance|e] "
+                "return to their unmodified policy values."
+            ),
+        })
         for suffix, _, title, description in DEMAND_MODIFIERS:
             modifier = f"{key}_{suffix}_mod"
             strings[f"STATIC_MODIFIER_NAME_{modifier}"] = title[chinese].format(name=name)
             strings[f"STATIC_MODIFIER_DESC_{modifier}"] = description[chinese].format(name=name, commodity=commodity)
         strings.update({
             key: f"{name}热潮" if chinese else f"The {name} Wave",
-            f"{key}_desc": (f"{name}掀起了[sol_obs_wave|e]，各国的应对将塑造长期[sol_obs_outcome|e]。" if chinese else
-                            f"A [sol_obs_wave|e] for {commodity} is spreading. Each country's response shapes its "
-                            "lasting [sol_obs_outcome|e]."),
+            f"{key}_desc": SITUATION_DESCRIPTIONS[good][chinese],
             f"{key}_wave_subsides": "热潮消退" if chinese else "The Wave Subsides",
             f"{key}_wave_subsides_desc": (
-                f"{name}的[sol_obs_wave|e]已经消退，各国保留已形成的[sol_obs_outcome|e]。" if chinese else
-                f"The [sol_obs_wave|e] for {commodity} has ebbed. Countries retain their lasting [sol_obs_outcome|e]."
+                f"由{name}掀起的[sol_obs_wave|e]已经消退。各国由此形成的[sol_obs_outcome|e]将长久影响民间习俗。" if chinese else
+                f"The [sol_obs_wave|e] for {commodity} has ebbed, but its [sol_obs_outcome|e] endures "
+                "in the customs of each realm."
             ),
             f"SOL_OBS_{good.upper()}_WAVE_SUBSIDES_TT": (
                 "[sol_obs_wave|e]已持续至少20年，且连续24个月全球没有热潮活跃地点。" if chinese else
@@ -1390,23 +1474,37 @@ def localization(language):
                 "and no location worldwide has had active heat for 24 consecutive months."
             )
         wave_age = display_text("sit_years", good)
-        participation = display_text("wave_years", good, "1")
         drift = display_text("stance_drift", good, "+=2")
+        hot = display_text("hot20_share", good, "0%")
+        deep = display_text("hot45_share", good, "0%")
+        spread = display_text("stance_spread", good, "+=2")
+        culture = "INCUMBENCY" if good in DRINKS else "AFFINITY"
+        separator = "：" if chinese else ": "
+        # Native StringPairList reads one localized label/value pair per line.
+        factors = (("BASE", "base"), ("POLICY", "policy"), ("MARKET", "market"),
+                   (culture, "culture"), ("VALUES", "values"))
         upper = good.upper()
         strings.update({
             f"SOL_OBS_TT_WORLD_YEARS_{upper}": f"{wave_age} 年" if chinese else f"{wave_age} years",
-            f"SOL_OBS_TT_SPREAD_YEARS_{upper}": f"{participation} 年" if chinese else f"{participation} years",
-            f"SOL_OBS_TT_STANCE_HEADER_{upper}": f"每月净变化：{drift}" if chinese else f"Monthly Net Change: {drift}",
+            f"SOL_OBS_TT_STANCE_NET_{upper}": f"$SOL_OBS_TT_STANCE_NET_LABEL${separator}{drift}",
+            f"SOL_OBS_TT_STANCE_SPREAD_{upper}": "\\n".join((
+                f"$SOL_OBS_SPREAD_HOT_LABEL${separator}{hot}",
+                f"$SOL_OBS_SPREAD_DEEP_LABEL${separator}{deep}",
+                f"$SOL_OBS_TT_STANCE_SPREAD_BASE${separator}{spread}",
+            )),
+            f"SOL_OBS_TT_STANCE_FACTORS_{upper}": "\\n".join(
+                f"$SOL_OBS_TT_STANCE_{label}${separator}{display_text('stance_' + component, good, '+=0%')}"
+                for label, component in factors
+            ),
         })
         heat = f"[ROOT.GetLocation.MakeScope.ScriptValue('sol_obs_x_{good}')|2]"
         strings[f"SOL_OBS_MAP_{good.upper()}_HEAT"] = (
             f"{name}[sol_obs_heat|e] {heat}" if chinese else f"{name} [sol_obs_heat|e] {heat}"
         )
         for policy, action_id in zip(POLICIES, action_ids(good)):
-            title = policy.title[chinese]
             desc = policy.description[chinese].format(good=commodity)
             log = policy.message[chinese].format(good=commodity)
-            strings[action_id] = f"{name}·{title}" if chinese else f"{title} ({name})"
+            strings[action_id] = policy.action_name[chinese].format(good=name)
             strings[f"{action_id}_desc"] = desc
             stem = message_id(action_id)
             for suffix, value in (("HEADER", "$MESSENGER$"), ("TITLE", f"${action_id}$"),
@@ -1445,16 +1543,27 @@ def generated_files():
         "main_menu/common/modifier_icons/SOL_obs_price_modifiers.txt": [
             block(POLICY_COST_MODIFIER, f'positive = "{art.texture(art.MODIFIER)}"'),
         ],
+        "main_menu/common/modifier_type_definitions/SOL_obs_policy_modifiers.txt": [
+            block(obs(f"{good}_{suffix}"), "color = neutral", "percent = yes", "decimals = 0",
+                  inline("game_data", "category = country"))
+            for good in GOODS for suffix in POLICY_MODIFIER_ICONS
+        ],
+        "main_menu/common/modifier_icons/SOL_obs_policy_modifiers.txt": [
+            block(obs(f"{good}_{suffix}"), f'positive = "gfx/interface/icons/{icon}.dds"')
+            for good in GOODS for suffix, icon in POLICY_MODIFIER_ICONS.items()
+        ],
         "main_menu/common/static_modifiers/SOL_obs_modifiers.txt": [
-            *(block(f"{action_id}_mod", inline("game_data", "category = country"), *policy.modifiers)
+            # These two rows mirror the policy variable. Only that variable drives the simulation.
+            *(block(f"{action_id}_mod", inline("game_data", "category = country"),
+                    f"sol_obs_{good}_spread_speed = {POLICY_SPREAD_DELTAS[policy.key]}",
+                    f"sol_obs_{good}_stance_attitude = {POLICY_STANCE_DELTAS[policy.key]}",
+                    *policy.modifiers)
               for good in GOODS for policy, action_id in zip(POLICIES, action_ids(good)) if policy.modifiers),
             *(block(obs(f"{good}_{suffix}_mod"), inline("game_data", "category = country"),
                     f"global_{good}_pop_demand = {amount}")
               for good in GOODS for suffix, amount, _, _ in DEMAND_MODIFIERS),
         ],
         f"{common}/script_values/SOL_obs_situation_values.txt": [
-            block("sol_obs_display_total_locations", "value = 0",
-                  when("exists = this", "value = num_locations", "min = 0")),
             *(outcome_age(good) for good in GOODS),
             *(value for good in GOODS for value in display_values(good)),
         ],
@@ -1501,7 +1610,8 @@ def generated_files():
         ]
         files[path] = ("\n".join(lines) + "\n").encode("utf-8-sig")
     files.update(art.payloads(art.COMMODITIES, folder=f"{art.ICONS}/situations"))
-    files.update(art.payloads((*art.CONCEPTS, art.MODIFIER, *art.BANNERS.values(), *art.ORIGINALS)))
+    files.update(art.payloads((*art.CONCEPTS, art.MODIFIER, *art.BANNERS.values(),
+                               *art.ARROWS.values(), *art.ORIGINALS)))
     return files
 
 

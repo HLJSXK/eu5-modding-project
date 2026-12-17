@@ -7,6 +7,21 @@
 
 > **Note:** Generated 2026-01-22 as a baseline reference. May not reflect recent patches. Treat as background reading, not authoritative syntax — use `.eu5-base/reference_official_defines/` and `.eu5-base/reference_game_files/` to verify.
 
+## Player-visible trigger localization (2026-12-17)
+
+The reported Tea Ignore screenshot shows that a bare named script-value equality can render
+`country_named_script_value_equal has no localization`. The adjacent outcome check exposed
+the variable name. Use one `custom_tooltip = { text = key NOT = { ... } }` per negative
+requirement. Its direct YAML text describes the condition the player must meet. A failed
+checkmark still uses that requirement. Vanilla examples are in `generic_actions/italian_wars.txt`
+lines 217–221 and `situations/black_death.txt` lines 12–18.
+
+For `custom_description` in trigger scope, `text` identifies an entry under
+`common/trigger_localization`. The `global`, `first` and `third` perspectives use
+`NOT_<key>` under external negation unless their corresponding `_not` mapping overrides it.
+See `triggers.log` lines 3763–3781 and `_trigger_localization.info` lines 3–12.
+Vanilla `has_unlocked_parliament_issue_trigger` already wraps its variable in this way.
+
 ## SOL OOS diagnostics implementation note (2026-11-01)
 
 The user has separately confirmed GUI execution of scripts as the cause of the

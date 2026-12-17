@@ -31,6 +31,7 @@ PRICES = f"{COMMON}/prices/SOL_obs_prices.txt"
 GOODS_DEMAND = f"{COMMON}/goods_demand/SOL_obs_goods_demand.txt"
 PRICE_MODIFIER_TYPES = "main_menu/common/modifier_type_definitions/SOL_obs_price_modifiers.txt"
 PRICE_MODIFIER_ICONS = "main_menu/common/modifier_icons/SOL_obs_price_modifiers.txt"
+POLICY_MODIFIER_TYPES = "main_menu/common/modifier_type_definitions/SOL_obs_policy_modifiers.txt"
 EFFECTS = f"{COMMON}/scripted_effects/SOL_obs_effects.txt"
 SITUATION_EFFECTS = f"{COMMON}/scripted_effects/SOL_obs_situation_effects.txt"
 EFFECT_LOCALIZATION = f"{COMMON}/effect_localization/SOL_obs_effect_loc.txt"
@@ -87,7 +88,7 @@ def prose_key(body):
 def vanilla_societal_values():
     axes = fields(parse((VANILLA / COMMON / "societal_values/00_default.txt").read_text(encoding="utf-8-sig")))
     values = (VANILLA / "main_menu/common/script_values/default_values.txt").read_text(encoding="utf-8-sig")
-    constants = dict(re.findall(r"^\s*(societal_value_(?:tiny_monthly_move|(?:minor|tiny)_move_to_\w+)) = (\S+)", values, re.M))
+    constants = dict(re.findall(r"^\s*(societal_value_(?:monthly_move|(?:minor|tiny)_move_to_\w+)) = (\S+)", values, re.M))
     return {axis: fields(body).get("age") for axis, body in axes.items()}, constants
 
 
@@ -110,6 +111,10 @@ class SituationMirror(Mirror):
 
     def condition(self, item, scope, prev):
         key, op, rhs = item
+        if key == "custom_tooltip":
+            label, predicate = rhs
+            assert label[:2] == ("text", "=")
+            return self.condition(predicate, scope, prev)
         if op in ("<", "<=", ">", ">=") and isinstance(rhs, tuple):
             return COMPARE[op](self.value(key, scope, prev), self.value(rhs, scope, prev))
         if key == "current_age_or_later":
@@ -173,6 +178,112 @@ def country_cards(main_content):
     return [body for key, _, body in fields(main_content)["vbox"] if key == "situation_card_common"]
 
 
+RAW_CONDITION = re.compile(r"(?:^|\.)(?:has_(?:global_)?variable$|(?:global_)?var:|sol_obs_)")
+
+
+def assert_localized_conditions(nodes, triggers, descriptions, *, wrapped=False, negated=False):
+    """Follow scripted predicates, including the shared country gate used by potential and visible."""
+    for key, op, rhs in nodes:
+        if key in ("custom_tooltip", "custom_description"):
+            assert not wrapped and not negated, (key, rhs)
+            assert isinstance(rhs, tuple) and len(rhs) == 2, ("one condition per row", rhs)
+            label, predicate = rhs
+            assert label[:2] == ("text", "=") and label[2]
+            if key == "custom_description":
+                assert label[2] in descriptions, label
+            assert_localized_conditions((predicate,), triggers, descriptions, wrapped=True)
+        elif key in triggers:
+            assert rhs == "yes" and not wrapped, (key, rhs)
+            assert_localized_conditions(triggers[key], triggers, descriptions, negated=negated)
+        else:
+            # An unlock helper's type parameter is an object ID, not a value comparison.
+            if RAW_CONDITION.search(key) or (key != "type" and isinstance(rhs, str) and RAW_CONDITION.search(rhs)):
+                assert wrapped, ("raw player condition", key, op, rhs)
+            if isinstance(rhs, tuple):
+                if wrapped:
+                    assert key == "NOT" and len(rhs) == 1, ("one condition per row", key, rhs)
+                assert_localized_conditions(rhs, triggers, descriptions, wrapped=wrapped,
+                                            negated=negated or key in ("NOT", "NOR", "NAND"))
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_player_conditions_and_all_tooltip_keys(target):
+    root = trial.ROOT / "src" / target
+    scripts = {path: parse(path.read_text(encoding="utf-8-sig"))
+               for path in (root / "in_game").rglob("SOL_obs*.txt")}
+    triggers = {key: body for path, nodes in scripts.items() if path.parent.name == "scripted_triggers"
+                for key, _, body in nodes}
+    descriptions = {key: fields(body) for path, nodes in scripts.items() if path.parent.name == "trigger_localization"
+                    for key, _, body in nodes}
+    required = set()
+    for variants in descriptions.values():
+        assert {"none", "first", "third", "global"} <= variants.keys()
+        required.update(variants.values())
+        for role in ("first", "third", "global"):
+            required.add(variants.get(f"{role}_not", f"NOT_{variants[role]}"))
+
+    def scan(nodes, parent):
+        for key, _, rhs in nodes:
+            if key == "custom_tooltip":
+                label = rhs if isinstance(rhs, str) else fields(rhs)["text"]
+                required.add(label.strip('"'))
+            if key in {"allow", "potential", "country_potential", "location_potential", "visible",
+                       "enabled", "selectable_for", "can_start", "start", "can_end"} or (
+                    key == "trigger" and parent in {"option", "outcome"}):
+                assert_localized_conditions(rhs, triggers, descriptions)
+            if isinstance(rhs, tuple):
+                scan(rhs, key)
+
+    for path, nodes in scripts.items():
+        scan(nodes, path.stem)
+    assert "sol_obs_tea_requires_ignore" in required
+    for language in ("english", "simp_chinese"):
+        translations = {}
+        for path in (root / "main_menu/localization" / language).glob("SOL_obs*.yml"):
+            translations.update(re.findall(r'^ (\S+): "([^"\n]+)"$', path.read_text(encoding="utf-8-sig"), re.M))
+        assert required <= translations.keys(), (target, language, required - translations.keys())
+        for label in required:
+            text = translations[label]
+            assert text.strip() and not re.search(r"拥有变量|没有变量|has no localization|\b(?:has_)?(?:global_)?variable\b", text)
+
+
+@pytest.mark.parametrize("raw", (
+    "NOT = { has_variable = sol_obs_outcome_tea }", "has_global_variable = sol_obs_sit_age_tea",
+    "scope:actor ?= { sol_obs_display_policy_tea = 0 }", "global_var:sol_obs_sit_age_tea >= 240",
+    "var:sol_obs_policy_tea ?= -1", "sol_obs_country_visible_tea = yes",
+    "custom_tooltip = { text = a has_variable = x has_variable = y }",
+    "custom_tooltip = { text = a AND = { has_variable = x has_variable = y } }",
+    "NOT = { custom_tooltip = { text = a has_variable = x } }",
+))
+def test_player_condition_audit_rejects_leaks_and_collapsed_rows(raw):
+    with pytest.raises(AssertionError):
+        assert_localized_conditions(parse(raw), {"sol_obs_country_visible_tea": parse("sol_obs_hot20_tea > 0")}, {})
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_policy_requirements_match_each_checkmark(target):
+    actions = fields(parse(read(target, ACTIONS)))
+    mirror = situation_mirror(target)
+    actor = Scope()
+    for good, (policy, code) in product(trial.GOODS, zip(POLICIES, (-1, 0, 1))):
+        key = f"sol_obs_{good}"
+        allow = fields(actions[f"{key}_{policy}"])["allow"]
+        assert allow == parse(f"""
+            scope:actor ?= {{
+                custom_tooltip = {{ text = {key}_requires_unsettled NOT = {{ has_variable = sol_obs_outcome_{good} }} }}
+                custom_tooltip = {{ text = {key}_requires_{policy} NOT = {{ sol_obs_display_policy_{good} = {code} }} }}
+            }}
+        """)
+        for settled, current in product((False, True), (None, -1, 0, 1)):
+            actor.variables.clear()
+            if settled:
+                actor.variables[f"sol_obs_outcome_{good}"] = 0
+            if current is not None:
+                actor.variables[f"sol_obs_policy_{good}"] = current
+            checks = [mirror.condition(row, actor, None) for row in fields(allow)["scope:actor"]]
+            assert checks == [not settled, (current or 0) != code]
+
+
 def test_stable_and_sol_standalone_obsession_assets_match_byte_for_byte():
     stable, standalone = (trial.ROOT / "src" / target for target in situations.TARGETS)
     stable_paths = {
@@ -184,7 +295,7 @@ def test_stable_and_sol_standalone_obsession_assets_match_byte_for_byte():
         if path.name.casefold().startswith("sol_obs") and path.is_file()
     }
     assert stable_paths == standalone_paths
-    assert len(stable_paths) == 87
+    assert len(stable_paths) == 91
     for path in sorted(stable_paths):
         assert (stable / path).read_bytes() == (standalone / path).read_bytes(), path
 
@@ -192,7 +303,7 @@ def test_stable_and_sol_standalone_obsession_assets_match_byte_for_byte():
 @pytest.mark.slow
 def test_generated_bytes_and_cli_check():
     expected = situations.generated_files()
-    assert len(expected) == 77
+    assert len(expected) == 81
     roots = [trial.ROOT / "src" / target for target in situations.TARGETS]
     for root in roots:
         assert {name: (root / name).read_bytes() for name in expected} == expected
@@ -259,11 +370,9 @@ def test_native_game_concepts_and_links(target):
         assert strings["SOL_OBS_MAP_OUTCOME_OBSESSION"] == "[sol_obs_obsession|e]"
         assert "[societal_value|e]" in strings["game_concept_sol_obs_stance_desc"]
         policy_desc = strings["game_concept_sol_obs_policy_desc"]
-        assert "[societal_value|e]" in policy_desc
+        assert "[societal_value|e]" in policy_desc and "0.10" in policy_desc
         terms = ("每月", "守旧", "创新") if language == "simp_chinese" else ("Each month", "Traditionalist", "Innovative")
         assert all(term in policy_desc for term in terms)
-        if language == "simp_chinese":
-            assert "维稳效率降低10%" in strings["sol_obs_coffee_restrict_desc"]
 
 
 @pytest.mark.slow
@@ -974,7 +1083,85 @@ def test_generic_event_delayed_trigger_and_shared_effects(good):
     assert "sol_obs_dose" not in mirror.local
 
 
-@pytest.mark.parametrize("target", ("stable",))
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("language", ("english", "simp_chinese"))
+def test_policy_action_and_modifier_names(target, language):
+    strings = localized(target, language)
+    chinese = language == "simp_chinese"
+    for good, en, zh in (("coffee", "Coffee", "咖啡"), ("tea", "Tea", "茶叶"), ("tobacco", "Tobacco", "烟草")):
+        for policy, english, chinese_name in (
+            ("restrict", f"Restrict {en} Consumption", f"限制{zh}消费"),
+            ("ignore", f"Leave {en} Unregulated", f"放任{zh}消费"),
+            ("promote", f"Promote {en} Consumption", f"推广{zh}消费"),
+        ):
+            action = f"sol_obs_{good}_{policy}"
+            assert strings[action] == (chinese_name if chinese else english)
+            assert not re.search(r"[·()]", strings[action]), action
+            for suffix in ("TITLE", "MAP"):
+                assert strings[f"PERFORM_{action}_ACTION_{suffix}"] == f"${action}$"
+            if policy != "ignore":
+                modifier = strings[f"STATIC_MODIFIER_NAME_{action}_mod"]
+                assert modifier == f"${action}$"
+                assert not re.search(r"[·()]", strings[modifier.strip("$")]), modifier
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_policy_modifier_types_and_tooltips(target):
+    definition = parse("color = neutral percent = yes decimals = 0 game_data = { category = country }")
+    titles = {"spread_speed": ("Spread Speed", "传播速度"), "stance_attitude": ("Stance Attitude", "立场态度")}
+    assert fields(parse(read(target, POLICY_MODIFIER_TYPES))) == {
+        f"sol_obs_{good}_{suffix}": definition for good in trial.GOODS for suffix in titles
+    }
+    for language in ("english", "simp_chinese"):
+        chinese = language == "simp_chinese"
+        strings = localized(target, language)
+        assert strings["sol_obs_policy_duration_desc"] == (
+            "直到切换政策、本国结局定型或该局势结束" if chinese else
+            "until we change policy, settle our outcome, or the situation ends"
+        )
+        assert "+25%" in strings["game_concept_sol_obs_stance_desc"]
+        for key, text in strings.items():
+            if re.search(r"_(policy|stance|restrict|promote|ignore)(_|$)", key, re.I):
+                assert not re.search(r"[−-]200%|\+100%", text), key
+        for good in trial.GOODS:
+            name = situations.GOOD_NAMES[good][chinese]
+            assert strings[f"sol_obs_{good}_ignore_effect_tt"] == (
+                f"移除当前{name}政策及其修正效果，传播速度与[sol_obs_stance|e]恢复为无政策修正状态。" if chinese else
+                f"Removes the active {name} policy and its modifier. Spread speed and [sol_obs_stance|e] "
+                "return to their unmodified policy values."
+            )
+            for suffix, (en, zh) in titles.items():
+                key = f"sol_obs_{good}_{suffix}"
+                assert strings[f"MODIFIER_TYPE_NAME_{key}"] == (f"{name}风尚{zh}" if chinese else f"{name} Fashion {en}")
+                assert name.lower() in strings[f"MODIFIER_TYPE_DESC_{key}"].lower()
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+def test_policy_modifiers_mirror_the_policy_variable(target):
+    mirror = situation_mirror(target)
+    mirror.globals["sol_obs_month"] = 50
+    for good in trial.GOODS:
+        owner = Scope(num_locations=1)
+        site = Scope(owner=owner)
+        owner.variables[f"sol_obs_hot20_{good}"] = 1
+        for policy, code in (("restrict", -1), ("promote", 1)):
+            modifier = f"sol_obs_{good}_{policy}_mod"
+            rows = mirror.static_modifiers[modifier]
+            spread = rows[f"sol_obs_{good}_spread_speed"]
+            attitude = rows[f"sol_obs_{good}_stance_attitude"]
+            label = f"SOL_OBS_POLICY_EFFECT_{policy.upper()}"
+            percent = f"{spread:+.0%}".replace("-", "−")
+            assert localized(target, "english")[label] == f"{percent} Spread"
+            assert localized(target, "simp_chinese")[label] == f"传播 {percent}"
+            owner.variables[f"sol_obs_policy_{good}"] = code
+            for modifiers in ({}, {modifier: 1}):
+                owner.modifiers = modifiers
+                assert mirror.resolve(f"sol_obs_mult_{good}", site, None) == pytest.approx(1 + spread)
+                assert mirror.resolve(f"sol_obs_display_stance_base_{good}", owner, None) == 0.25
+                assert mirror.resolve(f"sol_obs_display_stance_policy_{good}", owner, None) == attitude
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
 def test_actions_have_complete_registrations_and_localization(target):
     actions = fields(parse(read(target, ACTIONS)))
     lists = fields(parse(read(target, AI_LISTS)))
@@ -987,22 +1174,36 @@ def test_actions_have_complete_registrations_and_localization(target):
     assert len(actions) == 9 and actions.keys() == expected
     assert len(messages) == 9 and messages.keys() == {f"PERFORM_{action}_ACTION" for action in expected}
     policy_modifiers = {f"{action}_mod" for action in expected if not action.endswith("_ignore")}
+    # Also catch policy applications introduced in events or scripted effects.
+    for path in (trial.ROOT / "src" / target / "in_game").rglob("*SOL_obs*.txt"):
+        source = path.read_text(encoding="utf-8-sig")
+        if "add_country_modifier" not in source:
+            continue
+        for root in parse_script(source):
+            for node in walk(root):
+                if node.key == "add_country_modifier":
+                    args = fields(shape(node)[2])
+                    if args.get("modifier") in policy_modifiers:
+                        assert args.get("desc") == "sol_obs_policy_duration_desc", path
     demand_modifiers = {
         f"sol_obs_{good}_{suffix}_mod": {f"global_{good}_pop_demand": amount}
         for good in trial.GOODS for suffix, amount in (("wave_demand", "1"), ("rejection", "-0.5"), ("obsession", "1.0"))
     }
     assert modifiers.keys() == policy_modifiers | demand_modifiers.keys()
-    policy_drift = "societal_value_tiny_monthly_move"
+    policy_drift = "societal_value_monthly_move"
     for key, definition in modifiers.items():
         props = fields(definition)
         assert fields(props.pop("game_data")) == {"category": "country"}
         if key in demand_modifiers:
             assert props == demand_modifiers[key]
         else:
+            good = key.split("_")[2]
             assert props == (
-                {"import_efficiency": "-0.05", "stability_cost_efficiency": "-0.10",
+                {f"sol_obs_{good}_spread_speed": "-0.35", f"sol_obs_{good}_stance_attitude": "-2.8",
+                 "import_efficiency": "-0.05", "stability_cost_efficiency": "-0.10",
                  "monthly_towards_traditionalist": policy_drift} if key.endswith("_restrict_mod")
-                else {"import_efficiency": "0.05", "monthly_towards_innovative": policy_drift}
+                else {f"sol_obs_{good}_spread_speed": "0.35", f"sol_obs_{good}_stance_attitude": "2.6",
+                      "import_efficiency": "0.05", "monthly_towards_innovative": policy_drift}
             )
     assert {key: fields(value) for key, value in prices.items()} == {
         "sol_obs_action_policy": {"political_influence": "20"},
@@ -1026,6 +1227,20 @@ def test_actions_have_complete_registrations_and_localization(target):
             assert (action["ai_tick"], action["ai_tick_frequency"]) == ("monthly", "12")
             assert fields(action["ai_will_do"])["add"] == "-100"
             assert action["price"] == "price:sol_obs_action_policy"
+            ((scope, op, effects),) = action["effect"]
+            assert (scope, op) == ("scope:actor", "?=")
+            if policy == "ignore":
+                assert effects == parse(f"""
+                    hidden_effect = {{ sol_obs_clear_policy_{good} = yes }}
+                    custom_tooltip = {key}_effect_tt
+                """)
+            else:
+                assert fields(effects)["add_country_modifier"] == parse(f"""
+                    modifier = {key}_mod
+                    years = -1
+                    mode = add_and_extend
+                    desc = sol_obs_policy_duration_desc
+                """)
             selector = fields(action["select_trigger"])
             assert selector["target_flag"] == "recipient"
             assert selector["looking_for_a"] == "situation"
@@ -1051,7 +1266,32 @@ def test_actions_have_complete_registrations_and_localization(target):
         assert len([key for key in keys if key.startswith("PERFORM_sol_obs_")]) == 45
 
 
-@pytest.mark.parametrize("target", ("stable",))
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("language", ("english", "simp_chinese"))
+@pytest.mark.parametrize("good,english,chinese", [
+    ("coffee", ("Red Sea", "coffeehouses", "magistrates"), ("红海", "咖啡馆", "聚众议政")),
+    ("tea", ("pressed bricks", "porcelain", "silver flows"), ("茶砖", "瓷器", "白银流向")),
+    ("tobacco", ("Atlantic", "fire hazard", "monopolies"), ("烟叶", "火灾", "专卖")),
+])
+def test_situation_descriptions_and_outcomes(target, language, good, english, chinese):
+    strings = localized(target, language)
+    description = strings[f"sol_obs_{good}_desc"]
+    outcome = strings[f"sol_obs_{good}_wave_subsides_desc"]
+    for text in (description, outcome):
+        assert text.count("[sol_obs_wave|e]") == 1
+        assert text.count("[sol_obs_outcome|e]") == 1
+
+    if language == "english":
+        assert len(description.split()) >= 50
+        assert all(phrase in description for phrase in english)
+        assert good in outcome
+    else:
+        assert len(re.findall(r"[\u4e00-\u9fff]", description)) >= 90
+        assert all(phrase in description for phrase in chinese)
+        assert situations.GOOD_NAMES[good][1] in outcome
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_panels_use_native_read_only_widgets(target, good):
     source = read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui")
@@ -1077,16 +1317,15 @@ def test_panels_use_native_read_only_widgets(target, good):
         readouts = [fields(value)["raw_text"] for key, _, value in header["vbox"]
                     if key == "text_single" and "raw_text" in fields(value)]
         assert readouts == [situations.display_text(field, good)]
+    assert source.count("ScriptValue(") == 34  # Spread base and five attitudes live in tooltip localization.
     player_bindings = set(re.findall(r"Player\.MakeScope\.ScriptValue\('(\w+)'\)", source))
     expected = {
         f"sol_obs_display_{field}_{good}" for field in (
             "hot45", "hot20_only", "cold_locations", "hot20_share", "hot45_share",
-            "hot20", "market_supply", "market_demand", "market_balance", "market_fulfillment",
-            "market_price", "market_idle", "sub_multiplier",
-                "stance", "policy", "active_node", "track_left", "track_right",
-            "stance_base", "stance_policy", "stance_spread", "stance_market", "stance_culture", "stance_values",
+            "market_supply", "market_demand", "market_idle", "sub_multiplier",
+            "stance", "stance_drift", "policy", "active_node", "track_left", "track_right",
         )
-    } | {"sol_obs_display_total_locations"}
+    }
     assert player_bindings == expected
 
     nodes = list(walk(panel))
@@ -1108,6 +1347,10 @@ def test_panels_use_native_read_only_widgets(target, good):
                     assert "parentanchor" not in child_props
                     assert "%" not in str(child_props.get("size", ""))
 
+    title_keys = [
+        fields(fields(card)["blockoverride:common_header_text"])["text"]
+        for card in country_cards(overrides["blockoverride:situation_panel_main_content"])
+    ]
     for language, labels in (
         ("english", ("Hot Spread", "Established", "Supply", "Demand", "Fashion Mult.")),
         ("simp_chinese", ("热潮普及", "深入流行", "市场供应", "市场需求", "风尚倍率")),
@@ -1119,21 +1362,23 @@ def test_panels_use_native_read_only_widgets(target, good):
         )) == labels
         assert not any(key.startswith(("SOL_OBS_SPREAD_COUNTS_", "SOL_OBS_PIE_COUNTS_")) for key in strings)
         assert {"SOL_OBS_DRINK_COMPETITION", "SOL_OBS_WAVE_PROGRESS"}.isdisjoint(strings)
-        policy_labels = ("国家政策", "严管", "忽视", "促进") if language == "simp_chinese" else (
-            "National Policy", "Restrict", "Ignore", "Promote",
+        titles = tuple(strings[key] for key in title_keys)
+        assert all("与" not in title and "&" not in title for title in titles)
+        assert titles == (("本国概况", "本国立场", "国家政策") if language == "simp_chinese" else (
+            "Domestic Overview", "National Stance", "National Policy",
+        ))
+        policy_labels = ("严管", "忽视", "促进") if language == "simp_chinese" else (
+            "Restrict", "Ignore", "Promote",
         )
-        policy_keys = ("CARD_TITLE", "RESTRICT", "IGNORE", "PROMOTE")
+        policy_keys = ("RESTRICT", "IGNORE", "PROMOTE")
         assert tuple(strings[f"SOL_OBS_POLICY_{key}"] for key in policy_keys) == policy_labels
         assert "SOL_OBS_TT_STANCE_DECAY" not in strings
-        assert strings["SOL_OBS_TT_STANCE_SPREAD"] == (
-            "国内普及基础" if language == "simp_chinese" else "Domestic Spread Base"
+        assert strings["SOL_OBS_TT_STANCE_MODIFIED"] == (
+            "随后受到如下修正" if language == "simp_chinese" else "Modified by"
         )
         assert strings["SOL_OBS_TT_STANCE_BASE"] == (
             "自然态度基线" if language == "simp_chinese" else "Base Attitude"
         )
-        for policy, percent in (("restrict", "−200%"), ("promote", "+100%")):
-            description = strings[f"sol_obs_{good}_{policy}_desc"]
-            assert percent in description and "1.5" not in description
         assert strings["SOL_OBS_TT_STANCE_VALUES"] == (
             "社会价值观" if language == "simp_chinese" else "Societal Values"
         )
@@ -1195,19 +1440,15 @@ def test_observer_panel_uses_situation_scope_and_gates_country_bindings(target, 
             assert situation_values.findall(years) == [f"sol_obs_display_sit_years_{commodity}"]
 
 
-@pytest.mark.parametrize("target", ("stable",))
+@pytest.mark.parametrize("target", situations.TARGETS)
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, good):
     panel, = parse_script(read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui"))
     tooltips = [node for node in walk(panel) if node.key == "ContextualTooltipType"]
-    assert len(tooltips) == 11
+    assert len(tooltips) == 9
     upper = good.upper()
     subsides = f"SOL_OBS_{upper}_WAVE_SUBSIDES_TT"
     world_years = f"SOL_OBS_TT_WORLD_YEARS_{upper}"
-    spread_years = f"SOL_OBS_TT_SPREAD_YEARS_{upper}"
-    stance_header = f"SOL_OBS_TT_STANCE_HEADER_{upper}"
-    total = situations.display_binding("total_locations")
-    hot = situations.display_binding("hot20", good)
 
     def display(field, fmt="0"):
         return situations.display_text(field, good, fmt)
@@ -1219,31 +1460,6 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
             ("SOL_OBS_TT_WORLD_LOCATIONS", display("world_hot20")),
         ), ()),
         "SOL_OBS_HDR_RESOLVED": ("sol_obs_wave", None, (), ("SOL_OBS_RESOLVED_TT", subsides)),
-        "SOL_OBS_PIE_SPREAD_LABEL": ("sol_obs_heat", "SOL_OBS_TT_SPREAD_HEADER", (
-            ("SOL_OBS_TT_SPREAD_ESTABLISHED", display("hot45")),
-            ("SOL_OBS_TT_SPREAD_ACTIVE", display("hot20_only")),
-            ("SOL_OBS_TT_SPREAD_UNSPREAD", f"[Subtract_CFixedPoint({total}, {hot})|0]"),
-            ("SOL_OBS_TT_SPREAD_TOTAL", situations.display_text("total_locations")),
-            ("SOL_OBS_TT_SPREAD_PARTICIPATION", f"[Localize('{spread_years}')]"),
-        ), ()),
-        "SOL_OBS_MARKET_SD_TITLE": ("market", "SOL_OBS_TT_MARKET_HEADER", (
-            ("SOL_OBS_TT_MARKET_SUPPLY", display("market_supply", "1")),
-            ("SOL_OBS_TT_MARKET_DEMAND", display("market_demand", "1")),
-            ("SOL_OBS_TT_MARKET_BALANCE", display("market_balance", "+=1")),
-            ("SOL_OBS_TT_MARKET_FULFILLMENT", display("market_fulfillment", "0%")),
-            ("SOL_OBS_TT_MARKET_PRICE", display("market_price", "2")),
-            ("SOL_OBS_TT_MARKET_MULTIPLIER", display("sub_multiplier", "2") + "x"),
-        ), ("SOL_OBS_DEMAND_TT",)),
-        "SOL_OBS_COUNTRY_STANCE": ("sol_obs_stance", stance_header, (
-            ("SOL_OBS_COUNTRY_STANCE", f'{display("stance", "+=0")} / {situations.STANCE_THRESHOLD}'),
-            ("SOL_OBS_TT_STANCE_SPREAD", display("stance_spread", "+=2")),
-            ("SOL_OBS_TT_STANCE_BASE", display("stance_base", "+=0%")),
-            ("SOL_OBS_TT_STANCE_POLICY", display("stance_policy", "+=0%")),
-            ("SOL_OBS_TT_STANCE_MARKET", display("stance_market", "+=0%")),
-            ("SOL_OBS_TT_STANCE_INCUMBENCY" if good in trial.DRINKS else "SOL_OBS_TT_STANCE_AFFINITY",
-             display("stance_culture", "+=0%")),
-            ("SOL_OBS_TT_STANCE_VALUES", display("stance_values", "+=0%")),
-        ), ("SOL_OBS_STANCE_SETTLEMENT_TT",)),
         **{f"SOL_OBS_OUTCOME_{state.upper()}": ("sol_obs_outcome", None, (), (f"SOL_OBS_NODE_TT_{state.upper()}",))
            for state in MEDALLION_STATES},
     }
@@ -1255,6 +1471,23 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
         title = fields(tooltip["blockoverride:title_text"])["text"]
         content = tooltip["blockoverride:tooltip_content"]
         concept_link = fields(tooltip["blockoverride:concept_link"])["text"]
+        if title == "SOL_OBS_TT_STANCE_TITLE":
+            assert concept_link == "[sol_obs_stance|e]"
+            assert tuple(key for key, _, _ in content) == ("TooltipStringPairList",) * 3 + ("TooltipTextBlock",)
+            for (_, _, body), (context, heading) in zip(content[:3], (
+                ("NET", "CHANGE"), ("SPREAD", "DOMESTIC"), ("FACTORS", "MODIFIED"),
+            )):
+                assert fields(body) == {
+                    "textcontext": f"SOL_OBS_TT_STANCE_{context}_{upper}",
+                    "blockoverride:block_title": (("text", "=", f"SOL_OBS_TT_STANCE_{heading}"),),
+                }
+            flavor = content[-1][2]
+            assert prose_key(flavor) == "SOL_OBS_TT_STANCE_FLAVOR"
+            assert fields(fields(flavor)["blockoverride:text"])["max_width"] == "400"
+            assert "blockoverride:block_title" not in fields(flavor)
+            assert situations.display_binding("stance", good) not in str(tooltip)
+            assert " / 100" not in str(tooltip)
+            continue
         if title == "[GenericAction.GetNameWithNoTooltip]":
             assert concept_link == "[sol_obs_policy|e]"
             assert tuple(key for key, _, _ in content) == (
@@ -1293,14 +1526,51 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
             assert right == {"autoresize": "yes", "raw_text": value}
     assert not expected and not policy_prose
 
-    for language, unit, period, net in (
-        ("english", "years", ".", "Monthly Net Change: "),
-        ("simp_chinese", "年", "。", "每月净变化："),
+    for language, unit, period in (
+        ("english", "years", "."),
+        ("simp_chinese", "年", "。"),
     ):
         strings = localized(target, language)
         assert strings[world_years] == f'{display("sit_years")} {unit}'
-        assert strings[spread_years] == f'{display("wave_years", "1")} {unit}'
-        assert strings[stance_header] == net + display("stance_drift", "+=2")
+        chinese = language == "simp_chinese"
+        assert "SOL_OBS_COUNTRY_STANCE" not in strings
+        assert strings["SOL_OBS_TT_STANCE_TITLE"] == ("每月立场变化明细" if chinese else "Monthly Stance Breakdown")
+        assert strings["SOL_OBS_TT_STANCE_FLAVOR"].endswith("[sol_obs_outcome|e]" + period)
+        assert f"SOL_OBS_TT_STANCE_HEADER_{upper}" not in strings
+        for key, en, zh in (
+            ("SOL_OBS_TT_STANCE_CHANGE", "Stance Change", "立场变化"),
+            ("SOL_OBS_TT_STANCE_NET_LABEL", "Monthly Net Change", "每月净变化"),
+            ("SOL_OBS_TT_STANCE_DOMESTIC", "Domestic Spread", "本国普及情况"),
+            ("SOL_OBS_SPREAD_HOT_LABEL", "Hot Spread", "热潮普及"),
+            ("SOL_OBS_SPREAD_DEEP_LABEL", "Established", "深入流行"),
+            ("SOL_OBS_TT_STANCE_SPREAD_BASE", "Domestic Spread Base", "国内普及基础"),
+            ("SOL_OBS_TT_STANCE_MODIFIED", "Modified by", "随后受到如下修正"),
+        ):
+            assert strings[key] == (zh if chinese else en)
+        separator = "：" if chinese else ": "
+
+        def pair(label, field, fmt):
+            return f"${label}${separator}[Player.MakeScope.ScriptValue('sol_obs_display_{field}_{good}')|{fmt}]"
+
+        assert strings[f"SOL_OBS_TT_STANCE_NET_{upper}"] == (
+            pair("SOL_OBS_TT_STANCE_NET_LABEL", "stance_drift", "+=2")
+        )
+        assert strings[f"SOL_OBS_TT_STANCE_SPREAD_{upper}"].split("\\n") == [
+            pair("SOL_OBS_SPREAD_HOT_LABEL", "hot20_share", "0%"),
+            pair("SOL_OBS_SPREAD_DEEP_LABEL", "hot45_share", "0%"),
+            pair("SOL_OBS_TT_STANCE_SPREAD_BASE", "stance_spread", "+=2"),
+        ]
+        culture = "INCUMBENCY" if good in trial.DRINKS else "AFFINITY"
+        rows = strings[f"SOL_OBS_TT_STANCE_FACTORS_{upper}"].split("\\n")
+        assert all(strings[row.split("$")[1]] for row in rows)
+        assert rows == [
+            pair(f"SOL_OBS_TT_STANCE_{label}", "stance_" + component, "+=0%")
+            for label, component in (("BASE", "base"), ("POLICY", "policy"), ("MARKET", "market"),
+                                     (culture, "culture"), ("VALUES", "values"))
+        ]
+        for key, value in strings.items():
+            if key.startswith("SOL_OBS_TT_STANCE_"):
+                assert situations.display_binding("stance", good) not in value and " / 100" not in value
         for place in ("Yemen", "也门"):
             assert (place in strings[subsides]) == (good == "coffee" and (place == "Yemen") == (language == "english"))
         for policy in POLICIES:
@@ -1311,10 +1581,7 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
             assert strings[setup] == strings[desc]
             assert policy == "ignore" or strings[modifier] == strings[desc]
             assert strings[desc].endswith(period) and "\\n" not in strings[desc]
-            chinese = language == "simp_chinese"
-            for direction, term in (("restrict", "每月略微向守旧" if chinese else "toward Traditionalist each month"),
-                                    ("promote", "每月略微向创新" if chinese else "toward Innovative each month")):
-                assert (term in strings[desc]) == (policy == direction)
+            assert not re.search(r"[\d%]", strings[desc])
         for key in prose_keys:
             assert strings[key].endswith(period) and "\\n" not in strings[key]
 
@@ -1410,7 +1677,7 @@ def test_horizontal_policy_card_uses_native_action_buttons(target, good):
         assert labels[0]["default_format"] == "#tooltip_label"
 
 
-@pytest.mark.parametrize("target", ("stable",))
+@pytest.mark.parametrize("target", situations.TARGETS)
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_spread_market_card_twin_rings_and_legends(target, good):
     panel, = parse_script(read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui"))
@@ -1425,6 +1692,7 @@ def test_spread_market_card_twin_rings_and_legends(target, good):
 
     card = named[f"sol_obs_spread_market_card_{good}"]
     assert card.key == "situation_card_common"
+    assert not any(node.key == "tooltipwidget" for node in walk(card))
     assert fields(props(card)["blockoverride:common_header_text"])["text"] == "SOL_OBS_CARD_SPREAD_MARKET"
     content = children(card, "blockoverride:common_bottom_content")[0]
     interior, = children(content, "widget")
@@ -1509,18 +1777,25 @@ def test_spread_market_card_twin_rings_and_legends(target, good):
             assert value["raw_text"] == situations.display_text(field, good, fmt) + suffix
         assert not swatches
         assert props(column)["alwaystransparent"] == "no"
-        assert "tooltipwidget" in props(column)
         assert props(wrap)["alwaystransparent"] == "yes"
-        assert "tooltipwidget" not in props(wrap)
 
 
-@pytest.mark.parametrize("target", ("stable",))
+@pytest.mark.parametrize("target", situations.TARGETS)
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_stance_track_layers_bipolar_bars_behind_medallions(target, good):
     source = read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui")
     assert source.count(f"ScriptValue('sol_obs_display_active_node_{good}')") == 6
-    assert source.count("ScriptValue(") <= 62 - (21 - 6)
+    drift = f"Player.MakeScope.ScriptValue('sol_obs_display_stance_drift_{good}')"
+    assert source.count(drift) == 4  # One predicate and one signed readout per side.
     panel, = parse_script(source)
+    main = fields(map(shape, panel.value))["blockoverride:situation_panel_main_content"]
+    card = fields(country_cards(main)[1])
+    assert card["name"] == f"sol_obs_stance_card_{good}"
+    assert fields(card["blockoverride:common_header_text"])["text"] == "SOL_OBS_STANCE_CARD_TITLE"
+    readout = fields(fields(card["blockoverride:common_header_extra_right"])["text_single"])
+    assert readout["alwaystransparent"] == "yes"
+    assert readout["raw_text"] == f"[Player.MakeScope.ScriptValue('sol_obs_display_stance_{good}')|+=0] / 100"
+    assert source.count(situations.display_binding("stance", good)) == 1
     track_node = next(node for node in walk(panel) if node.is_block()
                       and any(prop.key == "name" and prop.value == f"sol_obs_outcome_track_{good}"
                               for prop in node.value))
@@ -1530,14 +1805,14 @@ def test_stance_track_layers_bipolar_bars_behind_medallions(target, good):
     assert vector(track_props, "size") == (468, 100)
     assert track_props["alwaystransparent"] == "no"
     stance_tooltip = fields(fields(track_props["tooltipwidget"])["ContextualTooltipType"])
-    assert fields(stance_tooltip["blockoverride:title_text"])["text"] == "SOL_OBS_COUNTRY_STANCE"
+    assert fields(stance_tooltip["blockoverride:title_text"])["text"] == "SOL_OBS_TT_STANCE_TITLE"
     stance_icon = fields(fields(stance_tooltip["blockoverride:title_icon"])["icon"])
     assert stance_icon["texture"] == f"gfx/interface/icons/trade_goods/icon_goods_{good}.dds"
     assert not re.search(r"sol_obs_(coverage|spread)_|SOL_OBS_SPREAD_COVERAGE|bar_gold\.dds", str(track))
     visual_layers = [(key, body) for key, _, body in track
                      if key not in {"name", "size", "alwaystransparent", "tooltipwidget"}]
     layers = [(key, fields(body)) for key, body in visual_layers]
-    assert [key for key, _ in layers] == ["widget", "progressbar", "progressbar"] + ["widget"] * 9
+    assert [key for key, _ in layers] == ["widget", "progressbar", "progressbar"] + ["widget"] * 11
     sibling_names = [props["name"] for _, props in layers]
     assert len(set(sibling_names)) == len(sibling_names)
     rail = layers[0][1]
@@ -1633,6 +1908,49 @@ def test_stance_track_layers_bipolar_bars_behind_medallions(target, good):
             assert label["text"] == f"SOL_OBS_NODE_{state.upper()}"
             assert label["default_format"] == style
 
+    for (_, arrow), (side, op, center, inset) in zip(layers[-2:], (
+        ("left", "LessThan", 154, 16), ("right", "GreaterThan", 314, 6),
+    )):
+        assert arrow["name"] == f"sol_obs_drift_{side}_{good}"
+        assert arrow["visible"] == f"[{op}_CFixedPoint({drift}, '(CFixedPoint)0')]"
+        x, y = vector(arrow, "position")
+        w, h = vector(arrow, "size")
+        assert (w, h) == (84, 26) and x + w // 2 == center
+        assert 0 <= y and y + h < vector(rail, "position")[1] < 74  # above rail and labels
+        for node in (layers[i][1] for i in (5, 8, 11)):
+            disc_x, _ = vector(node, "position")
+            assert x + w < disc_x or x > disc_x + 64
+        icon, number = fields(arrow["icon"]), fields(arrow["text_single"])
+        for item in (arrow, icon, number):
+            assert item["alwaystransparent"] == "yes" and "tooltipwidget" not in item
+        assert icon["texture"] == f"gfx/interface/sol_obs/sol_obs_drift_{side}.dds"
+        assert icon["texture_density"] == "2" and vector(icon, "size") == (w, h)
+        assert number["raw_text"] == f"[{drift}|=2]"
+        assert number["align"] == "center|nobaseline" and number["autoresize"] == "no"
+        assert vector(number, "position") == (inset, 0) and vector(number, "size") == (62, h)
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_stance_arrow_direction_requires_movable_unsettled_country(target, good):
+    mirror = situation_mirror(target, fixed_point=True)
+    drift = f"sol_obs_display_stance_drift_{good}"
+    for policy, stance, hot, outcome in product((-1, 1), (-100, -40, 0, 40, 100), (0, 1), (None, -1, 0, 1)):
+        country = Scope(num_locations=1)
+        country.variables.update({f"sol_obs_policy_{good}": policy, f"sol_obs_stance_{good}": stance,
+                                  f"sol_obs_hot20_{good}": hot})
+        if outcome is not None:
+            country.variables[f"sol_obs_outcome_{good}"] = outcome
+        delta = mirror.resolve(drift, country, None)
+        movable = outcome is None and hot > 0 and -100 < stance < 100
+        assert (delta < 0, delta > 0) == (movable and policy == -1, movable and policy == 1)
+
+    # An active country can also have exactly balanced attitudes.
+    country = Scope(num_locations=1)
+    country.variables[f"sol_obs_hot20_{good}"] = 1
+    country.links["societal_value:traditionalist_vs_innovative"] = -62.5
+    assert mirror.resolve(drift, country, None) == 0
+
 
 @pytest.mark.parametrize("target", ("stable", "sol_obsession_trial"))
 @pytest.mark.parametrize("good", trial.GOODS)
@@ -1680,7 +1998,7 @@ def test_global_wave_ends_after_consecutive_quiet_months_and_resolves_stragglers
     assert mirror.conditions(situation["can_start"], world, None)
     mirror.run(situation["on_start"], world, None)
     assert f"sol_obs_sit_started_{good}" not in mirror.globals
-    outcome_trigger = fields(fields(situation["outcome"])["trigger"])["custom_tooltip"][1:]
+    outcome_trigger = fields(situation["outcome"])["trigger"]
     mirror.globals[hot] = 0
     for _ in range(24):
         mirror.run(situation["on_monthly"], world, None)
@@ -1720,7 +2038,7 @@ def test_global_wave_ends_after_consecutive_quiet_months_and_resolves_stragglers
 def test_tobacco_old_world_arrival_restarts_the_situation_clocks(target):
     mirror = situation_mirror(target)
     situation = fields(fields(parse(read(target, SITUATIONS)))["sol_obs_tobacco"])
-    outcome_trigger = fields(fields(situation["outcome"])["trigger"])["custom_tooltip"][1:]
+    outcome_trigger = fields(situation["outcome"])["trigger"]
     age = "sol_obs_sit_age_tobacco"
     quiet = "sol_obs_sit_quiet_months_tobacco"
     reached = "sol_obs_tobacco_old_world_reached"
@@ -1800,7 +2118,7 @@ def test_policy_switches_apply_only_state_and_modifiers(target, good):
     perform("promote")
     assert (actor.variables[stance], actor.variables[policy]) == (10, 1)
     assert actor.modifiers == {f"sol_obs_{good}_promote_mod": 1}
-    assert societal_drift() == (0, 0.025)
+    assert societal_drift() == (0, 0.10)
     assert available() == {"restrict", "ignore"}
     actor.variables[hot] = 1
     mirror.values[f"sol_obs_affinity_{good}"] = "1"
@@ -1812,7 +2130,7 @@ def test_policy_switches_apply_only_state_and_modifiers(target, good):
     assert actor.variables[stance] == pytest.approx(promoted_stance)
     assert actor.variables[policy] == -1
     assert actor.modifiers == {f"sol_obs_{good}_restrict_mod": 1, demand: 1}
-    assert societal_drift() == (0.025, 0)
+    assert societal_drift() == (0.10, 0)
     assert available() == {"ignore", "promote"}
     perform("ignore")
     assert policy not in actor.variables and actor.modifiers == {demand: 1}
@@ -2555,7 +2873,7 @@ def test_display_values_distinguish_pending_from_tradition(good):
     mirror = Mirror()
     mirror.values.update(fields(parse(read("stable", VALUES))))
     country = Scope()
-    for field in ("hot20", "stance", "policy"):
+    for field in ("stance", "policy"):
         assert mirror.resolve(f"sol_obs_display_{field}_{good}", country, None) == 0
     outcome = f"sol_obs_display_outcome_{good}"
     assert mirror.resolve(outcome, country, None) == 3
@@ -2608,8 +2926,7 @@ def test_country_display_values_keep_defensive_defaults(good, monkeypatch):
     world_names = {f"sol_obs_display_{field}_{good}" for field in (*trial.WORLD_COUNTERS, "sit_years")}
     # The mirror checks the scripted fallback only. The GUI gate handles invalid engine roots.
     for name in definitions:
-        if (name.startswith("sol_obs_display_") and name not in world_names
-                and (name.endswith(f"_{good}") or name == "sol_obs_display_total_locations")):
+        if name.startswith("sol_obs_display_") and name.endswith(f"_{good}") and name not in world_names:
             assert mirror.resolve(name, None, None) == defaults.get(name, 0), name
 
 
@@ -2636,21 +2953,18 @@ def test_display_values_guard_reads_and_normalize_spread(good):
     mirror = situation_mirror()
     country = Scope(num_locations=0)
 
-    def display(field, per_good=True):
-        suffix = f"_{good}" if per_good else ""
-        return mirror.resolve(f"sol_obs_display_{field}{suffix}", country, None)
+    def display(field):
+        return mirror.resolve(f"sol_obs_display_{field}_{good}", country, None)
 
-    for field in ("hot45", "hot20_share", "hot45_share", "wave_years"):
+    for field in ("hot45", "hot20_share", "hot45_share"):
         assert display(field) == 0
     assert display("hot20_only") == 0
     assert display("cold_locations") == 1
     assert display("sub_multiplier") == 1
-    assert display("total_locations", per_good=False) == 0
 
     country.variables.update({
         f"sol_obs_hot20_{good}": 12,
         f"sol_obs_hot45_{good}": 5,
-        f"sol_obs_wave_months_{good}": 30,
         f"sol_sub_multiplier_{good}": 1.85,
     })
     assert display("hot20_share") == 0
@@ -2659,12 +2973,10 @@ def test_display_values_guard_reads_and_normalize_spread(good):
     assert display("sub_multiplier") == 1
     country.links["num_locations"] = 40
     country.other_modifiers[f"global_{good}_pop_demand"] = .55
-    assert display("total_locations", per_good=False) == 40
     assert display("hot20_share") == pytest.approx(0.30)
     assert display("hot45_share") == pytest.approx(0.125)
     assert display("hot45") == 5
     assert (display("hot20_only"), display("cold_locations")) == (7, 28)
-    assert display("wave_years") == 2.5
     assert display("sub_multiplier") == pytest.approx(1 + .30 + 1.5 * .125)
 
     country.variables[f"sol_obs_hot20_{good}"] = 50
@@ -2682,7 +2994,6 @@ def test_display_values_guard_reads_and_normalize_spread(good):
     assert display("hot45_share") == 0
     assert (display("hot45"), display("hot20_only"), display("cold_locations")) == (0, 0, 40)
     country.links["num_locations"] = -1
-    assert display("total_locations", per_good=False) == 0
     assert display("hot20_share") == 0
     assert display("hot45_share") == 0
 
@@ -2734,7 +3045,7 @@ def test_spread_and_fashion_multiplier_fixed_point_boundaries(target, good):
         wave_size = share20 + fixed5(share45 * Decimal("1.5"))
         multiplier = {-1: 0.5, 0: 1, 1: 2, None: 1 + wave_size}[outcome]
         for field, expected in {
-            "hot20": hot20, "hot45": hot45, "hot20_only": hot20 - hot45,
+            "hot45": hot45, "hot20_only": hot20 - hot45,
             "cold_locations": locations - hot20 if locations else 1,
             "hot20_share": share20, "hot45_share": share45, "sub_multiplier": multiplier,
         }.items():
@@ -2742,19 +3053,6 @@ def test_spread_and_fashion_multiplier_fixed_point_boundaries(target, good):
                 field, locations, raw20, raw45, outcome,
             )
         assert mirror.resolve(f"sol_obs_stance_spread_{good}", country, None) == float(spread)
-
-
-@pytest.mark.parametrize("target", ("stable",))
-@pytest.mark.parametrize("language,title", [
-    ("english", "Fashion Demand Multiplier"),
-    ("simp_chinese", "风尚需求倍率"),
-])
-def test_fashion_multiplier_tooltip_localization(target, language, title):
-    strings = localized(target, language)
-    assert strings["SOL_OBS_TT_MARKET_MULTIPLIER"] == title
-    demand = strings["SOL_OBS_DEMAND_TT"]
-    assert re.findall(r"\d+\.\dx", demand) == ["3.5x", "0.5x", "1.0x", "2.0x"]
-    assert re.findall(r"\[sol_obs_(\w+)\|e\]", demand) == ["wave", *MEDALLION_STATES]
 
 
 @pytest.mark.slow
@@ -2780,7 +3078,6 @@ def test_capital_market_values_guard_scopes_and_fill_idle_slice(target, good, mo
     accessors = {
         "supply": f'"goods_supply_in_market(goods:{good})"',
         "demand": f'"goods_demand_in_market(goods:{good})"',
-        "price": f'"market_price(goods:{good})"',
     }
     assert mirror.values[f"sol_obs_market_positive_demand_fulfillment_{good}"] == (
         ("value", "=", accessors["supply"]),
@@ -2809,33 +3106,33 @@ def test_capital_market_values_guard_scopes_and_fill_idle_slice(target, good, mo
 
     def market_values():
         values = tuple(mirror.resolve(f"sol_obs_display_market_{field}_{good}", country, None)
-                       for field in ("supply", "demand", "idle", "balance", "fulfillment", "price"))
+                       for field in ("supply", "demand", "idle", "fulfillment"))
         assert sum(values[:3]) > 0
         return (*values, mirror.resolve(f"sol_obs_stance_market_{good}", country, None))
 
-    assert market_values() == (0, 0, 1, 0, 0, 0, 0)
+    assert market_values() == (0, 0, 1, 0, 0)
     country.links["capital"] = capital
-    assert market_values() == (0, 0, 1, 0, 0, 0, 0)
+    assert market_values() == (0, 0, 1, 0, 0)
     capital.links["market"] = market
-    for supply, demand, price, expected in (
-        (-1, -2, -3, (0, 0, 1, 0, 0, 0, 0)),
-        (-1, 4, 4.85, (0, 4, 0, -4, 0, 4.85, -0.6)),
-        (0, 0, 4.85, (0, 0, 1, 0, 0, 4.85, 0)),
-        (3, 0, 4.85, (3, 0, 0, 3, 1, 4.85, 0.3)),
-        (3, -1, 4.85, (3, 0, 0, 3, 1, 4.85, 0.3)),
-        (0, 4, 4.85, (0, 4, 0, -4, 0, 4.85, -0.6)),
-        (34, 100, 6.40, (34, 100, 0, -66, 0.34, 6.40, -0.6)),
-        (35, 100, 6.40, (35, 100, 0, -65, 0.35, 6.40, 0)),
-        (84, 100, 6.40, (84, 100, 0, -16, 0.84, 6.40, 0)),
-        (85, 100, 6.40, (85, 100, 0, -15, 0.85, 6.40, 0.3)),
-        (0.34999, 1, 6.40, (0.34999, 1, 0, -0.65001, 0.34999, 6.40, -0.6)),
-        (0.84999, 1, 6.40, (0.84999, 1, 0, -0.15001, 0.84999, 6.40, 0)),
-        (11.5, 16, 4.85, (11.5, 16, 0, -4.5, 0.71875, 4.85, 0)),
-        (4, 4, 3.10, (4, 4, 0, 0, 1, 3.10, 0.3)),
-        (24.8, 18.2, 3.10, (24.8, 18.2, 0, 6.6, 1, 3.10, 0.3)),
-        (100_000, 0.001, 3.10, (100_000, 0.001, 0, 99_999.999, 1.0, 3.10, 0.3)),
+    for supply, demand, expected in (
+        (-1, -2, (0, 0, 1, 0, 0)),
+        (-1, 4, (0, 4, 0, 0, -0.6)),
+        (0, 0, (0, 0, 1, 0, 0)),
+        (3, 0, (3, 0, 0, 1, 0.3)),
+        (3, -1, (3, 0, 0, 1, 0.3)),
+        (0, 4, (0, 4, 0, 0, -0.6)),
+        (34, 100, (34, 100, 0, 0.34, -0.6)),
+        (35, 100, (35, 100, 0, 0.35, 0)),
+        (84, 100, (84, 100, 0, 0.84, 0)),
+        (85, 100, (85, 100, 0, 0.85, 0.3)),
+        (0.34999, 1, (0.34999, 1, 0, 0.34999, -0.6)),
+        (0.84999, 1, (0.84999, 1, 0, 0.84999, 0)),
+        (11.5, 16, (11.5, 16, 0, 0.71875, 0)),
+        (4, 4, (4, 4, 0, 1, 0.3)),
+        (24.8, 18.2, (24.8, 18.2, 0, 1, 0.3)),
+        (100_000, 0.001, (100_000, 0.001, 0, 1.0, 0.3)),
     ):
-        market.links.update({accessors["supply"]: supply, accessors["demand"]: demand, accessors["price"]: price})
+        market.links.update({accessors["supply"]: supply, accessors["demand"]: demand})
         assert market_values() == expected
 
 

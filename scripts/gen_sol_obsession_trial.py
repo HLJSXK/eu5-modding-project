@@ -25,6 +25,7 @@ TEA_ORIGIN = "capital ?= { market ?= { location ?= { has_variable = sol_obs_mkt_
 PIVOT_NAMESPACE = "sol_obs_tea_pivot"
 PIVOT_EVENTS = {"tea": f"{PIVOT_NAMESPACE}.1", "coffee": f"{PIVOT_NAMESPACE}.2"}
 POLICY_CODES = {"restrict": -1, "promote": 1}
+POLICY_SPREAD_DELTAS = {"restrict": -0.35, "promote": 0.35}
 STANCE_THRESHOLD = 100
 LOCAL_WAVE_MONTHS = 24
 WORLD_COUNTERS = ("world_hot20", "world_hot_countries", "world_resolved_countries")
@@ -171,6 +172,11 @@ def market_fields():
     )
 
 
+def policy_branches(policy_value, effect):
+    for index, (key, code) in enumerate(POLICY_CODES.items()):
+        yield when(f"{policy_value} = {code}", effect(key), key="else_if" if index else "if")
+
+
 def multiplier_parts(good, fixed, include_policy_modifiers, *, owner_scope=False, clock=MONTH):
     policy = f"policy_{good}"
     pivot_limit = f"sol_obs_{good}_mult_until > {clock}"
@@ -183,9 +189,7 @@ def multiplier_parts(good, fixed, include_policy_modifiers, *, owner_scope=False
     return (
         "value = 1",
         when(pivot_limit, f"value = {num(fixed['tea_pivot_multiplier'])}") if good in DRINKS else "",
-        when(policy_limit,
-             when(f"{policy_value} = -1", "multiply = 0.65"),
-             when(f"{policy_value} = 1", "multiply = 1.35", key="else_if"))
+        when(policy_limit, *policy_branches(policy_value, lambda key: f"multiply = {num(1 + POLICY_SPREAD_DELTAS[key])}"))
         if include_policy_modifiers else "",
     )
 
