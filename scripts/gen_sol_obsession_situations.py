@@ -407,10 +407,17 @@ LEGACY_EVENTS = {
         LegacyEvent(
             1, "positive", "happy", "burghers",
             ("Coffeehouse Discussions", "咖啡馆里的讨论"),
-            ("Coffeehouses have become a fixture of urban life. Merchants bring their ledgers and scholars bring letters "
-             "and newspapers, trading news across the tables. Many distant shipping rumors and new business ventures begin right here.",
-             "咖啡馆早已成为城市生活的一部分。商人带着账本，学者带着书信和报纸，聚在桌边交换消息。"
-             "许多远洋航运的传闻和新的商业合作，都是从这里开始的。"),
+            (
+                "A letter addressed to a merchant at his accustomed coffeehouse reaches him more surely than one "
+                "sent to his lodgings. The keeper knows his table and can predict his arrival almost to the hour.\\n\\n"
+                "Yesterday a letter from a distant port was read aloud at one such table. Before the coffee had "
+                "gone cold a ship long given up for lost had found a buyer for her cargo and several new partners "
+                "for her next voyage.",
+                "给城里的商人寄信，在信封上写他常去的咖啡馆，往往比写他的住址更可靠。"
+                "店主知道每位常客喜欢坐哪张桌子，连他们大概几点钟会推门进来都能猜得很准。\\n\\n"
+                "昨天，有人在咖啡桌旁大声读了一封从远方港口寄来的信。一艘大家早以为已经沉没的商船平安进了港。"
+                "杯里的咖啡还没凉，船上的货就有了买主，还有好几个人愿意出钱合伙跑下一趟。",
+            ),
             (
                 generic_events.Option(("A sign of a lively country.", "这正是我们国家充满活力的体现。"), (
                     "add_prestige = prestige_mild_bonus",
@@ -423,10 +430,18 @@ LEGACY_EVENTS = {
         LegacyEvent(
             2, "negative", "angry", "burghers",
             ("Political Satire in the Coffeehouses", "咖啡馆里的政治讽刺"),
-            ("Last night, a verse mocking the government's latest policy made the rounds of the coffeehouses, and by morning "
-             "hawkers were selling printed copies in the street. Magistrates say they can track down the printer if given funds for discreet inquiries.",
-             "昨晚，一首讽刺政府新政策的打油诗在咖啡馆里迅速传开，天亮后街头就已经有人在兜售印本。"
-             "治安官表示，只要拨出一笔经费展开调查，就能把印书人抓出来。"),
+            (
+                "Last night a wit in a crowded coffeehouse undertook to explain our latest ordinance in verse. He "
+                "struggled to find a rhyme for the minister's title until a suggestion from the back of the room "
+                "brought the company to its feet.\\n\\n"
+                "At daybreak hawkers were selling the verses outside the very office from which the ordinance "
+                "issued. The magistrate has sent us a copy. The printer has omitted his name, but faithfully "
+                "reproduced the minister's seal.",
+                "昨晚，咖啡馆里挤满了人。一位擅长讲笑话的常客试着把我们刚颁布的法令编成诗，"
+                "偏偏找不到能和大臣的头衔押韵的词。屋子后面有人高声提了个建议，满屋的人都笑着站了起来。\\n\\n"
+                "天刚亮，印着这首诗的传单就摆上了街头。小贩就站在大臣的窗下叫卖，法令正是从这里发出的。"
+                "地方法官送来了一份印本。印刷商没在纸上留下自己的名字，倒是把大臣的印章印得和原件一模一样。",
+            ),
             (
                 generic_events.Option(("Pay for discreet inquiries and shut it down.", "花钱查出幕后黑手，把事情压下去。"), (
                     "change_gold_effect = { scale = -2 }",
@@ -447,10 +462,18 @@ LEGACY_EVENTS = {
         LegacyEvent(
             101, "positive", "happy", "nobles",
             ("The Custom of Serving Tea", "饮茶礼仪"),
-            ("In noble households, serving tea before formal business has become standard etiquette. Even rivals with old grievances "
-             "tend to stay polite over a cup of tea. Some advisors suggest adopting the same custom when receiving foreign envoys.",
-             "在贵族宅邸里，正式议事之前先奉上一杯茶已经成为固定习惯。即使原本心存芥蒂的各方，在茶席上也大多愿意保持礼貌。"
-             "有人建议在接待外国使节时也沿用这套礼仪。"),
+            (
+                "Among our nobility it is considered ill breeding to speak of business before the first serving "
+                "of tea. Yesterday two noblemen long at odds over an inheritance observed this custom most "
+                "scrupulously under the roof of a mutual friend.\\n\\n"
+                "A foreign envoy present on the occasion has described the meeting to his secretary. For the "
+                "better part of an hour the gentlemen exchanged every imaginable courtesy, each taking pains to "
+                "keep the other's cup filled.",
+                "在我国贵族看来，主人还没给客人倒上第一杯茶就谈正事，很不礼貌。昨天，"
+                "两位为遗产争执了多年的贵族在一位共同的朋友家见了面。两人都很讲究喝茶的礼节。\\n\\n"
+                "一位在场的外国使节回来后，向秘书描述了当时的情形。将近一个小时里，"
+                "两人把能想到的客套话全说了一遍。谁的茶杯里刚少了一口，另一位就立刻提起茶壶，替他把杯子加满。",
+            ),
             (
                 generic_events.Option(("A cup of tea does calm people down.", "多喝点茶，大家火气都能小不少。"), (
                     "add_stability = stability_mild_bonus",
@@ -466,10 +489,17 @@ LEGACY_EVENTS = {
         LegacyEvent(
             102, "negative", "regular", "peasants",
             ("High Tea Prices", "居高不下的茶价"),
-            ("The latest consignments of tea arrived at steep prices, and rural dealers have raised their rates as well. "
-             "For ordinary households where tea has long been a daily staple, the extra expense is causing widespread complaints.",
-             "最近几批运抵市场的茶叶价格偏高，乡村零售商也跟着抬了价。"
-             "对于早已把喝茶当成日常习惯的普通家庭来说，这笔额外开销引发了不少怨言。"),
+            (
+                "The price fetched by the latest consignments of tea has been felt even in the remotest villages "
+                "of our country. At the weekly market the grocer still sells a paper of tea for the customary "
+                "coin, though the paper grows smaller with each folding.\\n\\n"
+                "In many a cottage the pot stands by the hearth from dawn until supper. The same leaves must now "
+                "serve the whole household so often that by evening the water scarcely takes a colour.",
+                "最近几批茶叶的价格涨了，连国内最偏远的村子也受到了影响。在每周一次的集市上，"
+                "一枚铜币照样能买一包茶。杂货商包茶的时候，手里的纸却一次比一次多折进去一点。\\n\\n"
+                "许多人家从早上生火到晚上吃饭，茶壶就一直放在炉边。现在，全家人喝上一天的茶，"
+                "只能用早上放进去的那点茶叶。到了晚饭时分，从壶里倒出来的水几乎已经看不出颜色了。",
+            ),
             (
                 generic_events.Option(("Use treasury funds to steady the price.", "由国库出资补贴，平抑茶价。"),
                                       ("change_gold_effect = { scale = -2 }",)),
@@ -482,10 +512,17 @@ LEGACY_EVENTS = {
         LegacyEvent(
             201, "positive", "happy", "burghers",
             ("Steady Tobacco Revenue", "稳定的烟草税收"),
-            ("Tax collectors report that tobacco duties have been coming in reliably for years. Even in lean months, "
-             "the treasury can count on this income. Tobacco merchants, however, have petitioned for a few days' grace whenever their ships are delayed.",
-             "税务官报告称，近几年烟草税的征收非常稳定。即便在其他收入吃紧的月份，这笔钱也能按时入库。"
-             "不过，烟草商联合上书，希望在货船延误时能宽限几天缴税期限。"),
+            (
+                "Few entries in the revenue books recur with such regularity as the duties on tobacco. Even in "
+                "the lean months before the harvest the paymaster can predict their arrival to the day.\\n\\n"
+                "This month contrary winds have detained the ships carrying the leaf. The tax arrived on time all "
+                "the same. With it came a memorial bearing the seals of the principal dealers and a reckoning of "
+                "the interest they paid to raise the money overnight.",
+                "翻开税收账本，很少有哪笔收入像烟草税这样准时。每年收获前的几个月，"
+                "其他税款常常迟迟收不上来，负责发薪的官员却能准确算出烟草税会在哪一天送到。\\n\\n"
+                "这个月，运送烟叶的船队遇上逆风，耽误了行程，税款却照常送到了。一起送来的还有一封请愿书，"
+                "上面盖着几家大烟草商的印章。最后一页列出了他们为连夜借钱缴税而支付的每一笔利息。",
+            ),
             (
                 generic_events.Option(("Collect every coin for the treasury!", "按规定全额收归国库！"),
                                       ("change_gold_effect = { scale = 2 }",)),
@@ -498,11 +535,17 @@ LEGACY_EVENTS = {
         LegacyEvent(
             202, "negative", "angry", "burghers",
             ("Fire in the Timber Yards", "货栈的烟头火灾"),
-            ("A porter knocked out his pipe beside a stack of timber and set fire to the neighboring shed. The blaze was eventually "
-             "put out, but not before causing real damage. Yard owners are asking for public funds to buy firefighting gear, "
-             "while local magistrates want smoking banned near the warehouses.",
-             "一名搬运工在木料堆旁随手磕掉烟斗里的余烬，结果引燃了旁边的货棚。尽管火势最终被扑灭，但还是造成了不小的损失。"
-             "货栈老板请求官府拨款添置消防设备，地方官则要求在仓库附近严禁吸烟。"),
+            (
+                "A porter resting beside a stack of timber knocked the ashes from his pipe against a log. The "
+                "shavings smouldered unnoticed until a gust drove the flames under the eaves of the nearest "
+                "warehouse. When the alarm sounded the roof was alight.\\n\\n"
+                "The bucket line worked far into the night. At dawn the merchants reckoned their losses, picking "
+                "out the marks of their houses on the charred ends of bales still dripping in the yard.",
+                "一个搬运工坐在木料堆旁休息，顺手在一根圆木上磕掉了烟斗里的灰。地上的刨花开始冒烟，"
+                "谁也没有注意。一阵风把火苗吹到旁边仓库的屋檐下，等警钟响起，屋顶已经烧了起来。\\n\\n"
+                "人们排成长队，一桶接一桶地传水，直到深夜才把火扑灭。天亮后，商人们在院子里清点损失。"
+                "抢出来的货包还在滴水，他们蹲下身，从烧焦的两端辨认自家商号的标记。",
+            ),
             (
                 generic_events.Option(("Fund new fire pumps and buckets.", "拨款添置消防水泵和水桶。"),
                                       ("change_gold_effect = { scale = -2 }",)),
@@ -1251,10 +1294,16 @@ LABELS = {
     "SOL_OBS_MAP_STAGE_DORMANT": ("Dormant", "沉寂"),
     f"{PIVOT_EVENTS['tea']}.title": ("A Turn Toward Tea", "饮茶渐成风尚"),
     f"{PIVOT_EVENTS['tea']}.desc": (
-        "Coffee has long held [sol_obs_incumbency|e] at our tables. Now more households are taking to tea, "
-        "and shops at home are stocking more of it. Should we encourage this new [sol_obs_wave|e] or stand by coffee?",
-        "咖啡在国内饮品中早已占据[sol_obs_incumbency|e]。如今，越来越多的家庭开始喝茶，商铺也纷纷增加茶叶供应。"
-        "我们该支持这股新兴的[sol_obs_wave|e]，还是继续扶持咖啡？",
+        "Coffee so dominates our tables that merchants have long reckoned its [sol_obs_incumbency|e] "
+        "secure. In a well-appointed house the turning of the mill in the kitchen is the first sound a "
+        "guest hears upon waking.\\n\\n"
+        "The latest [sol_obs_wave|e] has carried tea into these very households. At the morning market "
+        "the servants now linger over little packets of leaf, and the coppersmith who mends the mills has "
+        "a row of kettles waiting at his door for new spouts.",
+        "在富裕人家留宿的客人，清早醒来最先听到的往往是厨房里磨咖啡豆的声音。多年来，"
+        "咖啡一直是我国早餐桌上的主角，商人们从没想过咖啡会失去[sol_obs_incumbency|e]的优势。\\n\\n"
+        "新一轮[sol_obs_wave|e]把茶叶带进了这些家庭。早市上，"
+        "出来采购的佣人开始仔细挑选一小包一小包的茶叶。街角那位专修咖啡磨的铜匠门前，整整齐齐摆着一排等着换壶嘴的水壶。",
     ),
     f"{PIVOT_EVENTS['tea']}.a": ("Support the Tea Trade", "扶持茶叶贸易"),
     f"{PIVOT_EVENTS['tea']}.a.tt": (
@@ -1268,10 +1317,16 @@ LABELS = {
     ),
     f"{PIVOT_EVENTS['coffee']}.title": ("A Turn Toward Coffee", "咖啡渐成风尚"),
     f"{PIVOT_EVENTS['coffee']}.desc": (
-        "Tea has long held [sol_obs_incumbency|e] at our tables. Now coffee is finding a place in our homes, "
-        "and local traders are bringing in more beans. Should we encourage this new [sol_obs_wave|e] or stand by tea?",
-        "茶在国内饮品中早已占据[sol_obs_incumbency|e]。如今，越来越多的人开始在家喝咖啡，本地商人也增加了咖啡豆供应。"
-        "我们该支持这股新兴的[sol_obs_wave|e]，还是继续扶持茶叶？",
+        "For generations the tea dealers have enjoyed all the advantages of [sol_obs_incumbency|e]. At "
+        "every wedding among our townsfolk a set of fine cups and a tea caddy have held pride of place "
+        "among the bride's possessions.\\n\\n"
+        "A [sol_obs_wave|e] for coffee has lately reached the bridal chamber. In our notaries' marriage "
+        "inventories a curious item now appears alongside the familiar porcelain. It is a small brass "
+        "mill, often engraved with the names of the happy pair.",
+        "几代茶商都受益于茶叶的[sol_obs_incumbency|e]。城里每逢有人结婚，"
+        "亲友们去新娘家看嫁妆，总能在最显眼的地方看到一套精美的瓷杯，旁边配着一只装茶叶的小罐子。\\n\\n"
+        "最近，咖啡掀起的[sol_obs_wave|e]也传到了新婚夫妇的家里。公证人登记财物时，"
+        "经常要在那几件熟悉的瓷器下面多写一行。新添的是一台小巧的黄铜咖啡磨，磨身上往往还刻着夫妻两人的名字。",
     ),
     f"{PIVOT_EVENTS['coffee']}.a": ("Support the Coffee Trade", "扶持咖啡贸易"),
     f"{PIVOT_EVENTS['coffee']}.a.tt": (

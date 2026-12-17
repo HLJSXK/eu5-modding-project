@@ -341,6 +341,8 @@ The 1.3 SOL demand runtime no longer uses `gen_scarcity.py`, `gen_sol_ui.py`, `e
 
 ## SOL Obsession System
 
+Open `打开痴迷事件图鉴.cmd` to review the bilingual stable Fashion catalogue offline, compare choices and export local notes as Markdown. Run `scripts/export_obsession_events_site.py` to rebuild `sites/obsession-events/dist/data.js` from stable and the local vanilla mirror, then `scripts/test_export_obsession_events_site.py` to check coverage, references and offline behavior.
+
 `beta` ships native Coffee, Tea, and Tobacco situations in stable and standalone. Three staggered quarterly passes spread heat along same-good exports using separate hazard rates, center doses, and market receipts for each good. A market crossing heat 60 on a non-cooling pass gives cold, owned locations below full fatigue a 0.05 pulse. Coffee can spread from markets with sufficient contact or a center owner with Coffee Obsession. Once the Yemen origin starts, current coffee production also qualifies a market, including after the origin completes. Before 1600, Tea exports cannot spread heat into Western Europe, Eastern Europe, or the Middle East. Vanilla Tea has `transport_cost = 1.0`. SOL preserves vanilla `goods/` parameters and uses date- and heat-gated fallback pulses in the Low Countries and Great Britain. The January Tobacco bootstrap gives eligible colonial capital markets and up to two East Asian ports a one-time 240-month demand. The independent observer trial in `src/sol_obsession_trial/` shares these diffusion rules.
 
 Fashion includes symmetric Coffee ↔ Tea pivots, 13 flagship historical DHEs, 18 native unlocks, 33 generic events, and six legacy events. Monthly stance drift multiplies the domestic spread base by the sum of the attitudes shown in the stance tooltip. Spread is 0.12 times the heat-20 share plus 0.06 times the heat-45 share, up to 0.18 per month. Base attitude is +25%, Promote adds +260%, and Restrict adds −280%. AI restricts below 15 and promotes above 80. Core tag bonuses take precedence over culture-group or Tobacco production bonuses. Stance settles at either stance threshold, and an eligible domestic wave can settle as Tradition when it cools. Settlement clears policy and wave/promote/restrict modifiers and disables the policy actions. Lossless GUI consolidation reduces active-node bindings per frame from 21 to 6 and total bindings from 62 to 47.
@@ -822,6 +824,7 @@ Fourth case, tv_academy_world_debate_monthly_effect (scripts/philosophy_debate_c
 - **Pre-test**: Run `$env:PYTHONUTF8='1'; & $env:EU5_PYTHON scripts/validate.py --changed` before launching game
 - **Float precision**: EU5 truncates all floats at 5 decimal places; never emit 6+ dp in mod files
 - Use a reusable scripted effect with bilingual effect localization for variable mutations and repeated effects. [SOL custom scripted-effect localization](risk_cards/sol_custom_effect_localization.md)
+- [简中事件描述](risk_cards/event_localization_style.md)用现代书面语，避免文言文和明清话本腔。通用和外国事件禁用中国特有的制度称呼。旗舰历史事件（DHE）用宏观、客观的历史纪事视角写国家或跨区域转折（中文约 135–175 字，英文约 75–105 词）。通用、脉冲、传承、转向事件用微距视角写具体的生活切片（中文约 130–170 字，英文约 75–100 词）。都写两段，结尾不提问，不预告选项。
 
 ## Symbol Quick-Reference
 

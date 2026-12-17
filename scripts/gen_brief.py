@@ -264,6 +264,11 @@ def main():
         "- Use a reusable scripted effect with bilingual effect localization for variable mutations and repeated effects. "
         "[SOL custom scripted-effect localization](risk_cards/sol_custom_effect_localization.md)"
     )
+    lines.append(
+        "- [简中事件描述](risk_cards/event_localization_style.md)用现代书面语，避免文言文和明清话本腔。"
+        "通用和外国事件禁用中国特有的制度称呼。旗舰历史事件（DHE）用宏观、客观的历史纪事视角写国家或跨区域转折（中文约 135–175 字，英文约 75–105 词）。"
+        "通用、脉冲、传承、转向事件用微距视角写具体的生活切片（中文约 130–170 字，英文约 75–100 词）。都写两段，结尾不提问，不预告选项。"
+    )
     lines.append("")
 
     # ── Symbol quick-reference ─────────────────────────────────────────────

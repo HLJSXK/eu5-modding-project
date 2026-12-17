@@ -205,9 +205,18 @@ def events():
     not_tea_rejection = inline("NOT", outcome("tea", -1))
     return (
         Event("PAP", 1400, "coffee", ("The Baptism of Coffee", '教皇"洗礼咖啡"'),
-              ("The clergy have asked Rome for a ruling on a dark, bitter drink that has reached Christian markets. "
-               "Some suspect its origins make it unfit for the faithful. Others would like the Pope to taste it first.",
-               "一种颜色深、味道苦的饮料传进了基督教世界。有人认为，信徒不该喝这种来自异教地区的饮料，也有人建议教皇先亲自尝一尝。教士们等着罗马作出裁定。"),
+              (
+                  "Coffee has long been familiar in the ports of the Levant. As merchants carry it westward "
+                  "with their cargoes of spices, the custom of drinking it has spread from the Mediterranean "
+                  "seaports to the towns of Catholic Europe.\n\n"
+                  "Some members of the clergy have taken exception to a custom so closely associated with the "
+                  "Muslim world. Their objections have reached the Holy See, and bishops across Europe now look "
+                  "to Rome for a ruling on the place of coffee in the daily lives of the faithful.",
+                  "黎凡特沿岸的居民早就有饮用咖啡的习惯。随着商人把咖啡和香料一起运往西方，"
+                  "饮用咖啡的风气从地中海沿岸的港口传到了欧洲各地的天主教城镇。\n\n"
+                  "一些神职人员认为，这种习俗与穆斯林社会关系密切，信徒不宜仿效。争论已经传到教廷，"
+                  "欧洲各地的主教都在等待罗马对信徒日常饮用咖啡的做法作出裁决。",
+              ),
               ("A later tradition credits Pope Clement VIII with tasting and approving coffee around 1600. "
                "The story is poorly documented, but coffee did reach Europe through trade with the Ottoman world.",
                "后世流传着教皇克雷芒八世在1600年前后品尝并认可咖啡的故事。这一说法缺乏可靠记载，但咖啡确实经由与奥斯曼世界的贸易进入了欧洲。"),
@@ -221,9 +230,18 @@ def events():
                Option(("Tell the faithful to abstain.", "告诫信徒不要饮用咖啡。"),
                       (invoke("shift_catholic_coffee_stance", "{ value = -25 }"), unlock("estate_privilege", "infidel_drink_ban"))))),
         Event("TUR", 1450, "coffee", ("The Iron Ban on Coffeehouses and Smoke", "铁血苏丹的双重禁令"),
-              ("Coffeehouses stay open long after dark, and tobacco smoke drifts from rooms where people gather to talk. "
-               "The palace can send out patrols or make the sellers pay for the right to stay open.",
-               "咖啡馆深夜仍在营业，人们聚在烟雾缭绕的房间里谈天。宫廷可以派人巡查，也可以让商户缴费，换取继续营业的许可。"),
+              (
+                  "Coffeehouses have spread from the imperial capital to towns throughout the Ottoman "
+                  "provinces. Artisans and merchants gather there to drink coffee and smoke tobacco in the "
+                  "company of Janissaries, who bring news of the campaigns and of conditions in the garrisons.\n\n"
+                  "Disputes over arrears of pay, once confined to the barracks, now stir debate in the markets. "
+                  "Reports reaching the palace speak of growing resentment among the people of the capital "
+                  "against the ministers charged with paying the troops.",
+                  "从帝国首都到奥斯曼各省的城镇，咖啡馆已经成为市民和军人聚会的地方。"
+                  "手工业者和商人在这里同耶尼切里近卫军士兵一起喝咖啡、抽烟，听他们谈论前线的战况和各地驻军的处境。\n\n"
+                  "过去只在军营里引起争执的欠饷问题，如今在市场上也引发了激烈的议论。据宫廷收到的报告，"
+                  "首都居民对负责发放军饷的大臣越来越不满。",
+              ),
               ("Sultan Murad IV imposed severe bans on coffee and tobacco during his reign in the seventeenth century. "
                "Ottoman policy changed over time as rulers weighed public order against the revenue these goods could bring.",
                "17世纪，奥斯曼苏丹穆拉德四世曾严禁咖啡和烟草。此后，统治者在维持地方秩序和获取税收之间反复权衡，政策也随之改变。"),
@@ -236,9 +254,18 @@ def events():
                Option(("Let them pay for the privilege.", "准许营业，由他们缴税。"),
                       (invoke("shift_dual_stance", "{ value = 25 }"), unlock("estate_privilege", "coffee_tobacco_tax_farm"))))),
         Event("HOL NED", 1500, "coffee", ("Smuggling the Mocha Beans", "偷运摩卡咖啡苗"),
-              ("Our merchants can buy coffee in the ports of the Red Sea, but finding live plants for our own estates "
-               "is another matter. A shipment of seedlings would let us try growing coffee in the islands.",
-               "商人能在红海港口买到咖啡豆，却很难买到能在海外种植园栽培的活苗。只要能运来一批咖啡苗，我们就能在群岛上试种。"),
+              (
+                  "For years European merchants have depended on the port of Mocha for their supplies of "
+                  "coffee. Ships from the Indies take on whole cargoes of beans at this Red Sea port, but the "
+                  "growers of Yemen guard their stocks of living plants closely.\n\n"
+                  "Coffee trees of the same stock now flourish on the Malabar Coast, within reach of Dutch "
+                  "shipping. For the first time, the merchants who carry coffee to Europe have the means to "
+                  "raise a crop of their own in the East Indies.",
+                  "多年来，欧洲商人一直依靠红海沿岸的摩卡港供应咖啡。从东印度驶来的商船在这里装满咖啡豆，"
+                  "也门的种植者却严加看管咖啡树苗，防止有人把树苗带出产区。\n\n"
+                  "如今，同一品种的咖啡树已经在马拉巴尔海岸扎根，荷兰商船经常在这里停靠。"
+                  "长期依赖摩卡供货的欧洲咖啡商，第一次有了在东印度自行种植咖啡的机会。",
+              ),
               ("The Dutch East India Company brought coffee plants from Malabar to Java in the late seventeenth "
                "century. After an early planting failed, a later shipment took root and Java became an exporter.",
                "17世纪末，荷兰东印度公司从马拉巴尔向爪哇引种咖啡。第一批种植未能成功，后来运抵的咖啡苗成活，爪哇逐渐成为咖啡出口地。"),
@@ -249,9 +276,18 @@ def events():
                Option(("Chart the route and keep buying from Mocha.", "绘制航线，继续从摩卡采购。"),
                       (invoke("discover_mocha_route"), GOLD)))),
         Event("FRA", 1550, "coffee", ("The Enlightenment Coffeehouses", "普罗科普启蒙沙龙"),
-              ("In the capital's coffeehouses, a pot of coffee can buy a whole evening of argument. Writers exchange "
-               "manuscripts there, and officials are beginning to wonder who is keeping notes.",
-               "在首都的咖啡馆，一壶咖啡就能让客人争论一整晚。作家们在这里交换手稿，官员们则开始打听，究竟有谁在记录这些谈话。"),
+              (
+                  "The Café Procope has become a favourite haunt of writers and actors in Paris. Throughout the "
+                  "city, coffeehouses now draw a wider public into literary and philosophical debates once "
+                  "largely confined to the salons of the nobility and the learned societies.\n\n"
+                  "Printers carry these disputes into the provinces, where readers follow the fortunes of a "
+                  "minister as closely as the reception of a new play. The policies of the Crown now come "
+                  "before a public whose judgements circulate well beyond the reach of the Paris police.",
+                  "巴黎的作家和演员常在普罗科普咖啡馆聚会。过去，文学和哲学上的争论大多局限在贵族沙龙和学术团体之内。"
+                  "如今，巴黎各家咖啡馆的常客也纷纷加入了辩论。\n\n"
+                  "印刷商把争论传到外省，当地读者关注大臣的进退，就像关注新剧上演后的反响一样。"
+                  "公众对王室政策的评论也随印刷品传遍各地，远远超出了巴黎警方的管辖范围。",
+              ),
               ("The Café Procope opened in Paris in 1686. In the following century it became a meeting place for "
                "writers and intellectuals, part of a wider culture of discussion in Parisian cafés.",
                "普罗科普咖啡馆于1686年在巴黎开业。到了18世纪，作家和学者常在那里聚会。这样的讨论也出现在巴黎许多其他咖啡馆里。"),
@@ -263,9 +299,19 @@ def events():
                Option(("Reserve a table for our informants.", "给我们的密探留张桌子。"),
                       (unlock("cabinet_action", "salon_surveillance"), traditionalist)))),
         Event("ENG GBR", 1480, "tea", ("The Princess's Dowry of Tea", "凯瑟琳公主的嫁妆"),
-              ("A marriage has been proposed with a court whose merchants sail to Asia. The bride's household has "
-               "taken to serving tea, and our merchants hope the wedding will give them a chance to enter the trade.",
-               "一个与亚洲有贸易往来的欧洲国家提议联姻。新娘的家人已经习惯以茶待客，本国商人希望借这门婚事打开进口茶叶的渠道。"),
+              (
+                  "English apothecaries have long sold small quantities of tea from Asia. Now the Crown is "
+                  "negotiating a marriage with a princess from a nation prominent in the eastern trade. Reports "
+                  "that tea is served daily to guests in her household have aroused considerable interest at "
+                  "court.\n\n"
+                  "News of the princess's taste has spread among the nobility. Merchants engaged in the eastern "
+                  "trade are already receiving orders for tea from great households across the kingdom, well "
+                  "before the terms of the marriage have been settled.",
+                  "英格兰的药店很早就开始少量出售亚洲茶叶。最近，王室正与一个在东方贸易中占有重要地位的国家商谈联姻。"
+                  "随着婚事的消息传回国内，公主家中每天以茶待客的习惯也引起了宫廷的关注。\n\n"
+                  "公主爱喝茶的消息很快就在贵族之间传开了。婚约的条款还没有谈妥，"
+                  "经营东方贸易的商人就已经陆续收到了来自王国各地贵族家庭的茶叶订单。",
+              ),
               ("Catherine of Braganza married Charles II in 1662. Tea was already known in England, and its association "
                "with Catherine's household helped make it fashionable at court.",
                "布拉干萨的凯瑟琳于1662年嫁给查理二世。当时英格兰已经有人喝茶，而凯瑟琳及其家人的饮茶习惯使茶在宫廷里更受欢迎。"),
@@ -275,9 +321,19 @@ def events():
                Option(("Decline the match. We have coffee.", "回绝婚事吧。我们有咖啡。"),
                       (stance("coffee", 25), traditionalist))), pick_dowry_partner()),
         Event(RUSSIAN_TAGS, 1500, "tea", ("The Great Tea Road", "万里茶道与恰克图茶市"),
-              ("Merchants returning from the frontier report that Chinese tea can bear the cost of the long overland "
-               "journey. They ask for surveyed routes and protected stops for the caravans.",
-               "从边境回来的商人报告说，中国茶叶即便走漫长的陆路运来也有利可图。他们请求朝廷勘查路线，并沿途设立安全的休整点。"),
+              (
+                  "The growing demand for tea in the Russian lands has given new importance to the frontier "
+                  "market at Kyakhta. Caravans bring tea north across the Mongolian steppe, and merchants who "
+                  "once dealt chiefly in Siberian furs now carry it west to the towns of European Russia.\n\n"
+                  "Much of this commerce depends on the winter roads. When the rivers are slow to freeze, a "
+                  "whole season's consignments can accumulate at the frontier while tea prices rise in markets "
+                  "west of the Urals.",
+                  "随着俄国各地对茶叶的需求不断增长，边境集市恰克图逐渐成了东西贸易的重镇。"
+                  "商队带着茶叶向北穿过蒙古草原。过去主要经营西伯利亚毛皮的商人在这里接货，"
+                  "再把茶叶向西运往俄国欧洲部分的城镇。\n\n"
+                  "这条商路的许多路段只有在冬季封冻后才能通行。河流如果迟迟不结冰，整季的茶叶就可能积压在边境，"
+                  "乌拉尔山以西的茶价也随之上涨。",
+              ),
               ("The Treaty of Kyakhta in 1727 regulated trade on the Russian and Qing frontier. Kyakhta became "
                "a major entry point for tea carried across Siberia to Russian markets.",
                "俄国与清朝在1727年签订《恰克图条约》，约定边境贸易规则。此后，大批茶叶从恰克图进入俄国，经西伯利亚运往各地市场。"),
@@ -288,9 +344,18 @@ def events():
                Option(("Keep the border trade under tighter control.", "加强对边境贸易的管制。"),
                       (stance("tea", -25), mercantilism)))),
         Event("MNG MCH CHI YUA", 1360, "tea", ("The Tea-Horse Bureau", "茶马司与以茶治边"),
-              ("The frontier needs a steady supply of horses, and buyers beyond the passes are eager for our tea. "
-               "Officials propose licensing the exchange through state offices. The tea merchants want to deal directly.",
-               "边军需要稳定的马匹来源，关外的买家则愿意拿马换茶。官员建议由官府发放许可并管理交易，茶商却希望直接和对方做买卖。"),
+              (
+                  "The cavalry stationed along the frontier depends on the herds of the neighbouring grasslands "
+                  "for fresh mounts. Tea from the interior is highly prized among the herders, and for "
+                  "generations the garrisons have traded it for horses at designated frontier markets.\n\n"
+                  "Private merchants now carry tea deep into the grasslands and buy up the best horses before "
+                  "the herds reach the markets. As fewer herders accept the official rate of exchange, the "
+                  "army's tea reserves grow even as its supply of remounts dwindles.",
+                  "驻守边境的骑兵常年需要从邻近的草原补充战马。当地牧民对内地出产的茶叶需求很大。长期以来，"
+                  "各地驻军都在指定的边市用茶叶向牧民换取马匹。\n\n"
+                  "如今，民间茶商深入草原，在马群抵达边市之前就买走了最好的马匹。"
+                  "随着愿意按官定比价交易的牧民逐渐减少，茶叶开始在边境仓库里积压，驻军的战马却日益短缺。",
+              ),
               ("Chinese states used tea to procure horses from frontier communities for centuries. Under the Ming, "
                "tea-horse offices supervised the exchange and tried to keep tea out of unauthorized channels.",
                "中国历代王朝曾用茶叶向边境各地换取马匹。明朝设立茶马司管理交易，并试图阻止茶叶经未经许可的渠道流出。"),
@@ -304,9 +369,18 @@ def events():
                Option(("Let the merchants make their own deals.", "让茶商自行谈价。"),
                       (unlock("estate_privilege", "free_tea_trade_charter"), free_trade)))),
         Event("ENG GBR NED HOL", 1550, "tea", ("The Tea Smuggling Crisis", "东方茶贸与《减税法案》危机"),
-              ("Tea drinkers are buying from smugglers who can undercut the legal price. Merchants want lower duties, "
-               "while revenue officers argue that a new round of seizures will put an end to the business.",
-               "走私茶比正规渠道出售的茶叶便宜，喝茶的人纷纷转向私下交易。商人要求调低税率，税务官却认为再查扣几批货就能遏制走私。"),
+              (
+                  "Tea has become a daily necessity in households throughout the country, yet the customs "
+                  "returns show little of the growth in consumption. Heavy duties leave smugglers a handsome "
+                  "profit even after they have paid for passage from foreign ports and carriage inland.\n\n"
+                  "From the fishing villages along the coast, a thriving trade in untaxed tea now reaches "
+                  "grocers far into the interior. Merchants at the public auctions find themselves competing "
+                  "with the very dealers who once bought their stocks.",
+                  "饮茶已经成为全国各地许多家庭的日常习惯，海关记录的茶叶进口量却远远赶不上消费的增长。茶叶关税高昂，"
+                  "走私商即使付清从外国港口渡海和转运内陆的费用，仍能赚取丰厚的利润。\n\n"
+                  "走私茶叶从沿海渔村运往各地，连内陆腹地的杂货店也能常年买到。过去在公开拍卖会上大批购茶的经销商，"
+                  "如今成了合法进口商的竞争对手。",
+              ),
               ("Britain's Commutation Act of 1784 cut tea duties sharply to make smuggling less profitable. "
                "Higher taxes on windows were used to make up revenue.",
                "英国在1784年通过《减税法案》，大幅削减茶税，以压缩走私利润。政府提高窗户税来弥补收入损失。"),
@@ -322,9 +396,18 @@ def events():
                       block("scope:tea_rival ?=", tea_rival(), AGE_DISCOVERY))),
               block("random_country", block("limit", tea_rival()), "save_scope_as = tea_rival")),
         Event("ENG GBR", 1480, "tobacco", ("Virginia's Brown Gold", '弗吉尼亚"棕色黄金"'),
-              ("Colonial planters say tobacco can earn more than any other crop they ship home. Some settlements "
-               "have even started quoting prices in pounds of leaf where coin is scarce.",
-               "殖民地种植者说，烟草比他们运回国内的任何一种作物都赚钱。有些定居点缺少钱币，已经开始按烟叶的磅数标价。"),
+              (
+                  "Demand for tobacco in England has transformed farming in the American colonies. Planters are "
+                  "clearing land along the navigable rivers, where ships can take on tobacco for the Atlantic "
+                  "crossing, and the cultivation of food crops is giving way to production for export.\n\n"
+                  "Coin remains scarce in the settlements. Merchants have begun to reckon debts in pounds of "
+                  "tobacco, and the price the leaf fetches in England now determines how much credit a planter "
+                  "can obtain against the coming harvest.",
+                  "英格兰对烟草的需求改变了美洲殖民地的农业。种植园主沿着可通航的河流开垦土地，"
+                  "方便横渡大西洋的商船装运烟叶。原本用来供应当地粮食的农田，也逐渐改种了供出口的烟草。\n\n"
+                  "殖民地长期缺少硬币，商人开始用烟叶的磅数来计算债务。种植园主用下一季的收成作抵押能借到多少钱，"
+                  "如今取决于烟叶在英格兰的售价。",
+              ),
               ("Commercial tobacco cultivation expanded in Virginia after John Rolfe's early experiments in the "
                "1610s. Tobacco later served as a means of payment for taxes and private debts.",
                "17世纪10年代，约翰·罗尔夫在弗吉尼亚试种烟草，此后当地的商业化种植不断扩大。烟草后来还被用来缴税和偿还私人债务。"),
@@ -334,9 +417,19 @@ def events():
                Option(("Survey the interior before expanding.", "先勘查内陆，再谈扩张。"),
                       (invoke("discover_virginia_interior"), traditionalist)))),
         Event("MNG MCH CHI", 1500, "tobacco", ("The Imperial Tobacco Prohibition", "崇祯严令禁烟"),
-              ("Tobacco has spread inland from the coast. Memorials to the throne warn of smoking among soldiers "
-               "and fires in crowded streets. Border officials reply that the trade is already a source of revenue.",
-               "烟草已从沿海传入内地。有人上奏，称军中渐渐流行起吸烟，拥挤的街区也因此容易失火。边境官员则指出，烟草贸易已经成了一项收入来源。"),
+              (
+                  "Since its introduction through the seaports, tobacco has spread along the inland trade "
+                  "routes to the frontier garrisons. Soldiers smoke to ward off the cold on night duty, and the "
+                  "demand from the camps has encouraged farmers along the supply routes to plant tobacco. "
+                  "Merchants send the leaf to the frontier alongside shipments of grain.\n\n"
+                  "Commanders report that the practice has spread even to the guards at the powder magazines. "
+                  "Attempts to enforce the rules against open flames have brought the extent of the tobacco "
+                  "trade within the army to the attention of the imperial court.",
+                  "商人把从沿海港口传入的烟草沿着内地商路运到了边防驻地。士兵习惯在夜间值勤时吸烟驱寒，"
+                  "军营对烟草的需求促使沿线农民纷纷种起了烟草。商人把烟叶和军粮一起运往边境。\n\n"
+                  "各地守将报告，连看守火药库的士兵也养成了吸烟的习惯。随着各地驻军清查违反用火规定的行为，"
+                  "军中烟草贸易的规模逐渐引起了朝廷的关注。",
+              ),
               ("The Chongzhen emperor tried to ban tobacco late in the Ming dynasty. The restrictions were difficult "
                "to enforce, and tobacco cultivation and consumption continued under the Qing.",
                "明末，崇祯皇帝曾下令禁止烟草。禁令难以执行，清代仍有不少地方种植烟草，吸烟也持续流行。"),
@@ -347,9 +440,18 @@ def events():
                Option(("Collect a levy at the frontier.", "在边境对烟草征税。"),
                       (stance("tobacco", 25), unlock("estate_privilege", "frontier_tobacco_levy"))))),
         Event("FRA HAB PRU BRA", 1550, "tobacco", ("The Royal Tobacco Monopoly", "皇家烟草专卖局"),
-              ("Tobacco sellers have become an obvious target for a treasury in need of income. The court is "
-               "considering a royal monopoly that would control who may buy and sell tobacco.",
-               "国库需要增加收入，生意兴隆的烟草商自然成了关注对象。宫廷正在考虑设立专卖机构，由王室决定谁有权收购和销售烟草。"),
+              (
+                  "The fashion for snuff at court and the growing popularity of pipe smoking in the towns have "
+                  "made tobacco one of the most profitable articles of trade in the realm. A succession of "
+                  "dealers handles the leaf on its way from the warehouses to the mills and shops.\n\n"
+                  "The Crown draws a duty on tobacco at the frontier. Once the leaf has passed the customs "
+                  "houses, however, the considerable increase in its value through processing and sale yields "
+                  "little further revenue to the treasury.",
+                  "宫廷里流行吸鼻烟，城镇居民也越来越喜欢用烟斗吸烟。烟草已经成为国内利润最丰厚的商品之一。"
+                  "烟叶从仓库运到磨制鼻烟的作坊，再送往各地店铺，沿途几经转手，价格不断上涨。\n\n"
+                  "王室在边境向进口烟叶征收关税。烟叶一旦通过海关，加工和销售带来的大部分收益就落入了商人手中，"
+                  "国库从中得到的额外收入却很有限。",
+              ),
               ("Several European monarchies monopolized tobacco revenue. France established a royal tobacco "
                "monopoly in 1674, and the Habsburgs later used their own monopoly to raise revenue.",
                "多个欧洲君主国曾通过烟草专卖获取收入。法国于1674年建立王室烟草专卖制度，哈布斯堡王朝后来也通过专卖筹集收入。"),
@@ -360,9 +462,18 @@ def events():
                Option(("Keep the market open.", "允许商人自由买卖。"),
                       (unlock("estate_privilege", "free_tobacco_market"), society("mercantilism_vs_free_trade", "right"))))),
         Event(RUSSIAN_TAGS, 1500, "tobacco", ("The Devil's Weed and the Moscow Fires", "沙皇割鼻禁烟令"),
-              ("The clergy blame tobacco for spreading a dangerous habit, and the authorities fear what a lit pipe "
-               "can do among wooden houses. They are calling for punishments severe enough to keep tobacco off the streets.",
-               "教士认为吸烟是危险的习惯，官员也担心烟斗里的火星会引燃成片的木屋。他们主张严惩吸烟者，把烟草彻底赶出街头。"),
+              (
+                  "In Moscow and the other towns of the Russian lands, closely built wooden houses allow a fire "
+                  "to consume whole parishes in a matter of hours. In the wake of a series of fires, the "
+                  "Orthodox clergy have laid much of the blame on the growing custom of smoking tobacco.\n\n"
+                  "The clergy have long condemned smoking as a sin. Their petitions now cite the danger to "
+                  "entire towns in support of a demand for severe corporal punishment, including the slitting "
+                  "of offenders' nostrils.",
+                  "莫斯科和俄国其他城镇的木屋密集相连，一场大火几小时内就能烧毁整个教区。最近接连发生火灾，"
+                  "东正教神职人员认为，日益盛行的吸烟习惯是引起火灾的主要原因之一。\n\n"
+                  "教士们一向把吸烟视为罪过。如今，他们在请愿书中强调吸烟引发的火灾会危及全城居民，"
+                  "要求对吸烟者施以严厉的肉刑，其中包括割鼻。",
+              ),
               ("Seventeenth-century Muscovy repeatedly restricted tobacco. The law code of 1649 prescribed "
                "severe corporal punishment for tobacco offenses, including mutilation.",
                "17世纪，莫斯科国家曾多次限制烟草。《1649年法典》规定，违反烟草禁令者可被处以严厉的肉刑，包括割鼻。"),
@@ -373,9 +484,19 @@ def events():
                Option(("We have enough laws already.", "现有的法令已经够多了。"),
                       (stance("tobacco", 25), satisfaction("clergy", "penalty"))))),
         Event(RUSSIAN_TAGS, 1600, "tobacco", ("The Westernizer's Tobacco Decree", "彼得大帝解禁诏书"),
-              ("Merchants petition the court to lift the restrictions on tobacco. They point to the revenues other "
-               "countries earn from the trade. The clergy insist that the old prohibitions should stand.",
-               "商人请求解除烟草禁令，指出别国已从这项贸易中获得收入。教士们则坚持保留旧有禁令。"),
+              (
+                  "Restrictions on tobacco have kept a lucrative branch of the western trade largely beyond the "
+                  "reach of the Russian customs service. As commercial ties with the ports of western Europe "
+                  "grow closer, foreign merchants are seeking the exclusive right to supply the Russian market "
+                  "with tobacco.\n\n"
+                  "In return for the concession, the merchants have offered the treasury a substantial annual "
+                  "payment. At court, advocates of reform along western lines now have a measure of how much "
+                  "revenue the state loses each year under the prohibition long defended by the clergy.",
+                  "俄国长期限制烟草买卖，海关很难从这项利润丰厚的对外贸易中取得收入。"
+                  "随着俄国与西欧各港口的商业往来日益密切，外国商人开始争取向俄国市场独家供应烟草的权利。\n\n"
+                  "商人为取得这项特权，愿意每年向国库支付一笔巨款。宫廷中主张仿效西欧推行改革的人开始根据这份报"
+                  "价估算，教士们长期支持的禁烟令每年让国库损失了多少收入。",
+              ),
               ("Peter I reversed Muscovy's prohibition on tobacco in the late seventeenth century. In 1698, "
                "English merchants obtained a contract to supply tobacco to Russia.",
                "17世纪末，彼得一世取消了莫斯科国家的烟草禁令。1698年，英国商人取得了向俄国供应烟草的合同。"),
