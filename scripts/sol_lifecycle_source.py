@@ -73,7 +73,11 @@ def lifecycle_outputs(common, standalone):
 			if = {{
 				limit = {{ NOT = {{ has_variable = sol_location_final_demand_scale }} }}
 				sol_count_location_estate_buildings = yes
-				owner = {{ set_variable = {{ name = sol_needs_monthly_recalc value = 1 days = 62 }} }}
+				# Cold owners already qualify for the next populated monthly pulse.
+				if = {{
+					limit = {{ owner = {{ has_variable = sol_country_demand_solve_status }} }}
+					sol_initialize_acquired_location = yes
+				}}
 			}}
 			else_if = {{
 				limit = {{ has_variable = sol_location_raw_demand_scale }}
@@ -106,8 +110,8 @@ def lifecycle_outputs(common, standalone):
     )
     actions = common / "on_action/SOL_economy_on_actions.txt"
     source = actions.read_text(encoding="utf-8-sig").replace(
-        "# Native location root. A transfer repairs only this location and cannot stamp a country.",
         "# Native location root. Uncached acquisitions request one full solve for the new owner.",
+        "# Native location root. Warm owners initialize uncached land locally.",
     )
     for body in (monthly, repair, cleanup):
         source = replace_block(source, body)

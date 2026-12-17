@@ -20,6 +20,7 @@ from sol_country_scratch import RAW_BASE_INPUTS, PANEL_INPUTS
 from sol_lshud_income_source import render_yoy_effects
 from sol_trade_income_source import ESTATES, render_effects as render_trade_income_effects
 from sol_living_standard_source import render_effects as render_living_standard_effects
+from sol_substitution import global_map_key_guard
 
 
 @dataclass
@@ -1290,7 +1291,60 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
     ])
     writer.line("}")
 
+def emit_acquired_location_init(writer: ScriptWriter) -> None:
+    """Supply the ordinary location calculation with a read-only spending snapshot."""
+    market = "scope:sol_location_market"
+    writer.extend([
+        "sol_initialize_acquired_location = {",
+        "\t# @validate_local_variable_cleanup",
+        "\t# No country trade prepass. Keep any pending weight out of both migration and distribution.",
+        "\tif = { limit = { has_variable = sol_location_trade_weight }",
+        "\t\tset_local_variable = { name = sol_acquired_trade_weight value = var:sol_location_trade_weight }",
+        "\t\tremove_variable = sol_location_trade_weight",
+        "\t}",
+        "\t# Owner-change GC may run after this callback. Never reuse the previous owner's funds.",
+        "\tif = { limit = { OR = { has_variable = sol_engel_factor_nobles_need has_variable = sol_engel_funds_prepared has_variable = sol_engel_ready has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_ui_schema } }",
+        "\t\tsol_engel_clear_location = yes",
+        "\t}",
+        "\tif = { limit = { exists = market }",
+        "\t\tmarket = { save_scope_as = sol_location_market }",
+        "\t\t# Only reuse a complete entry for this owner. Never publish or evict another country's cache.",
+        "\t\tif = {",
+        "\t\t\tlimit = {",
+        "\t\t\t\towner = { sol_ai_microstate_skips_substitution = no }",
+        f"\t\t\t\t{global_map_key_guard('sol_country_market_spending_owner', market)}",
+        f'\t\t\t\t"global_variable_map(sol_country_market_spending_owner|{market})" = owner',
+        *(f"\t\t\t\t{global_map_key_guard('sol_country_market_spending_' + pop, market)}" for pop in POPS),
+        "\t\t\t}",
+        *(f'\t\t\tset_local_variable = {{ name = sol_ctx_unit_spending_{pop} value = "global_variable_map(sol_country_market_spending_{pop}|{market})" }}' for pop in POPS),
+        "\t\t}",
+        "\t\telse = {",
+    ])
+    for pop in POPS:
+        writer.line(f"\t\t\tset_local_variable = {{ name = sol_ctx_unit_spending_{pop} value = 0 }}")
+        if pop != "tribesmen":
+            guard = global_map_key_guard("sol_market_base_spending_" + pop, market)
+            value = _market_base_spending(pop, "sol_location_market")
+            writer.line(f"\t\t\tif = {{ limit = {{ {guard} }} set_local_variable = {{ name = sol_ctx_unit_spending_{pop} value = {value} }} }}")
+    writer.extend([
+        "\t\t}",
+        "\t\tset_local_variable = { name = sol_ctx_single_market_spending_ready value = 1 }",
+        "\t}",
+        "\tsol_compute_location_pop_demand = yes",
+        "\tsol_ls_clear_location_totals = yes",
+        "\tremove_local_variable = sol_ctx_single_market_spending_ready",
+        *(f"\tremove_local_variable = sol_ctx_unit_spending_{pop}" for pop in POPS),
+        "\tif = { limit = { has_local_variable = sol_acquired_trade_weight }",
+        "\t\tset_variable = { name = sol_location_trade_weight value = local_var:sol_acquired_trade_weight }",
+        "\t\tremove_local_variable = sol_acquired_trade_weight",
+        "\t}",
+        "}",
+        "",
+    ])
+
+
 def emit_section_40_country_update_and_map(writer: ScriptWriter) -> None:
+    emit_acquired_location_init(writer)
     writer.extend([
         "# Location scope. Ownership repair and the scheduled country apply share this write.",
         "sol_apply_cached_location_modifiers = {",

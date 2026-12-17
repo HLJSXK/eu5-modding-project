@@ -12,6 +12,8 @@ if hasattr(sys.stdout, "reconfigure"):
 import pytest
 
 from gen_market_unit_consumption import _load_good_rows
+from gen_sol_chain import TARGET_NAMES
+from sol_engel_runtime import POPS, POOLS, SOL_TOTALS
 from test_sol_substitution import Runtime, Scope, parse
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,6 +25,11 @@ MONTHLY = 'sol_local_pop_demand_monthly_pulse'
 YEARLY = 'sol_ai_yearly_pop_demand_pulse'
 REPAIR = 'sol_repair_location_modifiers_on_owner_change'
 TARGETS = ('stable', 'sol_standalone')
+REQUEST = 'sol_needs_monthly_recalc'
+RAW = 'sol_location_raw_demand_scale'
+FINAL = 'sol_location_final_demand_scale'
+DEMAND = 'sol_local_pop_demand_modifier'
+CLERGY = 'sol_location_estate_building_maintenance_clergy'
 
 
 def block(nodes, key):
@@ -71,7 +78,9 @@ class CadenceRuntime(Runtime):
             ROOT/'src'/target/'in_game/common/on_action/SOL_economy_on_actions.txt')}
         economy = {n.key:n.value for n in read_nodes(
             ROOT/'src'/target/'in_game/common/scripted_effects/A_SOL_economy_effects.txt')}
-        for name in ('sol_apply_cached_location_modifiers', 'sol_apply_local_pop_demand_modifiers','sol_update_local_pop_demand_modifiers',
+        for name in ('sol_initialize_acquired_location', 'sol_compute_location_pop_demand', 'sol_prepare_location_funds',
+                     'sol_compute_location_trade_income', 'sol_compute_location_living_standard', 'sol_ls_clear_location_totals',
+                     'sol_apply_cached_location_modifiers', 'sol_apply_local_pop_demand_modifiers','sol_update_local_pop_demand_modifiers',
                      'sol_apply_location_living_standard_modifiers', 'sol_clear_location_living_standard_modifiers'):
             self.effects[name] = deepcopy(economy[name])
         # Record durations at the native modifier boundary; execute the original
@@ -177,6 +186,44 @@ class CadenceRuntime(Runtime):
 
 
 
+class TransferRuntime(CadenceRuntime):
+    """Run both native ownership hooks, including target-local PP and maintenance."""
+    def __init__(self, target):
+        base = target if target in TARGETS else 'stable'
+        super().__init__(base)
+        self.target = target
+        self.engel = True  # Execute the packaged funds body instead of the price fixture.
+        self.neutral_engel = False
+        common = ROOT / 'src' / base / 'in_game/common'
+        for filename in ('SOL_pop_values.txt', 'SOL_trade_income_values.txt'):
+            self.script_values.update((n.key, n.value) for n in read_nodes(common / 'script_values' / filename))
+        paths = [common / 'scripted_effects/C_SOL_substitution.txt']
+        if target not in TARGETS:
+            overrides = ROOT / 'src' / target / 'in_game/common/scripted_effects'
+            paths.extend(overrides / filename for filename in (
+                'zz_A_SOL_economy_effects.txt', 'zz_SOL_MnT_compat_effects.txt', 'zz_SOL_JTG_substitution.txt'
+            ) if (overrides / filename).exists())
+        for path in paths:
+            self.effects.update((n.key.removeprefix('REPLACE:'), n.value) for n in read_nodes(path))
+        self.load_gc(target)
+        hooks = read_nodes(common / 'on_action/SOL_state_gc_on_actions.txt')
+        self.actions.update((n.key, n.value) for n in hooks if n.key.startswith('sol_gc_'))
+        self.gc = block(block(hooks, 'on_location_changed_owner'), 'on_actions')
+
+    def transfer(self, site, *, gc_first=False):
+        repair = block(self.actions['on_location_changed_owner'], 'on_actions')
+        for action in (self.gc + repair if gc_first else repair + self.gc):
+            self.pulse(action.key, site)
+
+    def value(self, node, scope, initial=0.):
+        if isinstance(node, str):
+            if node in ('location_potential_tax_base', 'location_tax_base') or node.startswith('estate_tax_percentage:'):
+                return scope.external.get(node, 0)
+            if node.startswith('modifier:'):
+                return scope.modifiers.get(node[9:], 0)
+        return super().value(node, scope, initial)
+
+
 def country(human=False,cached=True):
     c=Scope('country',human=human)
     if cached:
@@ -278,40 +325,134 @@ class CadenceTests(unittest.TestCase):
         ])
 
     @pytest.mark.slow
-    def test_recolonization_coalesces_monthly_repair(self):
-        for target in TARGETS:
-            rt, c = CadenceRuntime(target), country()
-            rt.load_gc(target)
-            hooks = ROOT / "src" / target / "in_game/common/on_action/SOL_state_gc_on_actions.txt"
-            rt.actions.update({n.key: n.value for n in read_nodes(hooks) if n.key.startswith("sol_gc_")})
-            # A zero-population owner may never receive an eligible solve. Native
-            # expiry is a backstop, while normal monthly consumption is immediate.
-            repair = block(rt.actions[REPAIR], "effect")
-            owner_branch = block(block(block(repair, "else_if"), "if"), "owner")
-            self.assertEqual(block(block(owner_branch, "set_variable"), "days"), "62")
-            c.variables.update({MARKER: 1, MAINTENANCE: 1})
-            for _ in range(2):
-                loc = Scope("location", variables={"sol_location_final_demand_scale": 4,
-                            "sol_location_estate_building_maintenance_clergy": 9}, modifiers={"sol_local_pop_demand_modifier": 3})
-                loc.buildings = ["estate_type:clergy_estate"] * 2
-                rt.pulse(REPAIR, loc)
-                rt.pulse("sol_gc_owner_change", loc)
-                self.assertFalse(loc.variables or loc.modifiers)
-                loc.owner = c
-                c.locations.append(loc)
-                rt.pulse(REPAIR, loc)
-                self.assertEqual(loc.variables["sol_location_estate_building_maintenance_clergy"], 2)
-            self.assertEqual(c.variables["sol_needs_monthly_recalc"], 1)
-            self.assertTrue(rt.pulse(MONTHLY, c))
-            self.assertFalse(rt.pulse(MONTHLY, c))
-            self.assertEqual(rt.calls["sol_solve_country_pop_demand"], 1)
-            self.assertNotIn("sol_needs_monthly_recalc", c.variables)
-            for loc in c.locations[1:]:
-                self.assertEqual(loc.modifiers["sol_local_pop_demand_modifier"], .25)
-                self.assertIn("sol_living_standard_high_growth_modifier", loc.modifiers)
-                self.assertEqual(loc.variables["sol_location_estate_building_maintenance_clergy"], 2)
-        mnt = ROOT / "src/sol_mnt_compatibility_submod/in_game/common/scripted_effects/zz_SOL_MnT_compat_effects.txt"
-        self.assertEqual(dict((n.key, n.value) for n in read_nodes(mnt))["REPLACE:sol_count_location_estate_buildings"], [])
+    def test_recolonization_initializes_only_acquired_land(self):
+        for target in TARGET_NAMES:
+            rt = TransferRuntime(target)
+            c = Scope('country', human=False, variables={STATUS: 0, MARKER: 1, MAINTENANCE: 1})
+            c.locations = [Scope('location', owner=c) for _ in range(20)]
+            market = Scope('market')
+            rt.maps['sol_market_base_spending_clergy', id(market)] = 2
+            mnt = target == 'sol_mnt_compatibility_submod'
+            for gc_first in (True, False):
+                with self.subTest(target=target, gc_first=gc_first):
+                    site = Scope('location', variables={FINAL: 4, CLERGY: 9}, modifiers={DEMAND: 3},
+                                 market=market, pops={'clergy': 2}, external={'location_potential_tax_base': 12})
+                    rt.transfer(site)
+                    self.assertFalse(site.variables or site.modifiers)
+                    site.buildings = ['estate_type:clergy_estate'] * 2
+                    site.owner = c
+                    c.locations.append(site)
+                    site.variables.update(sol_engel_funds_prepared=1, sol_engel_ready=1,
+                                          sol_engel_snapshot_clergy=3, sol_location_liquid_funds=1000)
+                    if mnt:
+                        site.variables[CLERGY] = 3  # EPBM remains authoritative.
+                    before = c.variables.copy(), rt.maps.copy()
+                    rt.transfer(site, gc_first=gc_first)
+                    self.assertEqual((c.variables, rt.maps), before)
+                    self.assertNotIn(REQUEST, c.variables)
+                    self.assertFalse(rt.pulse(MONTHLY, c))
+                    funds = 9 if mnt else 10
+                    self.assertEqual(site.variables[CLERGY], 12 - funds)
+                    self.assertEqual(site.variables['sol_pp_total_funds'], funds)
+                    self.assertGreater(site.variables['sol_pp_total_basket'], 0)
+                    self.assertEqual(site.variables[RAW], funds / 4)
+                    self.assertEqual(site.variables[FINAL], site.variables[RAW])
+                    self.assertEqual(site.variables['sol_location_sol'], funds * 6)
+                    self.assertEqual(site.modifiers[DEMAND], funds / 4 - 1)
+                    self.assertEqual(set(site.modifiers), {DEMAND, 'sol_living_standard_migration_modifier',
+                                                           'sol_living_standard_high_growth_modifier'})
+                    self.assertTrue(all(rt.expiry[site, m] == 15 for m in site.modifiers))
+                    self.assertTrue(set(SOL_TOTALS).isdisjoint(site.variables))
+                    self.assertFalse(rt.local_context)
+                    self.assertFalse(any(k.startswith('sol_engel_') and k != 'sol_engel_local_goods_retired_v2'
+                                         for k in site.variables))
+            self.assertEqual(rt.calls['sol_prepare_location_funds'], 2)
+            self.assertEqual(rt.calls['sol_solve_country_pop_demand'], 0)
+            self.assertEqual(rt.calls['sol_prepare_country_trade_income'], 0)
+            self.assertEqual(rt.calls['sol_compute_substitute_unit_spending'], 0)
+            for op in ('every_owned_location', 'ordered_owned_location', 'every_market_present_in_country',
+                       'every_market_in_world', 'every_country'):
+                self.assertEqual(rt.operations[op], 0)
+            self.assertTrue(all(not other.variables and not other.modifiers for other in c.locations[:20]))
+
+    @pytest.mark.slow
+    def test_transfer_spending_cadence_and_empty_inputs(self):
+        for target in TARGET_NAMES:
+            rt = TransferRuntime(target)
+            for case in ('human', 'normal_ai', 'microstate', 'foreign', 'partial', 'new_market', 'marketless', 'empty'):
+                if case == 'normal_ai' and target == 'sol_standalone':
+                    continue
+                with self.subTest(target=target, case=case):
+                    rt.reduced = case != 'normal_ai'
+                    c = Scope('country', human=case == 'human', variables={STATUS: -9})
+                    market = None if case == 'marketless' else Scope('market')
+                    site = Scope('location', owner=c, market=market, pops={} if case == 'empty' else {'clergy': 2},
+                                 external={'location_potential_tax_base': 12},
+                                 variables={'sol_engel_funds_prepared': 1, 'sol_engel_factor_clergy_daily': 2,
+                                            'sol_trade_cache_owner': c, 'sol_location_trade_weight': 7,
+                                            'sol_pp_ready': 1, 'sol_location_sol': 22})
+                    c.locations = [site]
+                    if case not in ('human', 'microstate'):
+                        c.locations += [Scope('location', owner=c) for _ in range(4)]
+                    rt.maps.clear()
+                    if market and case != 'new_market':
+                        rt.maps['sol_market_base_spending_clergy', id(market)] = 2
+                        rt.maps['sol_country_market_spending_owner', id(market)] = country() if case == 'foreign' else c
+                        for pop in POPS:
+                            if case != 'partial' or pop != 'nobles':
+                                rt.maps['sol_country_market_spending_' + pop, id(market)] = 4
+                    before = rt.maps.copy()
+                    rt.transfer(site)
+                    self.assertEqual(rt.maps, before)
+                    self.assertNotIn(REQUEST, c.variables)
+                    self.assertFalse(rt.local_context)
+                    self.assertEqual(site.variables['sol_location_trade_weight'], 7)
+                    for estate in POOLS:
+                        self.assertEqual(site.variables['sol_location_trade_income_' + estate], 0)
+                    self.assertNotIn('sol_engel_funds_prepared', site.variables)
+                    self.assertNotIn('sol_engel_factor_clergy_daily', site.variables)
+                    self.assertEqual('sol_pp_ready' in site.variables, market is not None)
+                    self.assertEqual('sol_location_sol' in site.variables, case != 'empty')
+                    spending = 8 if case in ('human', 'normal_ai') else 4 if case in ('foreign', 'partial', 'microstate') else 0
+                    self.assertEqual(site.variables['sol_location_base_total_spending'], spending)
+                    self.assertEqual(site.variables[FINAL], 12 / spending if spending else 1)
+                    months = 1 if c.human or not rt.reduced else 15
+                    self.assertIn(DEMAND, site.modifiers)
+                    self.assertTrue(all(rt.expiry[site, m] == months for m in site.modifiers))
+                    if case == 'empty':
+                        self.assertEqual(set(site.modifiers), {DEMAND})
+
+    @pytest.mark.slow
+    def test_cold_and_legacy_requests_solve_once_and_disabled_transfer_stays_clean(self):
+        for target in TARGET_NAMES:
+            rt = TransferRuntime(target)
+            for legacy in (False, True):
+                with self.subTest(target=target, legacy=legacy):
+                    c = country(cached=legacy)
+                    c.variables.update({MARKER: 1, MAINTENANCE: 1})
+                    if legacy:
+                        c.variables[REQUEST] = 1
+                    site = Scope('location', owner=c, pops={'clergy': 1})
+                    c.locations.append(site)
+                    before = rt.calls['sol_solve_country_pop_demand']
+                    rt.transfer(site)
+                    self.assertEqual(REQUEST in c.variables, legacy)
+                    self.assertEqual(FINAL in site.variables, legacy)
+                    self.assertTrue(rt.pulse(MONTHLY, c))
+                    self.assertIn(STATUS, c.variables)
+                    self.assertNotIn(REQUEST, c.variables)
+                    self.assertFalse(rt.pulse(MONTHLY, c))
+                    self.assertEqual(rt.calls['sol_solve_country_pop_demand'], before + 1)
+            inactive = Scope('country', variables={REQUEST: 1})
+            rt.run('sol_gc_if_landless', inactive)
+            self.assertNotIn(REQUEST, inactive.variables)
+            if target != 'sol_standalone':
+                rt.master = False
+                site = Scope('location', owner=country(), modifiers={DEMAND: 3, 'sol_living_standard_migration_modifier': 1})
+                rt.transfer(site)
+                self.assertFalse(site.variables or site.modifiers or rt.local_context)
+                self.assertNotIn(REQUEST, site.owner.variables)
+                self.assertFalse(rt.pulse(MONTHLY, site.owner))
 
     @pytest.mark.slow
     def test_resolution_completion_after_cmm_disable_and_populated_landless_pulse(self):
@@ -427,7 +568,7 @@ class CadenceTests(unittest.TestCase):
                 self.assertEqual([v for _,v in rt.native_writes],[0.25])
 
     @pytest.mark.slow
-    def test_missing_location_is_neutral_until_annual_update(self):
+    def test_old_save_without_transfer_callback_is_neutral_until_annual_update(self):
         for target in TARGETS:
             with self.subTest(target=target):
                 rt=CadenceRuntime(target);c=country()
@@ -522,7 +663,6 @@ class CadenceTests(unittest.TestCase):
             for cache, expected_size in [
                 ({raw: 0.78135, final: 7.21451, SIZE: 6.21451}, -0.21865),
                 ({final: 7.21451, SIZE: 6.21451}, 6.21451),
-                ({}, 0),
             ]:
                 with self.subTest(target=target, cache=cache):
                     owner = country()
@@ -534,13 +674,10 @@ class CadenceTests(unittest.TestCase):
                         rt.pulse(action.key, site)
                     self.assertAlmostEqual(site.variables[SIZE], expected_size)
                     self.assertAlmostEqual(site.modifiers[modifier], expected_size)
-                    if final in cache:
-                        self.assertEqual(site.variables[final], cache.get(raw, cache[final]))
-                        self.assertNotIn('sol_needs_monthly_recalc', owner.variables)
-                        self.assertNotIn('sol_location_estate_building_maintenance_clergy', site.variables)
-                    else:
-                        self.assertEqual(site.variables['sol_location_estate_building_maintenance_clergy'], 2)
-                        self.assertEqual(owner.variables['sol_needs_monthly_recalc'], 1)
+                    self.assertEqual(site.variables[final], cache.get(raw, cache[final]))
+                    self.assertNotIn(REQUEST, owner.variables)
+                    self.assertNotIn(CLERGY, site.variables)
+                    self.assertEqual(rt.calls['sol_initialize_acquired_location'], 0)
                     self.assertFalse(rt.local_context)
 
     @pytest.mark.slow
@@ -549,7 +686,7 @@ class CadenceTests(unittest.TestCase):
             rt = CadenceRuntime(target)
             hook = block(rt.actions['on_location_changed_owner'], 'on_actions')
             self.assertEqual([n.key for n in hook], [REPAIR])
-            place = Scope('location')
+            place = Scope('location', variables={FINAL: 1})
             for human, size, sol, growth, months in [
                 (False, None, 0, 'low', 15), (True, -0.25, 12, 'high', 1),
                 (False, -0.25, None, None, 15),

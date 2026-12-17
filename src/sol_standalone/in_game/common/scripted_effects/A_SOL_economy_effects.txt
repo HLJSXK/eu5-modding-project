@@ -4589,6 +4589,74 @@ sol_solve_country_pop_demand_solver = {
 	sol_clear_country_solver_scratch = yes
 }
 
+sol_initialize_acquired_location = {
+	# @validate_local_variable_cleanup
+	# No country trade prepass. Keep any pending weight out of both migration and distribution.
+	if = { limit = { has_variable = sol_location_trade_weight }
+		set_local_variable = { name = sol_acquired_trade_weight value = var:sol_location_trade_weight }
+		remove_variable = sol_location_trade_weight
+	}
+	# Owner-change GC may run after this callback. Never reuse the previous owner's funds.
+	if = { limit = { OR = { has_variable = sol_engel_factor_nobles_need has_variable = sol_engel_funds_prepared has_variable = sol_engel_ready has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_ui_schema } }
+		sol_engel_clear_location = yes
+	}
+	if = { limit = { exists = market }
+		market = { save_scope_as = sol_location_market }
+		# Only reuse a complete entry for this owner. Never publish or evict another country's cache.
+		if = {
+			limit = {
+				owner = { sol_ai_microstate_skips_substitution = no }
+				has_global_variable_map = sol_country_market_spending_owner is_key_in_global_variable_map = { name = sol_country_market_spending_owner target = scope:sol_location_market }
+				"global_variable_map(sol_country_market_spending_owner|scope:sol_location_market)" = owner
+				has_global_variable_map = sol_country_market_spending_nobles is_key_in_global_variable_map = { name = sol_country_market_spending_nobles target = scope:sol_location_market }
+				has_global_variable_map = sol_country_market_spending_clergy is_key_in_global_variable_map = { name = sol_country_market_spending_clergy target = scope:sol_location_market }
+				has_global_variable_map = sol_country_market_spending_burghers is_key_in_global_variable_map = { name = sol_country_market_spending_burghers target = scope:sol_location_market }
+				has_global_variable_map = sol_country_market_spending_laborers is_key_in_global_variable_map = { name = sol_country_market_spending_laborers target = scope:sol_location_market }
+				has_global_variable_map = sol_country_market_spending_peasants is_key_in_global_variable_map = { name = sol_country_market_spending_peasants target = scope:sol_location_market }
+				has_global_variable_map = sol_country_market_spending_soldiers is_key_in_global_variable_map = { name = sol_country_market_spending_soldiers target = scope:sol_location_market }
+				has_global_variable_map = sol_country_market_spending_tribesmen is_key_in_global_variable_map = { name = sol_country_market_spending_tribesmen target = scope:sol_location_market }
+			}
+			set_local_variable = { name = sol_ctx_unit_spending_nobles value = "global_variable_map(sol_country_market_spending_nobles|scope:sol_location_market)" }
+			set_local_variable = { name = sol_ctx_unit_spending_clergy value = "global_variable_map(sol_country_market_spending_clergy|scope:sol_location_market)" }
+			set_local_variable = { name = sol_ctx_unit_spending_burghers value = "global_variable_map(sol_country_market_spending_burghers|scope:sol_location_market)" }
+			set_local_variable = { name = sol_ctx_unit_spending_laborers value = "global_variable_map(sol_country_market_spending_laborers|scope:sol_location_market)" }
+			set_local_variable = { name = sol_ctx_unit_spending_peasants value = "global_variable_map(sol_country_market_spending_peasants|scope:sol_location_market)" }
+			set_local_variable = { name = sol_ctx_unit_spending_soldiers value = "global_variable_map(sol_country_market_spending_soldiers|scope:sol_location_market)" }
+			set_local_variable = { name = sol_ctx_unit_spending_tribesmen value = "global_variable_map(sol_country_market_spending_tribesmen|scope:sol_location_market)" }
+		}
+		else = {
+			set_local_variable = { name = sol_ctx_unit_spending_nobles value = 0 }
+			if = { limit = { has_global_variable_map = sol_market_base_spending_nobles is_key_in_global_variable_map = { name = sol_market_base_spending_nobles target = scope:sol_location_market } } set_local_variable = { name = sol_ctx_unit_spending_nobles value = "global_variable_map(sol_market_base_spending_nobles|scope:sol_location_market)" } }
+			set_local_variable = { name = sol_ctx_unit_spending_clergy value = 0 }
+			if = { limit = { has_global_variable_map = sol_market_base_spending_clergy is_key_in_global_variable_map = { name = sol_market_base_spending_clergy target = scope:sol_location_market } } set_local_variable = { name = sol_ctx_unit_spending_clergy value = "global_variable_map(sol_market_base_spending_clergy|scope:sol_location_market)" } }
+			set_local_variable = { name = sol_ctx_unit_spending_burghers value = 0 }
+			if = { limit = { has_global_variable_map = sol_market_base_spending_burghers is_key_in_global_variable_map = { name = sol_market_base_spending_burghers target = scope:sol_location_market } } set_local_variable = { name = sol_ctx_unit_spending_burghers value = "global_variable_map(sol_market_base_spending_burghers|scope:sol_location_market)" } }
+			set_local_variable = { name = sol_ctx_unit_spending_laborers value = 0 }
+			if = { limit = { has_global_variable_map = sol_market_base_spending_laborers is_key_in_global_variable_map = { name = sol_market_base_spending_laborers target = scope:sol_location_market } } set_local_variable = { name = sol_ctx_unit_spending_laborers value = "global_variable_map(sol_market_base_spending_laborers|scope:sol_location_market)" } }
+			set_local_variable = { name = sol_ctx_unit_spending_peasants value = 0 }
+			if = { limit = { has_global_variable_map = sol_market_base_spending_peasants is_key_in_global_variable_map = { name = sol_market_base_spending_peasants target = scope:sol_location_market } } set_local_variable = { name = sol_ctx_unit_spending_peasants value = "global_variable_map(sol_market_base_spending_peasants|scope:sol_location_market)" } }
+			set_local_variable = { name = sol_ctx_unit_spending_soldiers value = 0 }
+			if = { limit = { has_global_variable_map = sol_market_base_spending_soldiers is_key_in_global_variable_map = { name = sol_market_base_spending_soldiers target = scope:sol_location_market } } set_local_variable = { name = sol_ctx_unit_spending_soldiers value = "global_variable_map(sol_market_base_spending_soldiers|scope:sol_location_market)" } }
+			set_local_variable = { name = sol_ctx_unit_spending_tribesmen value = 0 }
+		}
+		set_local_variable = { name = sol_ctx_single_market_spending_ready value = 1 }
+	}
+	sol_compute_location_pop_demand = yes
+	sol_ls_clear_location_totals = yes
+	remove_local_variable = sol_ctx_single_market_spending_ready
+	remove_local_variable = sol_ctx_unit_spending_nobles
+	remove_local_variable = sol_ctx_unit_spending_clergy
+	remove_local_variable = sol_ctx_unit_spending_burghers
+	remove_local_variable = sol_ctx_unit_spending_laborers
+	remove_local_variable = sol_ctx_unit_spending_peasants
+	remove_local_variable = sol_ctx_unit_spending_soldiers
+	remove_local_variable = sol_ctx_unit_spending_tribesmen
+	if = { limit = { has_local_variable = sol_acquired_trade_weight }
+		set_variable = { name = sol_location_trade_weight value = local_var:sol_acquired_trade_weight }
+		remove_local_variable = sol_acquired_trade_weight
+	}
+}
+
 # Location scope. Ownership repair and the scheduled country apply share this write.
 sol_apply_cached_location_modifiers = {
 	if = {
