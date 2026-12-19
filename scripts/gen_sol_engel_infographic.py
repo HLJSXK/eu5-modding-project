@@ -1,4 +1,5 @@
-"""Render and audit the Chinese SOL Engel poster using the EU5 poster artwork."""
+"""Render and audit the Chinese and English SOL Engel curve posters."""
+import argparse
 import csv
 import json
 import math
@@ -12,29 +13,33 @@ if hasattr(sys.stdout, "reconfigure"):
 sys.dont_write_bytecode = True
 
 import numpy as np
-from fontTools.ttLib import TTFont
 from PIL import Image, ImageChops, ImageDraw, ImageOps
 
-from gen_engel_curves import evaluate
+from gen_engel_curves import evaluate, generate
 from gen_sol_perf_infographic import (
-    AMBER, BLUE, BODY, CREAM, GOLD, GREEN, H, INK, NUMBER, ROOT, SERIF, SILVER, W,
-    Poster, fabric, font, frame, sprite, texture, tinted,
+    AMBER, BLUE, BODY, CREAM, GAME, GOLD, GREEN, H, INK, NARROW, NUMBER, ROOT, SERIF, W,
+    Poster as Canvas, fabric, font, frame, sprite, texture, tinted,
 )
 
 OUT = ROOT / "assets/sol_engel_20261216_16x9.png"
+OUTPUTS = {"zh": OUT, "en": OUT.with_stem(OUT.stem + "_en")}
 TABLE = ROOT / "docs/analysis/engel_curves/tables.json"
 SCENE = "illustrations/event/backgrounds/exterior/burghers/asian_burghers_exterior"
 LIVING = "icons/sol/sol_living_standard"
 POP = "soldiers"
 GOODS_COUNT = 56
-MILESTONES = (("0.3", "贫困"), ("1.0", "基准"), ("5.0", "豪奢"))
-CATEGORIES = (("必需品", GREEN, "wheat"), ("改善品", BLUE, "cloth"), ("奢侈品", AMBER, "silk"))
+MILESTONES = (("0.3", "贫困", "Poor"), ("1.0", "基准", "Baseline"), ("5.0", "豪奢", "Affluent"))
+# SOL_SUBTIER_* in SOL_ls_ui_l_english.yml, in tables.json class order.
+CATEGORIES = (("必需品", "Required", GREEN, "wheat"), ("改善品", "Daily", BLUE, "cloth"),
+              ("奢侈品", "Luxury", AMBER, "silk"))
 LEFT, TOP, RIGHT, BASE = 176, 488, 1450, 1306
 SCALE = 4  # Supersample only the area contours.
 
 
 def load_data():
     data = json.loads(TABLE.read_bytes())
+    if data != generate(json.loads((ROOT / "data/engel_curves.json").read_bytes())):
+        raise ValueError(f"{TABLE} does not match the current curve and basket inputs")
     with (ROOT / "data/goods_weights.csv").open(encoding="utf-8-sig", newline="") as f:
         goods = list(csv.DictReader(f))
     with (ROOT / "data/pop_group_baskets.csv").open(encoding="utf-8-sig", newline="") as f:
@@ -72,71 +77,13 @@ def shares(record, x):
 
 
 def milestones(record):
-    for key, name in MILESTONES:
+    for key, zh, en in MILESTONES:
         amounts = evaluate(record, key)
         ratios = [a / sum(amounts) for a in amounts]
         np.testing.assert_allclose(shares(record, float(key)), list(map(float, ratios)), atol=1e-14, rtol=0)
         labels = [f"{float(v):.1%}" for v in ratios]
         print(POP, key + "×", *labels, " | exact shares", *ratios)
-        yield key, name, ratios, labels
-
-
-@lru_cache(None)
-def glyphs(face):
-    with TTFont(font(face, 32).path) as tt:
-        return {code for code, glyph in tt.getBestCmap().items() if tt.getGlyphID(glyph)}
-
-
-class Canvas(Poster):
-    """Audit the same centered text coordinates and shadows as the reference."""
-    def __init__(self):
-        super().__init__()
-        self.boxes = []
-        self.panel_trim = Image.new("L", (W, H))
-
-    def put(self, image, x, y):
-        box = (x, y, x+image.width, y+image.height)
-        if x < 0 or y < 0 or box[2] > W or box[3] > H:
-            raise ValueError(f"Clipped artwork at {box}")
-        if self.panel_trim.crop(box).getbbox():
-            raise ValueError(f"Artwork at {box} crosses panel trim")
-        super().put(image, x, y)
-
-    def reserve(self, name, box, bounds):
-        l, t, r, b = box
-        x0, y0, x1, y1 = bounds
-        if not (0 <= x0 <= l < r <= x1 <= W and 0 <= y0 <= t < b <= y1 <= H):
-            raise ValueError(f"Clipping: {name} {box} outside {bounds}")
-        if self.panel_trim.crop(box).getbbox():
-            raise ValueError(f"{name} at {box} crosses panel trim")
-        for previous, (a, c, d, e) in self.boxes:
-            if l < d and a < r and t < e and c < b:
-                raise ValueError(f"Overlap: {name} and {previous}")
-        self.boxes.append((name, box))
-
-    def text(self, x, y, value, size, color=CREAM, face=SERIF, *, bounds, shadow=True):
-        missing = {c for c in value if ord(c) not in glyphs(face)}
-        if missing:
-            raise ValueError(f"Missing glyphs in {face}: {missing}")
-        f = font(face, size)
-        l, t, r, b = f.getbbox(value)
-        dx, dy = round(x-(l+r)/2), round(y-(t+b)/2)
-        box = (dx+l, dy+t, dx+r+int(shadow), dy+b+2*int(shadow))
-        self.reserve(value, box, bounds)
-        super().text(x, y, value, size, color, face, shadow=shadow)
-
-    def icon(self, name, x, y, size, *, bounds):
-        l, t = x-size//2, y-size//2
-        self.reserve(name, (l, t, l+size, t+size), bounds)
-        super().icon(name, x, y, size)
-
-    def border(self, name, x, y, w, h, depth):
-        """Reserve the four edges, including the space between the brass rules."""
-        bounds = (x, y, x+w, y+h)
-        self.reserve(name, (x, y, x+w, y+depth), bounds)
-        self.reserve(name, (x, y+h-depth, x+w, y+h), bounds)
-        for left in (x, x+w-depth):
-            self.reserve(name, (left, y+depth, left+depth, y+h-depth), bounds)
+        yield key, (zh, en), ratios, labels
 
 
 @lru_cache(None)
@@ -160,10 +107,12 @@ def header(g):
         g.put(strip, dest, 0)
     g.put(frame("component_tiles/playstyle_banners_economy", 1480, 206, [75, 38], 1.48), 540, 2)
     g.icon(LIVING, 759, 93, 128, bounds=(650, 16, 850, 164))
-    g.text(1170, 94, "SOL 恩格尔曲线", 78, "#F9E5B9", bounds=(830, 20, 1500, 160))
+    g.text(1170, 94, g.tr("SOL 恩格尔曲线", "SOL Engel Curves"), g.tr(78, 76),
+           "#F9E5B9", g.tr(SERIF, NUMBER), bounds=(830, 20, 1500, 160))
     g.put(plaque(430, 70), 1495, 59)
     g.border("version plaque", 1495, 59, 430, 70, 8)
-    g.text(1710, 94, "EU5 1.4 · 消费结构与替代", 28, GOLD, bounds=(1518, 67, 1902, 121))
+    g.text(1710, 94, g.tr("EU5 1.4 | 消费结构与替代", "EU5 1.4 | Budgets & Substitution"),
+           g.tr(28, 26), GOLD, g.tr(SERIF, NUMBER), bounds=(1518, 67, 1902, 121))
 
 
 def brass(name, w, h, scale, peak, color):
@@ -178,15 +127,7 @@ def brass(name, w, h, scale, peak, color):
 def panel(g, x, y, w, h, title):
     slate = texture("backgrounds/window_bg_texture").resize((w, h))
     g.put(tinted(slate, "#040E16", "#2B4352"), x, y)
-    # One row of diamonds, centered on the title even on the narrower panels.
-    source = texture("cards/headers/header_pattern_02")
-    pitch = round(source.width*88/source.height)
-    offset = (pitch - w) % (2*pitch) // 2
-    pattern = sprite(source, {"spritetype": "tiled"}, w+offset, 88, 88/source.height)
-    pattern = pattern.crop((offset, 0, offset+w, 88))
-    band = ImageOps.colorize(pattern.convert("L"), "#0F2C34", "#224545",
-                             blackpoint=90, whitepoint=156)
-    g.put(band.convert("RGBA"), x, y+10)
+    g.put(tinted(slate.crop((0, 10, w, 98)), "#0F2C34", "#224545"), x, y+10)
     g.draw.line((x+10, y+98, x+w-11, y+98), fill="#B79248", width=3)
     trim = brass("component_tiles/tile_frame_age_squared", w, h, 1.65, 137, "#C29E57")
     inner = brass("component_tiles/tile_frame_center_bevel", w-18, h-18, .68, 236, "#B79248")
@@ -198,41 +139,29 @@ def panel(g, x, y, w, h, title):
 
 
 @lru_cache(None)
-def weave(color):
-    # Preserve the reference poster's weave density across large areas. EU5 has
-    # no green war_progress fill, so tint the neutral blocked weave with sage.
-    source = fabric(SILVER if color == GREEN else color, 136, 1025).crop((0, 1, 136, 1025))
-    if color == GREEN:
-        source = ImageOps.colorize(source.convert("L"), "#204A48", GREEN,
-                                   blackpoint=98, whitepoint=207).convert("RGBA")
-    # Remove the across-bar shading before tiling, otherwise each repeat
-    # looks like a vertical data boundary. Mirror for a continuous seam.
-    rgb = np.asarray(source.convert("RGB"), dtype=np.float32)
-    rgb += rgb.mean(axis=(0, 1)) - rgb.mean(axis=0)
-    tile = Image.fromarray(rgb.clip(0, 255).astype("uint8")).convert("RGBA")
-    pair = Image.new("RGBA", (272, 1024))
-    pair.paste(tile)
-    pair.paste(ImageOps.mirror(tile), (136, 0))
-    return pair
-
-
-@lru_cache(None)
 def cloth(color, width, height):
-    return sprite(weave(color), {"spritetype": "tiled"}, width, height, 1)
+    return fabric(color, width, height, highlight=False)
 
 
 def legend(g, center, note=False):
-    start = center - (516 if note else 282)
-    for i, (name, color, _) in enumerate(CATEGORIES):
-        x = start + i*210
+    names = [g.tr(zh, en) for zh, en, _, _ in CATEGORIES]
+    caption = g.tr("士兵阶层示例，购买力 0.1×–10×", "Soldiers — Purchasing power y = 0.1×–10×")
+    widths = [font(SERIF, 32).getbbox(name)[2] for name in names]
+    note_width = font(SERIF, 28).getbbox(caption)[2]
+    total = sum(widths) + 3*50 + 2*52 + (note_width+96 if note else 0)
+    x = center - g.tr(516 if note else 282, total//2)
+    for name, width, (_, _, color, _) in zip(names, widths, CATEGORIES):
         g.reserve(name+"色标", (x, 358, x+32, 390), (x, 340, x+40, 406))
         g.put(cloth(color, 32, 32), x, 358)
-        g.text(x+98, 374, name, 32, bounds=(x+42, 340, x+160, 406))
+        g.text(x+g.tr(98, 50+width//2), 374, name, 32,
+               bounds=(x+42, 340, x+g.tr(160, width+60), 406))
+        x += g.tr(210, width+102)
     if note:
-        x = start+630
+        x -= g.tr(0, 4)
+        g.reserve("legend divider", (x-1, 355, x+2, 394), (64, 340, 1500, 406))
         g.draw.line((x, 355, x, 393), fill="#9A7845", width=2)
-        g.text(x+250, 374, "士兵阶层示例 · 购买力 0.1×–10×", 28, GOLD,
-               bounds=(x+25, 340, x+480, 406))
+        g.text(x+g.tr(250, 48+note_width//2), 374, caption, 28, GOLD,
+               bounds=(x+25, 340, min(1500, x+g.tr(480, note_width+60)), 406))
 
 
 def xpos(value):
@@ -263,7 +192,7 @@ def area(g, record):
 
 
 def chart(g, record, samples):
-    panel(g, 42, 228, 1480, 1172, "购买力与消费结构演进")
+    panel(g, 42, 228, 1480, 1172, g.tr("购买力与消费结构演进", "How Purchasing Power Shapes the Budget"))
     legend(g, 782, note=True)
     edges = area(g, record)
     grid = Image.new("RGBA", (RIGHT-LEFT+1, BASE-TOP+1))
@@ -283,17 +212,18 @@ def chart(g, record, samples):
         x = xpos(key)
         g.put(plaque(208, 60), x-104, TOP-77)
         g.border(name, x-104, TOP-77, 208, 60, 8)
-        g.text(x, TOP-47, f"{key}× {name}", 30, GOLD, bounds=(x-86, TOP-71, x+86, TOP-20))
+        g.text(x, TOP-47, f"{key}× {name}", g.tr(30, 28), GOLD, g.tr(SERIF, NUMBER),
+               bounds=(x-86, TOP-71, x+86, TOP-20))
         cuts = [BASE-round((BASE-TOP)*sum(ratios[:i])) for i in range(4)]
-        for i, (label, (_, _, good)) in enumerate(zip(labels, CATEGORIES)):
+        for i, (label, (_, _, _, good)) in enumerate(zip(labels, CATEGORIES)):
             lo, hi = cuts[i+1], cuts[i]
             cy = (lo+hi)//2
             small = hi-lo < 80
             size, icon = (40, 38) if small else (52, 58)
-            for y in range(lo+6, hi-5, 21):
+            for y in range(lo+6, hi-14, 21):
                 if y+10 < cy-icon//2-8 or y > cy+icon//2+8:
-                    g.draw.line((x, y, x, min(y+10, hi-4)), fill="#7B6339", width=5)
-                    g.draw.line((x, y, x, min(y+10, hi-4)), fill="#FFE296", width=3)
+                    g.draw.line((x, y, x, y+10), fill="#7B6339", width=5)
+                    g.draw.line((x, y, x, y+10), fill="#FFE296", width=3)
             width = font(NUMBER, size).getbbox(label)[2]
             left = x-(icon+10+width)//2
             right = left+icon+10+width
@@ -303,20 +233,19 @@ def chart(g, record, samples):
             bounds = (left-2, edges[i+1, span].max()+3, right+2, edges[i, span].min()-3)
             g.icon("icons/trade_goods/icon_goods_"+good, left+icon//2, cy, icon, bounds=bounds)
             g.text(left+icon+10+width/2, cy, label, size, INK, NUMBER, bounds=bounds, shadow=False)
-        for y in cuts[1:-1]:
-            g.draw.polygon([(x-8, y), (x, y-8), (x+8, y), (x, y+8)], fill=GOLD, outline=INK, width=2)
     g.put(grid, LEFT, TOP)
 
 
 def comparison(g, samples):
-    panel(g, 1544, 228, 974, 582, "三档生活水平篮子对比")
+    panel(g, 1544, 228, 974, 582, g.tr("三档生活水平篮子对比", "Budget Shares by Living Standard"))
     legend(g, 2031)
     x, w, h = 1586, 890, 69
     for i, (key, name, ratios, labels) in enumerate(samples):
         y = 454+124*i
-        g.text(x+76, y-30, f"{key}× {name}", 32, GOLD, bounds=(x-5, y-55, x+166, y-6))
-        g.draw.line((x+180, y-29, x+w, y-29), fill="#52616A", width=1)
-        for j, (label, (_, color, _)) in enumerate(zip(labels, CATEGORIES)):
+        g.text(x+g.tr(76, 98), y-30, f"{key}× {name}", 32, GOLD, g.tr(SERIF, NUMBER),
+               bounds=(x-5, y-55, x+g.tr(166, 202), y-6))
+        g.draw.line((x+g.tr(180, 218), y-29, x+w, y-29), fill="#52616A", width=1)
+        for j, (label, (_, _, color, _)) in enumerate(zip(labels, CATEGORIES)):
             a, b = (x+round(w*sum(ratios[:k])) for k in (j, j+1))
             g.put(cloth(color, w, h).crop((a-x, 0, b-x, h)), a, y)
             g.draw.rectangle((a, y, b-1, y+h-1), outline="#E9DAB9")
@@ -341,12 +270,17 @@ def ledger_tile():
 
 
 def mechanisms(g):
-    panel(g, 1544, 834, 974, 566, "核心机制联动")
+    panel(g, 1544, 834, 974, 566, g.tr("核心机制联动", "How It Works"))
     cards = (
-        ("3 大消费层", "必需 · 改善 · 奢侈", "icons/resources/gold", GOLD),
-        ("20 替代组", f"{GOODS_COUNT} 种商品价高平替", "icons/map_modes/sol_substitution", GREEN),
-        ("7 阶层篮子", "贵族至农民独立核算", "icons/pops/soldiers", GREEN),
-        ("全界面实装", "地点 · 国家 · 地图模式", LIVING, GOLD),
+        (g.tr("3 大消费层", "3 Spending Tiers"), g.tr("必需、改善、奢侈", "Required, Daily, Luxury"),
+         "icons/resources/gold", GOLD),
+        (g.tr("20 替代组", "20 Substitution Groups"),
+         g.tr(f"{GOODS_COUNT} 种商品价高平替", f"Prices shift demand for {GOODS_COUNT} goods"),
+         "icons/map_modes/sol_substitution", GREEN),
+        (g.tr("7 阶层篮子", "7 Pop Types"), g.tr("贵族至农民独立核算", "Baskets from nobles to peasants"),
+         "icons/pops/soldiers", GREEN),
+        (g.tr("全界面实装", "In-Game Views"), g.tr("地点、国家、地图模式", "Location, Country, Map Modes"),
+         LIVING, GOLD),
     )
     tile = ledger_tile()
     for i, (title, caption, art, color) in enumerate(cards):
@@ -355,14 +289,16 @@ def mechanisms(g):
         g.border(title, x, y, *tile.size, 14)
         bounds = (x+26, y+16, x+416, y+178)
         g.icon(art, x+92, y+73, 90, bounds=bounds)
-        g.text(x+274, y+73, title, 47, color, bounds=bounds)
-        g.text(x+221, y+142, caption, 30, CREAM, BODY, bounds=bounds)
+        if g.english and i == 1:
+            g.text(x+276, y+73, title, 26, color, NARROW, bounds=bounds)
+        else:
+            g.text(x+274, y+73, title, g.tr(47, 34), color, g.tr(SERIF, NUMBER), bounds=bounds)
+        g.text(x+221, y+142, caption, g.tr(30, 23), CREAM, BODY, bounds=bounds)
 
 
-def main():
-    record = load_data()
-    samples = list(milestones(record))
-    g = Canvas()
+def render(record, samples, lang="zh"):
+    g = Canvas(lang)
+    samples = [(key, g.tr(*names), ratios, labels) for key, names, ratios, labels in samples]
     header(g)
     chart(g, record, samples)
     comparison(g, samples)
@@ -370,13 +306,23 @@ def main():
     expected = [v for *_, row in samples for v in row]
     if [v for v in g.labels if "." in v and v.endswith("%")] != expected*2:
         raise ValueError("Area and comparison labels must both match the table")
-    g.image.convert("RGB").save(OUT)
-    with Image.open(OUT) as result:
-        if result.size != (2560, 1440) or result.format != "PNG":
-            raise ValueError("Unexpected output size or format")
-        result.verify()
-    print(f"{OUT} · {W}×{H} · {len(g.labels)} labels · {len(g.boxes)} bounds checked")
-    print("PASS: table shares, goods counts, overlap, borders, clipping, glyph coverage, PNG integrity")
+    return g
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lang", choices=(*OUTPUTS, "all"), default="zh",
+                        help="Render Chinese (default), English, or both posters")
+    parser.add_argument("--audit", action="store_true", help="Also print all label and icon bounds")
+    args = parser.parse_args()
+    if not GAME.is_dir():
+        parser.error(f"EU5 game directory missing: {GAME}. Set EU5_RENDER_GAME_ROOT to the installed game folder.")
+    record = load_data()
+    samples = list(milestones(record))
+    OUT.parent.mkdir(exist_ok=True)
+    for lang in OUTPUTS if args.lang == "all" else (args.lang,):
+        g = render(record, samples, lang)
+        g.save_checked(OUTPUTS[lang], lang, args.audit)
 
 
 if __name__ == "__main__":

@@ -35,13 +35,14 @@ cross-year comparison table. The economy cost-model card covers a separate quest
 
 ## B+A2 campaign graphic (2026-12-17)
 
-For the bilingual poster pair (2026-12-17), use `--lang all`. The default
-`zh` keeps the original PNG pixel-identical and `en` writes a separate
-`_en.png`. Both share the 2560×1440 canvas, KPI centers, bar geometry and
-footer-free layout. Check English glyph coverage and ribbon clearance with
-the installed EU5 fonts, then compare the Chinese pixels to the prior PNG.
+For the bilingual poster pair, run `scripts/gen_sol_perf_infographic.py --lang all --audit`.
+The default `zh` and separate `en` output share the 2560×1440 canvas, KPI centers,
+bar geometry and footer-free layout. The [2026-12-19 poster audit](../../analysis/SOL_poster_audit_20261219.md)
+records the user's preference for plain fills and no dot or diamond decorations.
+Use a vertical bar after the version and natural punctuation in notes. Preserve
+decimal points and abbreviations. All three generators use the same text,
+layout, font coverage and PNG checks even without `--audit`.
 
-Run `scripts/gen_sol_perf_infographic.py --audit` for the December campaign.
 Use the [1692 retest](../../../data/perf_logs/obsession_20261216_post_ba2/prof_1692_20261216_223543/)
 for all three 1692 segments. For the other nine windows keep measured Vanilla
 and Fashion, estimate the removed share of monthly L14 by location visits,

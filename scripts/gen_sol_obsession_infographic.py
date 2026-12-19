@@ -1,383 +1,386 @@
-"""Render the Chinese SOL Obsession poster from installed EU5 and src/stable art.
-
-Copy and milestones: docs/design/obsession/00_README.md and the 2026-12-16 brief.
-Run with the eu5 Python environment (Pillow, NumPy and fontTools).
-"""
+﻿"""Render and audit the bilingual SOL Fashion poster from one observer archive and stable rules."""
+import argparse
+import csv
+import gzip
+import hashlib
+import json
+import re
 import sys
-from functools import lru_cache
+from collections import Counter
+from dataclasses import dataclass
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 sys.dont_write_bytecode = True
 
-from fontTools.ttLib import TTFont
+import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageOps
 
-# Share the campaign poster's exact typography, palette and EU5 texture resolver.
+import gen_sol_obsession_situations as fashion
+from gen_sol_obsession_trial import CONFIG, start
+from gen_sol_engel_infographic import LIVING, brass, cloth, panel, plaque
 from gen_sol_perf_infographic import (
-    AMBER, BLUE, BODY, CREAM, GAME, GOLD, GREEN, H, INK, NUMBER, RED, ROOT,
-    SERIF, SILVER, W, font, sprite, texture, tinted,
+    AMBER, CREAM, GAME, GOLD, GREEN, H, NUMBER, RED, ROOT, SERIF, W,
+    Poster as Canvas, font, frame, texture, tinted,
 )
 
 OUT = ROOT / "assets/sol_obsession_20261216_16x9.png"
-PORT = "illustrations/institutions/global_trade"
-SLATE = "backgrounds/window_bg_texture"
-BUTTON = "sol_obs/sol_obs_btn_"
-GOODS = "icons/trade_goods/icon_goods_"
-BANNER = "component_tiles/war_predition_banner_"
-RIBBON = "component_tiles/playstyle_banners_military"
-PANEL = "component_tiles/expeditions/expedition_illustration_frame"
-BROCADE = "cards/headers/header_pattern_03"
-PLAQUE = "component_tiles/events/events_card_frame"
-MEDALLION = "component_tiles/specialbuildings_frame_gold"
-TRADE = "component_tiles/tile_container_framed"
-BADGE = "component_tiles/missions/mission_card"
+OUTPUTS = {"zh": OUT, "en": OUT.with_stem(OUT.stem + "_en")}
+ARCHIVE = "0761c49e"
+TRUTH = ROOT / f"tmp/obsession_replay/ground_truth_{ARCHIVE}.json.gz"
+TABLE = ROOT / f"docs/analysis/sol_obsession_{ARCHIVE}.csv"
+# Pin the 47 rows even on checkouts without the ignored observer files.
+TABLE_SHA = "dc87c34066ab41dcd8ff71f01b6f5dda28ab56c5f352d0121f4624c3bdc8b523"
+GOODS = ("coffee", "tea", "tobacco")
+COLORS = {"coffee": (AMBER, "#FFD079"), "tobacco": (RED, "#FF937C"), "tea": (GREEN, "#84EDBC")}
+PERIOD = (1350, 1800)
+Y_MAX = 3000
+MARGIN = 60
+WIDTH = W - 2*MARGIN
+CHART = (MARGIN, 214, WIDTH, 648)
+PLOT = (198, 448, 2420, 790)
+YEARS = range(PERIOD[0], PERIOD[1]+1, 75)
+CARD_TOP, CARD_HEIGHT, GAP = 926, 402, 32
+CARD_WIDTH = (WIDTH - 2*GAP)//3
+FOOTER_TOP, FOOTER_HEIGHT = 1344, 80
+ENGLISH = "NotoSerif/NotoSerif-Bold.ttf"
 RESAMPLE = Image.Resampling.LANCZOS
-RULE = "#9A7845"
-ROSE = "#FFAA92"
 
 
-@lru_cache(None)
-def dds(name):
-    art = texture(name)
-    art.load()
-    if art.mode != "RGBA" or not art.getbbox():
-        raise ValueError(f"Empty or invalid texture: {name}")
-    return art
+@dataclass(frozen=True)
+class Facts:
+    version: str
+    yemen: str
+    atlantic: int
+    europe: int
+    situations: int
+    events: int
+    historical: int
+    unlocks: int
 
 
-def frame(name, w, h, border, scale=1):
-    return sprite(dds(name), {"spritetype": "corneredstretched",
-                              "spriteborder": border}, w, h, scale)
+def observation():
+    """World hot20 is the actual location count, distinct from the runtime counter."""
+    if hashlib.sha256(TABLE.read_text("utf-8").encode()).hexdigest() != TABLE_SHA:
+        raise ValueError(f"Check {TABLE} against the archived observer run")
+    with TABLE.open(encoding="utf-8") as source:
+        rows = list(csv.DictReader(source))
+    dates = [f"{year}-04-01" for year in range(1342, 1803, 10)]
+    if [row["date"] for row in rows] != dates:
+        raise ValueError("Missing or reordered ten-year saves")
+    values = {key: [int(row[key]) for row in rows] for key in GOODS}
+    if TRUTH.exists():
+        with gzip.open(TRUTH) as source:
+            data = json.load(source)
+        frames = data["frames"]
+        if not data["archive"].startswith(ARCHIVE) or [f["date"] for f in frames] != dates:
+            raise ValueError("Wrong observer archive or dates")
+        for good in GOODS:
+            totals = [f["world"][good]["hot20"] for f in frames]
+            regional = [sum(v["hot20"] for v in f["subcontinent"][good].values()) for f in frames]
+            if values[good] != totals or regional != totals:
+                raise ValueError(f"Observer totals disagree for {good}")
+    years = np.array([int(d[:4]) + .25 for d in dates])  # April snapshots
+    first, last = PERIOD
+    if not years[0] <= first < last <= years[-1] or any(
+            min(series) < 0 or max(series) > Y_MAX for series in values.values()):
+        raise ValueError("Axis range does not cover the data")
+    return years, values
 
 
-def bronze(trim, midtone):
-    """Keep the engraved shadows, raised highlights and transparent cutouts."""
-    gold = ImageOps.colorize(trim.convert("L"), "#160F0C", "#FFE5A7",
-                             mid="#C8A258", midpoint=midtone, whitepoint=midtone+85)
-    gold.putalpha(trim.getchannel("A"))
-    return gold
+def block(source, key):
+    match = re.search(rf"^{re.escape(key)} = \{{\n(.*?)^\}}", source, re.M | re.S)
+    if not match:
+        raise ValueError(f"Missing definition for {key}")
+    return match[1]
 
 
-@lru_cache(None)
-def plaque_base():
-    # Follow the event card's curved silhouette, including its stepped shoulders.
-    trim = bronze(frame(PLAQUE, 812, 246, [234, 84], .56), 96)
-    inside = trim.getchannel("A").point(lambda a: 128 if a > 128 else 0)
-    ImageDraw.floodfill(inside, (406, 123), 255)
-    return trim, inside.point(lambda v: 255 if v == 255 else 0)
+def verify_policy(common, modifiers, effects):
+    actions = (common / "generic_actions/SOL_obs_situation_actions.txt").read_text("utf-8-sig")
+    triggers = (common / "scripted_triggers/SOL_obs_situation_triggers.txt").read_text("utf-8-sig")
+    display = (common / "script_values/SOL_obs_situation_values.txt").read_text("utf-8-sig")
+    if tuple(p.key for p in fashion.POLICIES) != ("restrict", "ignore", "promote"):
+        raise ValueError("Check policy order against the outcome cards")
+    if fashion.POLICY_STANCE_DELTAS != {"restrict": -2.8, "promote": 2.6}:
+        raise ValueError("Review stance modifiers")
+    for lang, names in (("simp_chinese", ("排斥", "传统", "痴迷")), ("english", ("Rejection", "Tradition", "Obsession"))):
+        path = common.parents[1] / f"main_menu/localization/{lang}/SOL_obs_situations_l_{lang}.yml"
+        loc = path.read_text("utf-8-sig")
+        for key, name, factor in zip(("REJECTION", "TRADITION", "OBSESSION"), names, (0.5, 1.0, 2.0)):
+            if f'SOL_OBS_NODE_{key}: "{name} ({factor:.1f}x)"' not in loc:
+                raise ValueError(f"Check {lang} {key} name and demand")
+    for good in GOODS:
+        stance = block(display, f"sol_obs_display_stance_policy_{good}")
+        rates = re.findall(r"^\s*value = (-?[\d.]+)$", stance, re.M)
+        if rates != ["0", "-2.8", "2.6"]:
+            raise ValueError(f"Check default and active policy values for {good}")
+        for policy in fashion.POLICIES:
+            if fashion.action(good, policy) not in actions:
+                raise ValueError(f"Stale {good} action {policy.key}")
+            if policy.key == "ignore":
+                if policy.code or policy.modifiers or "add_country_modifier" in fashion.action(good, policy):
+                    raise ValueError("Ignore must remove the policy without adding a modifier")
+                continue
+            rows = block(modifiers, fashion.modifier_id(good, policy.key))
+            attitude = re.findall(rf"^\s*sol_obs_{good}_stance_attitude = (.+)$", rows, re.M)
+            if attitude != [str(fashion.POLICY_STANCE_DELTAS[policy.key])]:
+                raise ValueError(f"Stale {good} {policy.key} attitude")
+        settlement = block(effects, f"sol_obs_apply_outcome_demand_{good}")
+        for key, expected in (("rejection", ["-0.5"]), ("tradition", []), ("obsession", ["1.0"])):
+            rows = block(modifiers, fashion.modifier_id(good, key))
+            demand = re.findall(rf"^\s*global_{good}_pop_demand = (.+)$", rows, re.M)
+            permanent = fashion.permanent_outcome_effect(good, key)
+            if (demand != expected or fashion.medallion_conditions(good, key) not in triggers
+                    or " ".join(permanent.split()) not in " ".join(settlement.split())):
+                raise ValueError(f"Check permanent demand for {good} {key}")
 
 
-def plaque(tint):
-    trim, inside = plaque_base()
-    slate = dds(SLATE).resize(trim.size)
-    cloth = Image.composite(tinted(slate, "#060E16", tint),
-                            tinted(slate, "#040B11", "#182733"),
-                            ImageOps.invert(Image.radial_gradient("L")).resize(trim.size))
-    cloth.putalpha(inside)
-    cloth.alpha_composite(trim)
-    return cloth
+def load_data():
+    stable = ROOT / "src/stable"
+    common = stable / "in_game/common"
+    metadata = json.loads((stable / ".metadata/metadata.json").read_bytes())
+    version = metadata["supported_game_version"].removesuffix(".*")
+    effects = (common / "scripted_effects/SOL_obs_effects.txt").read_text("utf-8-sig")
+    modifiers = (stable / "main_menu/common/static_modifiers/SOL_obs_modifiers.txt").read_text("utf-8-sig")
+    verify_policy(common, modifiers, effects)
+    config = json.loads(CONFIG.read_bytes())
+    first, last = config["fixed"]["origin_start"]
+    if (version != "1.4" or (first, last) != (1440, 1460) or start(config) not in effects
+            or "sol_obs_yemen_coffee_location" not in block(effects, "sol_obs_coffee_origin")):
+        raise ValueError("Check EU5 version and Yemen window")
+    tobacco = block(effects, "sol_obs_tobacco_bootstrap_check")
+    tea = block(effects, "sol_obs_export_contact_tea")
+    if ("current_year >= 1520" not in tobacco or "continent:america" not in tobacco
+            or "current_year >= 1600" not in tea or "sub_continent:western_europe" not in tea):
+        raise ValueError("Check transatlantic trials and tea export dates")
+
+    events = "\n".join(p.read_text("utf-8-sig") for p in (stable / "in_game/events").glob("SOL_obs*events.txt"))
+    ids = re.findall(r"^(sol_obs_\w+\.\d+) = \{", events, re.M)
+    counts = Counter(key.split(".")[0] for key in ids)
+    if (len(ids) != len(set(ids)) or counts != {"sol_obs_dhe": 13, "sol_obs_gen": 33,
+                                               "sol_obs_legacy": 6, "sol_obs_tea_pivot": 2}
+            or events.count("dynamic_historical_event = {") != counts["sol_obs_dhe"]
+            or any(f"sol_obs_{g}_trade_pivot = yes" not in events for g in ("coffee", "tea"))):
+        raise ValueError(f"Check event totals and drink pivots: {counts}")
+    unlock_files = ("estate_privileges/SOL_obs_privileges.txt", "government_reforms/SOL_obs_reforms.txt",
+                    "building_types/SOL_obs_buildings.txt", "cabinet_actions/SOL_obs_cabinet_actions.txt",
+                    "parliament_issues/SOL_obs_parliament_issues.txt")
+    unlocks = [len(re.findall(r"^sol_obs_\w+ = \{", (common / path).read_text("utf-8-sig"), re.M))
+               for path in unlock_files]
+    situations = (common / "situations/SOL_obs_situations.txt").read_text("utf-8-sig")
+    goods = re.findall(r"^sol_obs_(\w+) = \{", situations, re.M)
+    if unlocks != [9, 2, 3, 3, 1] or tuple(goods) != GOODS:
+        raise ValueError(f"Check situations {goods} and unlocks {unlocks}")
+    return Facts(version, f"{first}–{last}", 1520, 1600, len(goods), len(ids), counts["sol_obs_dhe"], sum(unlocks))
 
 
-@lru_cache(None)
-def medallion():
-    # Turn the four scrolls away from the diagonal silhouettes of the goods.
-    ring = dds(MEDALLION).resize((184, 184), RESAMPLE)
-    ring = ring.rotate(45, resample=Image.Resampling.BICUBIC, expand=True)
-    return ring.crop(ring.getbbox())
+class Poster(Canvas):
+    """Align English card baselines before the common layout and text checks."""
+    def text(self, x, y, value, size, color=CREAM, face=SERIF, *, bounds, shadow=True):
+        # Center the cap height on each English row. A descender in "Rejection"
+        # or "Ignore" must not move that label's baseline above its neighbours.
+        if face == ENGLISH:
+            f = font(face, size)
+            y += (sum(f.getbbox(value)[1::2]) - sum(f.getbbox("H")[1::2])) / 2
+        super().text(x, y, value, size, color, face, bounds=bounds, shadow=shadow)
 
 
-@lru_cache(None)
-def badge():
-    # Matching mask and openwork sides from the missions set.
-    mask = frame(BADGE, 496, 184, [40, 62], .86)
-    trim = frame(BADGE + "_frame", 496, 184, [40, 62], .86)
-    cloth = tinted(dds(SLATE).resize(mask.size), "#030D17", "#29495B")
-    cloth.putalpha(mask.getchannel("A"))
-    cloth.alpha_composite(trim)
-    return cloth
-
-
-@lru_cache(None)
-def trade_tile():
-    tile = frame(TRADE, 386, 90, [42, 42], .8)
-    face = tinted(dds(SLATE).resize(tile.size), "#061019", "#2B4856")
-    # The source has a slate face (luma 11) and a blue rim (luma 85).
-    edge = tile.convert("L").point(lambda v: (v-11)*255/74)
-    face.paste("#B79248", mask=edge)
-    face.putalpha(tile.getchannel("A"))
-    return face
-
-
-def fabric(color, w, h):
-    """Keep the original diamond weave horizontal, including on short lanes."""
-    variant = {RED: "red", AMBER: "ghw", GREEN: "ghw", BLUE: "blue"}[color]
-    source = dds("progressbars/war_progress_" + variant)
-    tile = source.resize((round(h * source.width / source.height), h), RESAMPLE)
-    cloth = sprite(tile, {"spritetype": "tiled"}, w, h, 1)
-    luma = ImageOps.autocontrast(cloth.convert("L"), cutoff=1)
-    fill = ImageOps.colorize(luma, INK, "#FFF1C7", mid=color)
-    return Image.blend(Image.new("RGB", fill.size, color), fill, .24).convert("RGBA")
-
-
-@lru_cache(None)
-def cmap(face):
-    with TTFont(GAME / "loading_screen/fonts" / face) as tt:
-        return {code for code, name in tt.getBestCmap().items() if tt.getGlyphID(name)}
-
-
-class Poster:
-    def __init__(self):
-        self.image = Image.new("RGBA", (W, H), INK)
-        self.draw = ImageDraw.Draw(self.image)
-        self.items = []
-        self.glyphs = set()
-        self.labels = 0
-
-    def put(self, art, x, y):
-        if x < 0 or y < 0 or x + art.width > W or y + art.height > H:
-            raise ValueError(f"Image outside canvas at {x}, {y}")
-        self.image.alpha_composite(art, (x, y))
-
-    def reserve(self, name, box):
-        """Check final ink bounds, including shadows, against every label and icon."""
-        l, t, r, b = box
-        if not (0 <= l < r <= W and 0 <= t < b <= H):
-            raise ValueError(f"Clipped {name}: {box}")
-        for other, (x0, y0, x1, y1) in self.items:
-            if l < x1 and r > x0 and t < y1 and b > y0:
-                raise ValueError(f"Overlap: {name} {box} / {other} {(x0, y0, x1, y1)}")
-        self.items.append((name, box))
-
-    def text(self, x, y, value, size, w, h, color=CREAM, face=SERIF, *, shadow=True):
-        """Fit each whole label in its allotted slot. Never truncate or shrink it."""
-        f = font(face, size)
-        for ch in set(value) - {" "}:
-            if ord(ch) not in cmap(face) or not f.getmask(ch).getbbox():
-                raise ValueError(f"Missing glyph {ch!r} in {face}")
-            self.glyphs.add((face, ch))
-        l, t, r, b = f.getbbox(value)
-        px, py = round(x - (l + r) / 2), round(y - (t + b) / 2)
-        bounds = (px + l, py + t, px + r + int(shadow), py + b + 2 * int(shadow))
-        if (bounds[0] < x - w/2 or bounds[2] > x + w/2
-                or bounds[1] < y - h/2 or bounds[3] > y + h/2):
-            raise ValueError(f"{value} {bounds} exceeds {w}×{h} at {x},{y}")
-        self.reserve(value, bounds)
-        if shadow:
-            self.draw.text((px + 1, py + 2), value, font=f, fill="#071013")
-        self.draw.text((px, py), value, font=f, fill=color)
-        self.labels += 1
-
-    def icon(self, name, x, y, size):
-        art = dds(name).resize((size, size), RESAMPLE)
-        left, top = x - size//2, y - size//2
-        self.reserve(name, (left, top, left + size, top + size))
-        self.put(art, left, top)
-
-    def diamond(self, x, y, radius=5, color=GOLD):
-        self.draw.polygon([(x-radius, y), (x, y-radius), (x+radius, y), (x, y+radius)], color)
-
-    def divider(self, x, y, title, half_width):
-        gap = font(SERIF, 36).getbbox(title)[2]//2 + 25
-        for sign in (-1, 1):
-            edge = x + sign * gap
-            self.draw.line((edge, y, x + sign * half_width, y), RULE, 2)
-            self.diamond(edge, y)
-        self.text(x, y, title, 36, 2 * gap - 24, 50, GOLD)
-
-
-def header(g):
-    g.put(tinted(dds(SLATE).resize((W, H)), "#090E13", "#283237"), 0, 0)
-    scene = dds(PORT).resize((1512, 616), RESAMPLE)
-    # Leave the cargo and ship visible on either side of the central ribbon.
-    for left, dest in ((0, 0), (756, W - 756)):
-        strip = scene.crop((left, 278, left + 756, 616))
-        fade = Image.new("L", (1, strip.height))
-        fade.putdata([round(205 * min(1, (strip.height-i)/180)) for i in range(strip.height)])
-        side = Image.new("L", (strip.width, 1))
-        side.putdata([round(255 * min(1, (strip.width-i)/225)) for i in range(strip.width)])
-        if left:
-            side = ImageOps.mirror(side)
-        strip.putalpha(ImageChops.multiply(fade.resize(strip.size), side.resize(strip.size)))
+def header(g, facts):
+    g.put(tinted(texture("backgrounds/window_bg_texture").resize((W, H)), "#090E13", "#283237"), 0, 0)
+    scene = texture("illustrations/institutions/global_trade").resize((1512, 616), RESAMPLE)
+    fade = Image.new("L", (1, 338))
+    fade.putdata([round(205 * min(1, (338-i)/180)) for i in range(338)])
+    side = Image.new("L", (756, 1))
+    side.putdata([round(255 * min(1, (756-i)/225)) for i in range(756)])
+    mask = ImageChops.multiply(fade.resize((756, 338)), side.resize((756, 338)))
+    for left, dest in ((0, 0), (756, W-756)):
+        strip = scene.crop((left, 278, left+756, 616))
+        strip.putalpha(ImageOps.mirror(mask) if left else mask)
         g.put(strip, dest, 0)
-    g.put(frame(RIBBON, 1480, 206, [75, 38], 1.48), 540, 2)
-    g.icon("icons/sol/sol_living_standard", 695, 93, 128)
-    g.text(1145, 94, "SOL 痴迷与时尚扩散", 76, 728, 104, "#F9E5B9")
-    g.put(frame(BANNER + "brown", 410, 76, [34, 20]), 1526, 59)
-    g.text(1731, 94, "EU5 1.4 · 咖啡 · 茶 · 烟草", 29, 360, 48, GOLD)
+    g.put(frame("component_tiles/playstyle_banners_military", 1480, 206, [75, 38], 1.48), 540, 2)
+    g.icon(LIVING, g.tr(759, 685), 93, 128, bounds=(610, 16, 850, 164))
+    g.text(g.tr(1170, 1130), 94, g.tr("SOL 痴迷与风尚", "SOL Fashion & Obsession"),
+           g.tr(78, 62), "#F9E5B9", g.tr(SERIF, NUMBER), bounds=(750, 20, 1494, 160))
+    g.put(plaque(430, 70), 1495, 59)
+    g.border("version plaque", 1495, 59, 430, 70, 8)
+    caption = f"EU5 {facts.version} | " + g.tr("咖啡 / 茶 / 烟草", "Coffee, Tea & Tobacco")
+    g.text(1710, 94, caption, g.tr(28, 26), GOLD, g.tr(SERIF, NUMBER), bounds=(1518, 67, 1902, 121))
 
 
-def heroes(g):
-    cards = (
-        ("coffee", "咖啡", "也门起源 · 跨越欧亚", "洗礼咖啡", "咖啡馆浪潮", GOLD, "#926A3D", "brown"),
-        ("tea", "茶", "东方远航 · 饮茶争霸", "1600 入欧", "咖啡↔茶转向", GREEN, "#388379", "color_green"),
-        ("tobacco", "烟草", "新大陆传入 · 全球试销", "1520 跨洋", "旧大陆与东亚", ROSE, "#945551", "color_red"),
+def waves(g, years, series):
+    """Unstacked, shared linear axes. Interpolate only where the plot cuts the two outer intervals."""
+    x0, y0, x1, y1 = PLOT
+    width, height = x1-x0, y1-y0
+    first, last = PERIOD
+    scale = 4
+    shape = (width*scale, height*scale)
+    grid = Image.new("RGBA", (width, height))
+    pen = ImageDraw.Draw(grid)
+    # Subtle grid behind the cloth. Every trace is redrawn above all three fills.
+    for year in YEARS:
+        x = round((width-1)*(year-first)/(last-first))
+        pen.line((x, 0, x, height-1), "#ACCBDA39", 2)
+    for i in range(4):
+        y = round((height-1)*i/3)
+        pen.line((0, y, width-1, y), "#ACCBDA60", 2)
+    g.reserve("observer plot", (x0-1, y0, x1+1, y1+2), (175, 426, 2440, 798))
+    g.put(grid, x0, y0)
+    outlines = Image.new("RGBA", shape)
+    pen = ImageDraw.Draw(outlines)
+    times = np.r_[first, years[(years > first) & (years < last)], last]
+    fade = Image.fromarray(np.linspace(245, 92, height, dtype=np.uint8)[:, None]).resize((width, height))
+    for good, (color, line) in COLORS.items():
+        counts = np.interp(times, years, series[good])
+        path = [(round((t-first)/(last-first)*shape[0]), round((1-v/Y_MAX)*shape[1]))
+                for t, v in zip(times, counts)]
+        mask = Image.new("L", shape)
+        ImageDraw.Draw(mask).polygon([(0, shape[1]), *path, shape], 255)
+        fill = cloth(color, width, height).copy()
+        fill.putalpha(ImageChops.multiply(mask.resize(fill.size, RESAMPLE), fade))
+        g.put(fill, x0, y0)
+        pen.line(path, "#11202BCD", 11*scale, joint="curve")
+        pen.line(path, line, 7*scale, joint="curve")
+    g.put(outlines.resize((width, height), RESAMPLE), x0, y0)
+    g.draw.line((x0, y0, x0, y1, x1, y1), fill="#E9CA8F", width=3)
+    for year in YEARS:
+        x = x0 + round(width*(year-first)/(last-first))
+        g.text(x, 820, str(year), 35, CREAM, NUMBER, bounds=(136, 796, 2476, 846))
+    for i in range(4):
+        y = y1 - round(height*i/3)
+        g.text(133, y, f"{Y_MAX*i//3:,}", 32, CREAM, NUMBER, bounds=(80, 427, 188, 810))
+
+
+def chart(g, facts, data):
+    panel(g, *CHART, g.tr("全球风尚扩散", "Global Fashion Waves"))
+    legend = (
+        ("coffee", g.tr("咖啡", "Coffee"), g.tr(f"也门起源 {facts.yemen}", f"Yemen {facts.yemen}")),
+        ("tobacco", g.tr("烟草", "Tobacco"),
+         g.tr(f"美洲跨洋试销 {facts.atlantic}", f"Trial imports {facts.atlantic}")),
+        ("tea", g.tr("茶", "Tea"), g.tr(f"茶叶入欧 {facts.europe}", f"To Europe {facts.europe}")),
     )
-    ring = medallion()
-    for i, (key, name, subtitle, first, second, color, tint, banner) in enumerate(cards):
-        x = 42 + i * 832
-        g.put(plaque(tint), x, 212)
-        cx, cy = x+124, 335
-        g.put(ring, cx-ring.width//2, cy-ring.height//2)
-        dx, dy = (-2, 3) if key == "tobacco" else (0, 0)
-        g.icon(GOODS + key, cx+dx, cy+dy, 114)
-        g.draw.line((x+231, 262, x+231, 408), RULE, 2)
-        g.diamond(x+231, 335, 6, color)
-        g.text(x+324, 294, name, 56, 144, 78, color)
-        g.text(x+566, 295, subtitle, 31, 332, 54)
-        for offset, label in ((373, first), (617, second)):
-            g.put(frame(BANNER + banner, 236, 68, [32, 16]), x+offset-118, 344)
-            g.text(x+offset, 375, label, 28, 194, 44, color)
+    for i, (key, name, note) in enumerate(legend):
+        left = 112 + i*546
+        bounds = (left, 316, left+544, 432)
+        g.icon("icons/trade_goods/icon_goods_"+key, left+95, 374, 112, bounds=bounds)
+        g.text(left+332, 350, name, 44, COLORS[key][1], g.tr(SERIF, ENGLISH), bounds=bounds)
+        g.text(left+332, g.tr(403, 400), note, 31, CREAM, g.tr(SERIF, ENGLISH), bounds=bounds)
+    g.reserve("legend divider", (1740, 342, 1742, 410), (1700, 320, 1760, 420))
+    g.draw.line((1740, 342, 1740, 409), "#977B49", 2)
+    g.text(2100, 375, g.tr("实机观察局：全球活跃地点数", "Observer Run: Active Locations Worldwide"),
+           g.tr(36, 29), GOLD, g.tr(SERIF, ENGLISH), bounds=(1760, 330, 2460, 420))
+    waves(g, *data)
 
 
-def panel(g, x, w, title):
-    y, h = 480, 920
-    g.put(tinted(dds(SLATE).resize((w, h)), "#040E16", "#2B4352"), x, y)
-    pattern = sprite(dds(BROCADE), {"spritetype": "tiled"}, w, 88, 88/60)
-    g.put(tinted(pattern, "#030E15", "#396068"), x, y+10)
-    g.draw.line((x+7, y+98, x+w-8, y+98), RULE, 3)
-    g.put(bronze(frame(PANEL, w, h, [64, 64]), 112), x, y)
-    g.text(x+w//2, y+48, title, 46, w-130, 72, "#F3D69C")
+def flanks(g, cx, cy, inside, outside):
+    """Plain gold rules on either side of the title or icon."""
+    for side in (-1, 1):
+        x, end = cx + side*inside, cx + side*outside
+        g.reserve("gold rule", (min(x, end), cy, max(x, end)+1, cy+2), (0, 0, W, H))
+        g.draw.line((x, cy, end, cy), "#AC8648", 2)
 
 
-def arrow(g, start, end, y):
-    direction = 1 if end > start else -1
-    neck = end - 18 * direction
-    g.draw.line((start, y, neck, y), GOLD, 4)
-    g.draw.polygon([(neck, y-10), (end, y), (neck, y+10)], GOLD)
+def card_background(dark, light):
+    w, h = CARD_WIDTH, CARD_HEIGHT
+    slate = texture("backgrounds/window_bg_texture").crop((0, 0, w, h)).convert("L")
+    y, x = np.ogrid[-.35:.65:h*1j, -1:1:w*1j]
+    lighting = (208 - 141*x*x - 205*y*y).clip(0, 255)
+    surface = ImageChops.add(slate, Image.fromarray(lighting.astype("uint8")), offset=-128)
+    card = ImageOps.colorize(surface, dark, light).convert("RGBA")
+    glow = 96*np.exp(-((x/.22)**2 + ((y+.16)/.18)**2))
+    highlight = Image.new("RGBA", (w, h), "#FFCE7B")
+    highlight.putalpha(Image.fromarray(glow.astype("uint8")))
+    card.alpha_composite(highlight)
+    card.alpha_composite(brass("component_tiles/tile_frame_age_squared", w, h, 1.6, 137, "#D6AD65"))
+    return card
 
 
-def gauge(g):
-    for x, label in ((128, "−100"), (736, "0"), (1344, "+100")):
-        g.text(x, 845, label, 34, 96, 42, CREAM, NUMBER)
-    arrow(g, 696, 192, 845)
-    arrow(g, 776, 1280, 845)
-    for i, (color, label) in enumerate(((RED, "拒绝"), (BLUE, "风潮"), (GREEN, "痴迷"))):
-        x = 82 + 436 * i
-        cloth = fabric(color, 436, 60)
-        if color == BLUE:
-            cloth = Image.blend(cloth, Image.new("RGBA", cloth.size, "#344C5B"), .76)
-        g.put(cloth, x, 872)
-        g.text(x+218, 901, label, 34, 200, 50, CREAM if i == 1 else INK, shadow=i == 1)
-    g.draw.rectangle((82, 872, 1389, 931), outline=GOLD, width=2)
-    for x in (82, 736, 1389):
-        g.draw.line((x, 865, x, 879), GOLD, 3)
-        g.diamond(x, 872, 6)
-
-
-def flow(g):
-    panel(g, 42, 1388, "传播与立场博弈")
-    g.divider(736, 622, "① 贸易热度蔓延", 650)
-    for x, label in zip((274, 736, 1198), ("产地 / 出口贸易", "热度 ≥20 成潮", "热度 ≥60 辐射全市场")):
-        g.put(trade_tile(), x-193, 660)
-        g.text(x, 705, label, 32, 336, 50)
-    for x in (505, 967):
-        arrow(g, x-25, x+25, 705)
-
-    g.divider(736, 793, "② 国内政策博弈", 650)
-    gauge(g)
-    policies = (
-        ("restrict", "严管", "−280%", RED),
-        ("ignore", "忽视", "0%", SILVER),
-        ("promote", "促进", "+260%", GREEN),
-    )
-    for x, (key, label, rate, color) in zip((292, 736, 1180), policies):
-        g.put(dds(BUTTON + key).resize((420, 164), RESAMPLE), x-210, 952)
-        g.icon("icons/generic_actions/sol_obs_policy_" + key, x-101, 1034, 110)
-        g.text(x+56, 997, label, 35, 162, 50)
-        g.text(x+56, 1063, rate, 66, 202, 68, color, NUMBER)
-
-    g.divider(736, 1161, "③ 三重结局定型", 650)
+def policies(g):
+    face = g.tr(SERIF, ENGLISH)
+    title = g.tr("国家政策与可能结局", "National Policy & Potential Outcomes")
+    g.text(W//2, 894, title, 36, GOLD, face, bounds=(640, 865, 1920, 923))
+    flanks(g, W//2, 894, font(face, 36).getbbox(title)[2]//2+34, 1110)
     outcomes = (
-        ("color_red", "拒绝", "−100 · 清除主导", ROSE),
-        ("brown", "传统", "退潮沉淀 · 留存风俗", GOLD),
-        ("color_green", "痴迷", "+100 · 永久重塑需求", GREEN),
+        (g.tr("排斥", "Rejection"), g.tr("需求减半", "Half demand"), "#FFAF93", "#250F19", "#842E30"),
+        (g.tr("传统", "Tradition"), g.tr("基准需求", "Base demand"), "#FFDA92", "#0D1726", "#355574"),
+        (g.tr("痴迷", "Obsession"), g.tr("需求翻倍", "Double demand"), "#91F1BE", "#051F20", "#12634F"),
     )
-    for x, (style, name, effect, color) in zip((292, 736, 1180), outcomes):
-        g.put(frame(BANNER + style, 420, 162, [32, 16], 1.5), x-210, 1200)
-        g.text(x, 1246, name, 42, 280, 56, color)
-        g.text(x, 1310, effect, 30, 336, 48)
+    for i, (policy, (outcome, demand, color, dark, light)) in enumerate(zip(fashion.POLICIES, outcomes, strict=True)):
+        x, y = MARGIN + i*(CARD_WIDTH+GAP), CARD_TOP
+        cx = x + CARD_WIDTH//2
+        g.put(card_background(dark, light), x, y)
+        g.border(outcome, x, y, CARD_WIDTH, CARD_HEIGHT, 12)
+        bounds = (x+26, y+14, x+CARD_WIDTH-26, y+CARD_HEIGHT-14)
+        art = policy.texture.removeprefix("gfx/interface/").removesuffix(".dds")
+        g.icon(art, cx, y+76, 120, bounds=bounds)
+        flanks(g, cx, y+76, 86, 257)
+        rate = fashion.POLICY_STANCE_DELTAS.get(policy.key, 0)
+        label = f"{rate:+.0%}".replace("-", "−") if rate else "0%"
+        name_en, name_zh = policy.plaque_label
+        g.text(cx, y+g.tr(162, 158), f"{g.tr(name_zh, name_en)} {label}", 50, CREAM, face, bounds=bounds)
+        top = y+201
+        g.reserve("potential outcome arrow", (cx-23, top, cx+24, top+29), bounds)
+        g.draw.polygon([(cx-23, top), (cx, top+12), (cx+23, top),
+                        (cx, top+28)], GOLD)
+        g.text(cx, y+g.tr(284, 278), outcome, g.tr(82, 78), color, face, bounds=bounds)
+        g.text(cx, y+358, demand, 39, CREAM, face, bounds=bounds)
 
 
-def showcase(g):
-    panel(g, 1452, 1066, "原生内容与时代浪潮")
-    cards = (
-        ("3", "原生局势", "咖啡 · 茶 · 烟草", "institutions/global_trade"),
-        ("13", "旗舰历史 DHE", "专属历史事件链", "events/history"),
-        ("18", "原生解锁", "建筑与风尚特权", "buildings/grand_marketplace"),
-        ("39", "通用与传承事件", "33 通用 + 6 传承", "trade_goods/icon_goods_books"),
+def footer(g, facts):
+    items = (
+        g.tr(f"{facts.situations} 原生局势", f"{facts.situations} Native Situations"),
+        g.tr(f"{facts.events} 风尚事件（含 {facts.historical} 历史事件）",
+             f"{facts.events} Fashion Events ({facts.historical} Historical)"),
+        g.tr(f"{facts.unlocks} 原生解锁", f"{facts.unlocks} Native Unlocks"),
+        g.tr("茶咖之争", "Coffee vs. Tea"),
     )
-    for i, (count, label, note, icon) in enumerate(cards):
-        x, y = 1729 + (i % 2)*512, 602 + (i // 2)*197
-        g.put(badge(), x-248, y)
-        g.icon("icons/" + icon, x-58, y+53, 86)
-        g.text(x+46, y+54, count, 84, 116, 82, GOLD, NUMBER)
-        g.text(x, y+115, label, 32, 380, 44)
-        g.text(x, y+154, note, 24, 360, 34, "#BAC5CA", BODY)
+    y, h = FOOTER_TOP, FOOTER_HEIGHT
+    ribbon = tinted(texture("backgrounds/window_bg_texture").resize((WIDTH, h)), "#0B0B0A", "#352E22")
+    ribbon.alpha_composite(brass("component_tiles/tile_frame_center_bevel", WIDTH, h, .75, 236, "#B18F50"))
+    g.put(ribbon, MARGIN, y)
+    g.border("footer", MARGIN, y, WIDTH, h, 8)
+    bounds = (MARGIN+22, y+10, W-MARGIN-22, y+h-10)
+    size, face = g.tr(40, 36), g.tr(SERIF, ENGLISH)
+    widths = [font(face, size).getbbox(item)[2] for item in items]
+    gap = (2120-sum(widths))//3
+    x, cy = (W-sum(widths)-3*gap)//2, y+h//2
+    for i, (item, width) in enumerate(zip(items, widths)):
+        if i:
+            mid = x-gap//2
+            g.reserve("footer divider", (mid, cy-19, mid+2, cy+19), bounds)
+            g.draw.line((mid, cy-19, mid, cy+18), "#B79248", 2)
+        g.text(x+width/2, cy, item, size, "#F3D69C", face, bounds=bounds)
+        x += width+gap
 
 
-def year_x(year):
-    return 1580 + round((year-1350) * 868 / 450)
-
-
-def wave(g, year, y, color):
-    """Taper the weave at introduction. Height is illustrative, not a data series."""
-    x = year_x(year)
-    w, h = year_x(1800) - x, 32
-    cloth = fabric(color, w, h)
-    mask = Image.new("L", (w*4, h*4))
-    edge = []
-    for i in range(w*4):
-        t = min(1, i / (w * 3))
-        edge.append((i, round((h-6)*4 * (1 - t*t*(3-2*t)))))
-    md = ImageDraw.Draw(mask)
-    md.polygon(edge + [(w*4-1, h*4-1), (0, h*4-1)], 255)
-    cloth.putalpha(mask.resize(cloth.size, RESAMPLE))
-    g.put(cloth, x, y-h)
-    g.draw.line((year_x(1350), y, x, y), "#50626A", 2)
-    g.draw.line((x, y, year_x(1800), y), color, 2)
-    g.diamond(x, y-2, 10, GOLD)
-    g.diamond(x, y-2, 6, INK)
-
-
-def timeline(g):
-    g.divider(1985, 1026, "14–18 世纪三品浪潮时间轴", 494)
-    g.draw.line((1580, 1100, 2448, 1100), RULE, 2)
-    for year in (1350, 1450, 1550, 1650, 1750, 1800):
-        x = year_x(year)
-        g.text(x, 1073, str(year), 30, 80, 36, GOLD, NUMBER)
-        g.diamond(x, 1100)
-        for y in range(1114, 1361, 14):
-            g.draw.line((x, y, x, y+5), "#344A56")
-    lanes = (
-        ("coffee", AMBER, 1400, "也门起源", "欧亚盛行"),
-        ("tobacco", RED, 1520, "1520 试销入欧", "席卷旧大陆与东亚"),
-        ("tea", GREEN, 1600, "1600 破冰入欧", "低地 / 不列颠普及"),
-    )
-    for i, (key, color, start, early, late) in enumerate(lanes):
-        y = 1180 + i*90
-        g.icon(GOODS + key, 1525, y-32, 68)
-        wave(g, start, y, color)
-        g.text(year_x(start), y-50, early, 28, 220, 40)
-        g.text(year_x(1730), y-54, late, 28, 260, 40)
+def render(facts, data, lang):
+    g = Poster(lang)
+    header(g, facts)
+    chart(g, facts, data)
+    policies(g)
+    footer(g, facts)
+    if len(g.labels) > 38:
+        raise ValueError("Fashion posters allow at most 38 text labels")
+    return g
 
 
 def main():
-    g = Poster()
-    header(g)
-    heroes(g)
-    flow(g)
-    showcase(g)
-    timeline(g)
-    rgb = g.image.convert("RGB")
-    rgb.save(OUT)
-    with Image.open(OUT) as check:
-        if check.format != "PNG" or check.size != (2560, 1440) or check.tobytes() != rgb.tobytes():
-            raise ValueError("PNG round-trip failed")
-    print(f"{OUT} · {W}×{H} · {dds.cache_info().currsize} DDS loaded")
-    print(f"{g.labels} labels · {len(g.items)-g.labels} icons · {len(g.glyphs)} font/glyph pairs")
-    print("PASS: 0 overlaps, 0 clipped labels/icons, 0 missing glyphs, PNG verified")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lang", choices=(*OUTPUTS, "all"), default="zh")
+    parser.add_argument("--audit", action="store_true", help="Print source checks and all layout bounds")
+    args = parser.parse_args()
+    if not GAME.is_dir():
+        parser.error(f"EU5 game directory missing: {GAME}. Set EU5_RENDER_GAME_ROOT to the installed game folder.")
+    facts, data = load_data(), observation()
+    if args.audit:
+        print(facts)
+        print(f"{TABLE} | 47 snapshots | " + ("archive and regional totals verified" if TRUTH.exists()
+              else "pinned CSV verified, local archive absent"))
+        print("Peak active locations:", {k: max(v) for k, v in data[1].items()})
+    OUT.parent.mkdir(exist_ok=True)
+    for lang in OUTPUTS if args.lang == "all" else (args.lang,):
+        g = render(facts, data, lang)
+        g.save_checked(OUTPUTS[lang], lang, args.audit)
 
 
 if __name__ == "__main__":

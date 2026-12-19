@@ -2,6 +2,7 @@
 import argparse
 import csv
 import json
+import re
 import sys
 from collections import defaultdict
 from dataclasses import dataclass, replace
@@ -13,6 +14,7 @@ from statistics import mean, median
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+from fontTools.ttLib import TTFont
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -279,34 +281,105 @@ def tinted(image, dark, light):
     return ImageOps.colorize(image.convert("L"), dark, light).convert("RGBA")
 
 
+@lru_cache(None)
+def glyphs(face):
+    with TTFont(font(face, 32).path) as tt:
+        return {code for code, glyph in tt.getBestCmap().items() if tt.getGlyphID(glyph)}
+
+
+# Reject decorative separators before any label (including a dynamic one) is drawn.
+FORBIDDEN_MARKS = frozenset("\u00b7\u2022\u2219\u2027\u30fb\u25c6\u25c7\u25cf\u25cb"
+                            "\u22c5\u25e6\u25c9\u25aa\u25ab\u2666\u25ca\uff65")
+
+
 class Poster:
     def __init__(self, lang="zh"):
         self.english = lang == "en"
         self.image = Image.new("RGBA", (W, H), INK)
         self.draw = ImageDraw.Draw(self.image)
         self.labels = []
+        self.boxes = []
+        self.icons = []
+        self.glyphs = set()
+        self.panel_trim = Image.new("L", (W, H))
 
     def tr(self, zh, en):
         return en if self.english else zh
 
     def put(self, image, x, y):
+        box = (x, y, x+image.width, y+image.height)
+        if x < 0 or y < 0 or box[2] > W or box[3] > H:
+            raise ValueError(f"Clipped artwork at {box}")
+        if self.panel_trim.crop(box).getbbox():
+            raise ValueError(f"Artwork at {box} crosses panel trim")
         self.image.alpha_composite(image, (x, y))
 
-    def text(self, x, y, value, size, color=CREAM, face=SERIF, *, width=None, shadow=True):
+    def reserve(self, name, box, bounds):
+        l, t, r, b = box
+        x0, y0, x1, y1 = bounds
+        if not (0 <= x0 <= l < r <= x1 <= W and 0 <= y0 <= t < b <= y1 <= H):
+            raise ValueError(f"Clipping: {name} {box} outside {bounds}")
+        if self.panel_trim.crop(box).getbbox():
+            raise ValueError(f"{name} at {box} crosses panel trim")
+        for previous, (a, c, d, e) in self.boxes:
+            if l < d and a < r and t < e and c < b:
+                raise ValueError(f"Overlap: {name} and {previous}")
+        self.boxes.append((name, box))
+
+    def text(self, x, y, value, size, color=CREAM, face=SERIF, *, width=None,
+             bounds=(0, 0, W, H), shadow=True):
         value = str(value)
+        if FORBIDDEN_MARKS.intersection(value) or re.search(r"(?<!\S)\.+(?!\S)", value):
+            raise ValueError(f"Decorative mark in label: {value!r}")
         f = font(face, size)
-        left, top, right, bottom = f.getbbox(value)
-        if width and right - left > width:
+        for char in set(value) - {" "}:
+            if ord(char) not in glyphs(face) or not f.getmask(char).getbbox():
+                raise ValueError(f"Missing glyph {char!r} in {face}")
+            self.glyphs.add((face, char))
+        l, t, r, b = f.getbbox(value)
+        if width and r-l > width:
             raise ValueError(f"{value} exceeds {width}px")
-        xy = (round(x - (left + right) / 2), round(y - (top + bottom) / 2))
+        dx, dy = round(x-(l+r)/2), round(y-(t+b)/2)
+        box = (dx+l, dy+t, dx+r+int(shadow), dy+b+2*int(shadow))
+        self.reserve(value, box, bounds)
         if shadow:
-            self.draw.text((xy[0]+1, xy[1]+2), value, font=f, fill="#071013")
-        self.draw.text(xy, value, font=f, fill=color)
+            self.draw.text((dx+1, dy+2), value, font=f, fill="#071013")
+        self.draw.text((dx, dy), value, font=f, fill=color)
         self.labels.append(value)
 
-    def icon(self, name, x, y, size):
+    def icon(self, name, x, y, size, *, bounds=(0, 0, W, H)):
         art = texture(name).resize((size, size), Image.Resampling.LANCZOS)
-        self.put(art, x-size//2, y-size//2)
+        if not art.getbbox():
+            raise ValueError(f"Empty icon {name}")
+        l, t = x-size//2, y-size//2
+        self.reserve(name, (l, t, l+size, t+size), bounds)
+        self.put(art, l, t)
+        self.icons.append(name)
+
+    def border(self, name, x, y, w, h, depth):
+        """Reserve the four edges, including the space between the brass rules."""
+        bounds = (x, y, x+w, y+h)
+        self.reserve(name, (x, y, x+w, y+depth), bounds)
+        self.reserve(name, (x, y+h-depth, x+w, y+h), bounds)
+        for left in (x, x+w-depth):
+            self.reserve(name, (left, y+depth, left+depth, y+h-depth), bounds)
+
+    def save_checked(self, path, lang, audit):
+        if audit:
+            for name, box in self.boxes:
+                print(lang, name, box)
+        rgb = self.image.convert("RGB")
+        rgb.save(path)
+        with Image.open(path) as check:
+            check.verify()
+        with Image.open(path) as check:
+            if (check.format != "PNG" or check.mode != "RGB" or check.size != (2560, 1440)
+                    or check.tobytes() != rgb.tobytes()):
+                raise ValueError("PNG round-trip failed")
+        print(f"{path} | {W}×{H} | {len(self.labels)} labels | {len(self.icons)} icons | "
+              f"{len(self.boxes)} bounds | {len(self.glyphs)} font/glyph pairs")
+        print("PASS: 0 decorative marks in labels, 0 overlaps, 0 clipped items, "
+              "0 missing glyphs, PNG verified")
 
     def bar(self, x, y, bottom, width, color):
         if not 680 <= y < bottom <= BASE:
@@ -323,7 +396,8 @@ class Poster:
             self.bar(x, top, bottom, width, color)
             if bottom - top >= value_size:
                 self.text(x, (top+bottom)/2, u(value), value_size, INK, NUMBER,
-                          width=width-10, shadow=False)
+                          width=width-10, shadow=False,
+                          bounds=(x-width//2, top, x+width//2, bottom))
             bottom = top
         self.text(x, bottom-total_size//2-8, u(cumulative), total_size, face=NUMBER, width=width)
         return bottom
@@ -332,22 +406,19 @@ class Poster:
         color = {"color_green": GREEN, "color_red": "#FFB9A5", "brown": "#FFCF72"}[variant]
         ribbon = frame(f"component_tiles/war_predition_banner_{variant}", width, 64, [32, 16])
         self.put(ribbon, x-width//2, y-32)
-        self.text(x, y-2, label, size, color, self.tr(SERIF, NUMBER), width=width-45)
+        self.border(label+" banner", x-width//2, y-32, width, 64, 4)
+        self.text(x, y-2, label, size, color, self.tr(SERIF, NUMBER), width=width-45,
+                  bounds=(x-width//2, y-28, x+width//2, y+28))
 
 
-def fabric(color, width, height):
-    # Rotate the game's woven fills and repeat along the bar. Keep the diamond
-    # pattern at one density even for the short Obsession segments.
-    variant = {SILVER: "blocked", RED: "red", BLUE: "blue", AMBER: "ghw"}[color]
-    source = texture("progressbars/war_progress_" + variant).transpose(Image.Transpose.ROTATE_90)
-    tile = source.resize((width, round(width * source.height/source.width)), Image.Resampling.LANCZOS)
-    cloth = sprite(tile, {"spritetype": "tiled"}, width, height, 1)
-    # Preserve the highlights and shadows while matching the legend colours.
-    luma = ImageOps.autocontrast(cloth.convert("L"), cutoff=1)
+def fabric(color, width, height, *, highlight=True):
+    # Use the same quiet slate as the panels, without repeated lozenge motifs.
+    slate = texture("backgrounds/window_bg_texture").resize((width, height))
+    luma = ImageOps.autocontrast(slate.convert("L"), cutoff=1)
     fill = ImageOps.colorize(luma, INK, "#FFF1C7", mid=color)
-    fill = Image.blend(Image.new("RGB", fill.size, color), fill, .24)
-    edge = ImageDraw.Draw(fill)
-    edge.line((0, 0, width-1, 0), fill="#E9DAB9")
+    fill = Image.blend(Image.new("RGB", fill.size, color), fill, .12)
+    if highlight:
+        ImageDraw.Draw(fill).line((0, 0, width-1, 0), fill="#E9DAB9")
     return fill.convert("RGBA")
 
 
@@ -367,7 +438,7 @@ def header(g):
         strip.putalpha(ImageChops.multiply(fade.resize(strip.size), side.resize(strip.size)))
         g.put(strip, dest, 0)
     g.put(frame("component_tiles/playstyle_banners_diplomacy", 1480, 206, [75, 38], 1.48), 540, 2)
-    g.icon("icons/sol/sol_living_standard", g.tr(759, 677), 93, 128)
+    g.icon("icons/sol/sol_living_standard", g.tr(759, 677), 93, 128, bounds=(600, 16, 850, 164))
     if g.english:
         g.text(1117, 94, "SOL Performance Benchmark", 54, "#F9E5B9", NUMBER, width=720)
         pill_x, pill_w = 1722, 450
@@ -376,8 +447,10 @@ def header(g):
         pill_x, pill_w = 1727, 395
     g.put(frame("component_tiles/war_predition_banner_brown", pill_w, 76, [34, 20]),
           pill_x-pill_w//2, 59)
-    g.text(pill_x, 94, g.tr("EU5 1.4 · 脚本瓶颈 (BN)", "EU5 1.4 · Script Bottleneck (BN)"),
-           g.tr(28, 26), GOLD, g.tr(SERIF, NUMBER), width=pill_w-50)
+    g.border("version banner", pill_x-pill_w//2, 59, pill_w, 76, 5)
+    g.text(pill_x, 94, g.tr("EU5 1.4 | 脚本瓶颈 (BN)", "EU5 1.4 | Script Bottleneck (BN)"),
+           g.tr(28, 26), GOLD, g.tr(SERIF, NUMBER), width=pill_w-50,
+           bounds=(pill_x-pill_w//2+20, 66, pill_x+pill_w//2-20, 128))
 
 
 def campaign_metrics(runs):
@@ -398,13 +471,13 @@ def kpis(g, runs, main, full, off):
          g.tr("新版 SOL 较上一版", "New SOL vs. Previous"), "icons/resources/gold", None),
         (change(full.all_entries, off.vanilla + off.core), 101, "", GOLD,
          g.tr("恩格尔与痴迷增量", "Engel & Obsession Cost"), "icons/trade_goods/icon_goods_tea", None),
-        (f"{speed:.1f}", 101, g.tr(" 秒/年", " s/yr"), CREAM,
+        (f"{speed:.1f}", 101, g.tr("秒/年", "s/yr"), CREAM,
          g.tr(f"{span} 年全开均速", f"{span}-Yr Full-On Avg."), "advance/swiss_clockwork",
          g.tr(f"{campaign['hardware']} 实测", f"Tested on {campaign['hardware']}")),
         # Round 5 save slimming, verified in 69d3178e.
         ("−180 MiB", 96, "", GREEN, g.tr("存档体积瘦身", "Save File Slimming"),
          "icons/trade_goods/icon_goods_books",
-         g.tr("debug 文本存档 · 常规仅数十 MB", "Debug text saves · Normal saves: tens of MB")),
+         g.tr("debug 文本存档，常规仅数十 MB", "Debug text saves; normal: tens of MB")),
     ]
     tile = texture("sol_obs/sol_obs_btn_ignore").resize((604, 232), Image.Resampling.LANCZOS)
     # Keep the original gold filigree. Recolour the fabric underneath.
@@ -419,18 +492,21 @@ def kpis(g, runs, main, full, off):
         if unit:
             parts.append((unit, SERIF, 60))
         boxes = [font(face, px).getbbox(text, anchor="ls") for text, face, px in parts]
-        width = sum(r-l for l, _, r, _ in boxes)
+        unit_gap = 14 if unit else 0
+        width = sum(r-l for l, _, r, _ in boxes) + unit_gap
         if width > 360:
             raise ValueError(f"{number}{unit} exceeds KPI width")
-        g.icon(icon, x+290-width//2, value_y, 110)
+        g.border(label+" card", x, 211, 604, 232, 10)
+        bounds = (x+12, 221, x+592, 433)
+        g.icon(icon, x+290-width//2, value_y, 110, bounds=bounds)
         left = x + 367 - width/2
         baseline = value_y - (boxes[0][1] + boxes[0][3]) / 2
         for (text, face, px), (l, t, r, b) in zip(parts, boxes):
-            g.text(left + (r-l)/2, baseline + (t+b)/2, text, px, color, face)
-            left += r-l
-        g.text(x+302, label_y, label, 34, width=515)
+            g.text(left + (r-l)/2, baseline + (t+b)/2, text, px, color, face, bounds=bounds)
+            left += r-l + unit_gap
+        g.text(x+302, label_y, label, 34, width=515, bounds=bounds)
         if note:
-            g.text(x+302, note_y, note, 22, "#BAC5CA", BODY, width=515, shadow=False)
+            g.text(x+302, note_y, note, 22, "#BAC5CA", BODY, width=515, bounds=bounds, shadow=False)
 
 
 def panel(g, x, w, title, legend, note=None):
@@ -438,14 +514,15 @@ def panel(g, x, w, title, legend, note=None):
     h = H - y - 40
     slate = texture("backgrounds/window_bg_texture").resize((w, h))
     g.put(tinted(slate, "#040E16", "#2B4352"), x, y)
-    pattern = sprite(texture("cards/headers/header_pattern_01"), {"spritetype": "tiled"}, w, 98, 1.4)
-    g.put(tinted(pattern, "#040D12", "#335B6A"), x, y)
+    g.put(tinted(slate.crop((0, 0, w, 98)), "#040D12", "#335B6A"), x, y)
     g.draw.line((x, y+98, x+w-1, y+98), fill="#9A7845", width=3)
     # The same gilded corner texture frames both chart panels.
     trim = frame("component_tiles/floral_container_frame", w, h, [20, 20], 2)
     gold = Image.new("RGBA", (w, h), "#B79248")
     gold.putalpha(trim.getchannel("A"))
     g.put(gold, x, y)
+    g.border(title, x, y, w, h, 9)
+    g.reserve(title+" divider", (x+9, y+97, x+w-9, y+100), (x, y, x+w, y+h))
     g.text(x+w//2, y+48, title, 46, "#F3D69C", width=w-130)
     widths = [font(SERIF, 31).getbbox(label)[2] + 42 for _, label in legend]
     if note:
@@ -454,10 +531,12 @@ def panel(g, x, w, title, legend, note=None):
     gap = 36 if g.english and not note else 52
     left = x + (w - sum(widths) - gap*(len(legend)-1))//2
     for (color, label), width in zip(legend, widths):
+        g.reserve(label+" swatch", (left, 607, left+28, 635), (x+10, y+100, x+w-10, 660))
         g.put(fabric(color, 28, 28), left, 607)
         g.text(left+42+(width-42)//2, 620, label, 31)
         left += width+gap
     if note:
+        g.reserve("legend divider", (left, 603, left+2, 638), (x+10, y+100, x+w-10, 660))
         g.draw.line((left, 603, left, 637), fill="#9A7845", width=2)
         g.text(left+52+note_width//2, 620, note, 28, GOLD)
     for i in range(1, 5):
@@ -514,8 +593,8 @@ def campaign(g, runs, full):
                               f"{end-start}-Year Full-On Progression ({start}–{end})"),
           [(SILVER, g.tr("原版", "Vanilla")), (BLUE, g.tr("SOL 经济", "SOL Econ")),
            (AMBER, g.tr("痴迷", "Obsession"))],
-          note=g.tr(f"{full.year} 实测 · 其余按 B+A2 折算",
-                    f"{full.year} Measured · Others B+A2 Projected"))
+          note=g.tr(f"{full.year} 实测，其余按 B+A2 折算",
+                    f"{full.year} Measured, Others B+A2 Projected"))
     for i, run in enumerate(runs):
         x = 1117 + 144*i
         top = g.stack(x, 108, [(run.vanilla, SILVER), (run.core, BLUE), (run.obs, AMBER)],
@@ -543,7 +622,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lang", choices=(*OUTPUTS, "all"), default="zh",
                         help="Render Chinese (default), English, or both posters")
-    parser.add_argument("--audit", action="store_true", help="Also print full four-group and hotspot tables")
+    parser.add_argument("--audit", action="store_true", help="Print four-group and hotspot tables and layout bounds")
     args = parser.parse_args()
     if not GAME.is_dir():
         parser.error(f"EU5 game directory missing: {GAME}. Set EU5_RENDER_GAME_ROOT to the installed game folder.")
@@ -553,10 +632,7 @@ def main():
         languages = OUTPUTS if args.lang == "all" else (args.lang,)
         for lang in languages:
             g = render(*data, lang=lang)
-            path = OUTPUTS[lang]
-            g.image.convert("RGB").save(path)
-            chars = sum(len("".join(label.split())) for label in g.labels)
-            print(f"{path} · {W}×{H} · {len(g.labels)} labels · {chars} non-space characters")
+            g.save_checked(OUTPUTS[lang], lang, args.audit)
     except OSError as exc:
         parser.error(f"{exc}. Check the profiler archives, EU5_RENDER_GAME_ROOT and src/stable.")
 
