@@ -20,7 +20,7 @@ For positive external demand, neutral class factors reproduce frozen beta T/B mu
 
 ## Native Fashion demand (2026-12-03)
 
-The user approved direct country modifiers for coffee, tea and tobacco. During an unresolved wave, the monthly country update sizes each good's modifier from the existing share of locations at heat 20 plus 1.5 times the share at heat 45. The modifier adds up to +250% pop demand and is removed when the wave cools or settles. Rejection adds −50% permanently, Obsession adds +100%, and Tradition ends the wave bonus. The monthly update also restores missing permanent modifiers for already settled saves. Zero-location cleanup removes wave modifiers and retains settled outcomes with their modifiers.
+The user approved direct country modifiers for coffee, tea and tobacco. During an unresolved wave, the monthly country update sizes each good's modifier from the existing share of locations at heat 20 plus 1.5 times the share at heat 45. The modifier adds up to +250% pop demand and is removed when the wave cools or settles. Rejection adds −50% demand permanently and Obsession adds +100%. Tradition leaves demand at baseline and grants only +5% stability investment efficiency. The country update also restores missing permanent modifiers for all three outcomes in settled saves. Zero-location cleanup removes wave modifiers and retains settled outcomes with their modifiers.
 
 Both substitution allocators use the shared market factors directly. The country refresh includes the native Fashion modifier through `sol_sub_external_<good>` after subtracting the previous SOL scale, then multiplies by the new price-substitution response subject to the existing dead zone.
 

@@ -441,7 +441,7 @@ def test_encoding_and_generated_contract():
         assert len(actions[hook]) == 1 and actions[hook][0][0] == "on_actions"
     text = "\n".join(all_text)
     assert not re.search(r"\.merchant_power_in_market\s*\(", text)
-    assert not re.search(r"\bsol_obs_\w*(?:wave_demand|outcome_demand|rejection_mod|obsession_mod)\w*", text)
+    assert not re.search(r"\bsol_obs_\w*(?:wave_demand|outcome_demand|rejection_mod|tradition_mod|obsession_mod)\w*", text)
     assert not re.search(r"\bglobal_(coffee|tea|tobacco)_pop_demand\b", text)
     registered = set(re.findall(r"set_local_variable\s*=\s*\{\s*name\s*=\s*(\w+)", text))
     cleaned = set(re.findall(r"remove_local_variable\s*=\s*(\w+)", text))

@@ -178,7 +178,9 @@ def country_cards(main_content):
     return [body for key, _, body in fields(main_content)["vbox"] if key == "situation_card_common"]
 
 
-RAW_CONDITION = re.compile(r"(?:^|\.)(?:has_(?:global_)?variable$|(?:global_)?var:|sol_obs_)")
+RAW_CONDITION = re.compile(
+    r"(?:^|\.)(?:has_(?:global_)?variable$|(?:global_)?var:|sol_obs_|country_named_script_value_equal)"
+)
 
 
 def assert_localized_conditions(nodes, triggers, descriptions, *, wrapped=False, negated=False):
@@ -251,6 +253,8 @@ def test_player_conditions_and_all_tooltip_keys(target):
     "NOT = { has_variable = sol_obs_outcome_tea }", "has_global_variable = sol_obs_sit_age_tea",
     "scope:actor ?= { sol_obs_display_policy_tea = 0 }", "global_var:sol_obs_sit_age_tea >= 240",
     "var:sol_obs_policy_tea ?= -1", "sol_obs_country_visible_tea = yes",
+    "trigger_if = { limit = { has_variable = sol_obs_outcome_tea } }",
+    "trigger_else = { country_named_script_value_equal = 0 }",
     "custom_tooltip = { text = a has_variable = x has_variable = y }",
     "custom_tooltip = { text = a AND = { has_variable = x has_variable = y } }",
     "NOT = { custom_tooltip = { text = a has_variable = x } }",
@@ -373,6 +377,14 @@ def test_native_game_concepts_and_links(target):
         assert "[societal_value|e]" in policy_desc and "0.10" in policy_desc
         terms = ("每月", "守旧", "创新") if language == "simp_chinese" else ("Each month", "Traditionalist", "Innovative")
         assert all(term in policy_desc for term in terms)
+        assert policy_desc.count("10%") == policy_desc.count("5%") == 2
+        for state in ("rejection", "obsession"):
+            desc = strings[f"game_concept_sol_obs_{state}_desc"]
+            assert all(term in desc for term in ("10%", "5%", "50%" if state == "rejection" else "100%"))
+        assert "5%" in strings["game_concept_sol_obs_tradition_desc"]
+        for good, name in (("coffee", "咖啡"), ("tea", "茶叶"), ("tobacco", "烟草")):
+            title = name + "传统" if language == "simp_chinese" else good.title() + " Tradition"
+            assert strings[f"STATIC_MODIFIER_NAME_sol_obs_{good}_tradition_mod"] == title
 
 
 @pytest.mark.slow
@@ -593,7 +605,7 @@ def test_generic_event_namespace_and_static_modifier_inventory(target):
         f"sol_obs_gen.{offset + number}" for offset in EVENT_OFFSETS.values() for number in range(1, 12)
     ]
     assert [key for key, _, _ in parse(read(target, EVENTS))] == ["namespace", "sol_obs_tea_pivot.1", "sol_obs_tea_pivot.2"]
-    suffixes = ("restrict", "promote", "wave_demand", "rejection", "obsession")
+    suffixes = ("restrict", "promote", "wave_demand", *MEDALLION_STATES)
     assert set(fields(parse(read(target, MODIFIERS)))) == {
         f"sol_obs_{good}_{suffix}_mod" for good in trial.GOODS for suffix in suffixes
     }
@@ -954,8 +966,11 @@ def test_situation_effects_and_localization_registrations(target):
             }}
             {ignore} = {{ custom_description = {{ text = {ignore} sol_obs_clear_policy_{good} = yes }} }}
         """)))
-    assert len(effects) == len(registrations) == 9
-    assert fields(effects) == expected
+    previews = {f"sol_obs_{good}_{state}_preview" for good in trial.GOODS for state in MEDALLION_STATES}
+    assert len(previews) == len(registrations) == 9
+    assert len(effects) == len(expected) + len(previews)
+    assert fields(effects).keys() == expected.keys() | previews
+    assert {key: body for key, _, body in effects if key not in previews} == expected
     assert fields(registrations).keys() == expected.keys()
 
     perspectives = {"global", "first", "third", "global_past", "first_past", "third_past"}
@@ -1185,25 +1200,33 @@ def test_actions_have_complete_registrations_and_localization(target):
                     args = fields(shape(node)[2])
                     if args.get("modifier") in policy_modifiers:
                         assert args.get("desc") == "sol_obs_policy_duration_desc", path
-    demand_modifiers = {
-        f"sol_obs_{good}_{suffix}_mod": {f"global_{good}_pop_demand": amount}
-        for good in trial.GOODS for suffix, amount in (("wave_demand", "1"), ("rejection", "-0.5"), ("obsession", "1.0"))
-    }
-    assert modifiers.keys() == policy_modifiers | demand_modifiers.keys()
+    wave_and_outcomes = {}
+    for good in trial.GOODS:
+        demand = f"global_{good}_pop_demand"
+        wave_and_outcomes[f"sol_obs_{good}_wave_demand_mod"] = {demand: "1"}
+        wave_and_outcomes[f"sol_obs_{good}_rejection_mod"] = {
+            demand: "-0.5", "cultural_tradition_modifier": "0.10", "global_institution_growth_modifier": "-0.05",
+        }
+        wave_and_outcomes[f"sol_obs_{good}_tradition_mod"] = {"stability_cost_efficiency": "0.05"}
+        wave_and_outcomes[f"sol_obs_{good}_obsession_mod"] = {
+            demand: "1.0", "global_institution_growth_modifier": "0.10", "cultural_tradition_modifier": "-0.05",
+        }
+    assert modifiers.keys() == policy_modifiers | wave_and_outcomes.keys()
     policy_drift = "societal_value_monthly_move"
     for key, definition in modifiers.items():
         props = fields(definition)
         assert fields(props.pop("game_data")) == {"category": "country"}
-        if key in demand_modifiers:
-            assert props == demand_modifiers[key]
+        if key in wave_and_outcomes:
+            assert props == wave_and_outcomes[key]
         else:
             good = key.split("_")[2]
             assert props == (
                 {f"sol_obs_{good}_spread_speed": "-0.35", f"sol_obs_{good}_stance_attitude": "-2.8",
-                 "import_efficiency": "-0.05", "stability_cost_efficiency": "-0.10",
+                 "import_efficiency": "-0.05", "stability_cost_efficiency": "0.10",
                  "monthly_towards_traditionalist": policy_drift} if key.endswith("_restrict_mod")
                 else {f"sol_obs_{good}_spread_speed": "0.35", f"sol_obs_{good}_stance_attitude": "2.6",
-                      "import_efficiency": "0.05", "monthly_towards_innovative": policy_drift}
+                      "import_efficiency": "0.05", "stability_cost_efficiency": "-0.10",
+                      "monthly_towards_innovative": policy_drift}
             )
     assert {key: fields(value) for key, value in prices.items()} == {
         "sol_obs_action_policy": {"political_influence": "20"},
@@ -1389,7 +1412,7 @@ def test_panels_use_native_read_only_widgets(target, good):
     assert f'texture = "gfx/interface/illustrations/situation/sol_obs_{good}.dds"' in source
 
 
-@pytest.mark.parametrize("target", ("stable",))
+@pytest.mark.parametrize("target", situations.TARGETS)
 @pytest.mark.parametrize("good", trial.GOODS)
 def test_observer_panel_uses_situation_scope_and_gates_country_bindings(target, good):
     source = read(target, f"in_game/gui/panels/situation/sol_obs_{good}.gui")
@@ -1419,7 +1442,10 @@ def test_observer_panel_uses_situation_scope_and_gates_country_bindings(target, 
 
     guarded = {id(node) for card in cards for node in walk(card)}
     unguarded = [node for node in walk(panel) if not node.is_block() and id(node) not in guarded]
-    player_scope = re.compile(r"\b(?:Get)?Player\s*\.\s*MakeScope\b")
+    player_scope = re.compile(r"\b(?:(?:Get)?Player\s*\.\s*MakeScope|PlayerScope\s*\.\s*Self)\b")
+    assert source.count("PlayerScope.Self") == 2 * len(MEDALLION_STATES)
+    assert source.count("ShowTriggerConditions(") == len(MEDALLION_STATES)
+    assert source.count("ShowScriptedEffect(") == len(MEDALLION_STATES)
     assert all(not player_scope.search(node.value) for node in unguarded)
     unguarded_loc_keys = {key for node in unguarded for key in re.findall(r"\b\w+\b", node.value)}
     situation_values = re.compile(r"SituationView\.GetActiveSituation\.GetSituation\.MakeScope\.ScriptValue\('(\w+)'\)")
@@ -1460,9 +1486,8 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
             ("SOL_OBS_TT_WORLD_LOCATIONS", display("world_hot20")),
         ), ()),
         "SOL_OBS_HDR_RESOLVED": ("sol_obs_wave", None, (), ("SOL_OBS_RESOLVED_TT", subsides)),
-        **{f"SOL_OBS_OUTCOME_{state.upper()}": ("sol_obs_outcome", None, (), (f"SOL_OBS_NODE_TT_{state.upper()}",))
-           for state in MEDALLION_STATES},
     }
+    medals = {f"SOL_OBS_OUTCOME_{state.upper()}": state.upper() for state in MEDALLION_STATES}
     prose_keys = {key for _, _, _, prose in expected.values() for key in prose}
     policy_prose = {f"sol_obs_{good}_{policy}_desc" for policy in POLICIES}
     for node in tooltips:
@@ -1471,6 +1496,30 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
         title = fields(tooltip["blockoverride:title_text"])["text"]
         content = tooltip["blockoverride:tooltip_content"]
         concept_link = fields(tooltip["blockoverride:concept_link"])["text"]
+        if title in medals:
+            state = medals.pop(title)
+            assert concept_link == "[sol_obs_outcome|e]"
+            assert "ScriptValue(" not in str(tooltip)
+            blocks = ("TooltipRequirementsList", "TooltipTextBlock", "TooltipTextBlock")
+            assert tuple(key for key, _, _ in content) == blocks
+            medal = f"sol_obs_{good}_{state.lower()}"
+            assert fields(content[0][2]) == {
+                "textcontext": f"[ShowTriggerConditions('{medal}_conditions', PlayerScope.Self)]",
+                "blockoverride:block_title": (("text", "=", "SOL_OBS_TT_SETTLEMENT"),),
+            }
+            assert fields(content[1][2]) == {
+                "blockoverride:block_title": (("text", "=", "SOL_OBS_TT_LASTING_EFFECT"),),
+                "blockoverride:text": (
+                    ("text", "=", f"[ShowScriptedEffect('{medal}_preview', PlayerScope.Self)]"),
+                    ("align", "=", "left|nobaseline"), ("max_width", "=", "400"),
+                ),
+            }
+            assert "maximumsize" not in str(content)
+            flavor = content[-1][2]
+            assert prose_key(flavor) == f"SOL_OBS_TT_{state}_FLAVOR"
+            assert fields(fields(flavor)["blockoverride:text"])["max_width"] == "400"
+            assert "blockoverride:block_title" not in fields(flavor)
+            continue
         if title == "SOL_OBS_TT_STANCE_TITLE":
             assert concept_link == "[sol_obs_stance|e]"
             assert tuple(key for key, _, _ in content) == ("TooltipStringPairList",) * 3 + ("TooltipTextBlock",)
@@ -1524,7 +1573,7 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
             left, right = (fields(cell) for _, _, cell in row)
             assert left == {"layoutpolicy_horizontal": "expanding", "autoresize": "no", "text": label}
             assert right == {"autoresize": "yes", "raw_text": value}
-    assert not expected and not policy_prose
+    assert not expected and not policy_prose and not medals
 
     for language, unit, period in (
         ("english", "years", "."),
@@ -1584,6 +1633,123 @@ def test_all_panel_tooltips_have_concept_subtitles_and_native_content(target, go
             assert not re.search(r"[\d%]", strings[desc])
         for key in prose_keys:
             assert strings[key].endswith(period) and "\\n" not in strings[key]
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("language", ("english", "simp_chinese"))
+def test_medallion_localization(target, language):
+    strings = localized(target, language)
+    zh = language == "simp_chinese"
+    assert strings.keys() == localized(target, "english" if zh else "simp_chinese").keys()
+    assert strings["SOL_OBS_TT_SETTLEMENT"] == ("定型条件" if zh else "Settlement Condition")
+    assert strings["SOL_OBS_TT_LASTING_EFFECT"] == ("长期效果" if zh else "Lasting Effect")
+    for state in MEDALLION_STATES:
+        flavor = strings[f"SOL_OBS_TT_{state.upper()}_FLAVOR"]
+        assert flavor.endswith("。" if zh else ".") and "\\n" not in flavor
+        assert "[" not in flavor and "$" not in flavor
+    assert not any(re.match(r"SOL_OBS_(?:NODE_TT_|TT_OUTCOME_|TT_(REJECTION|TRADITION|OBSESSION)_(CONDITION|EFFECT))",
+                            key) for key in strings)
+    # Bidirectional check for all situation requirements and custom effect lines.
+    scripts = "\n".join(read(target, path) for path in (TRIGGERS, SITUATION_EFFECTS, ACTIONS, SITUATIONS))
+    labels = set(re.findall(r"custom_tooltip\s*=\s*(?:\{\s*text\s*=\s*)?(\w+)", scripts))
+    owned = {key for key in strings if key.startswith("sol_obs_") and ("_requires_" in key or key.endswith("_tt"))}
+    assert labels <= strings.keys() | localized(target, language, "SOL_obs").keys()
+    assert {key for key in labels if key.startswith("sol_obs_")} == owned
+    for key in owned:
+        assert bool(re.search(r"[\u4e00-\u9fff]", strings[key])) == zh
+        assert not re.search(r"has_(?:global_)?variable|var:|country_named_script_value_equal", strings[key])
+    assert strings.keys().isdisjoint({
+        "sol_obs_wave_bonus_ends_tt", "sol_obs_no_permanent_modifier_tt",
+        "sol_obs_policy_ends_and_locks_tt", "sol_obs_legacy_eligible_tt",
+    })
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_medallion_previews_match_resolver(target, good):
+    mirror = situation_mirror(target)
+    runtime = mirror.effects[f"sol_obs_apply_outcome_demand_{good}"]
+    additions = {fields(body)["limit"][0]: fields(body)["add_country_modifier"]
+                 for _, _, body in runtime if "add_country_modifier" in fields(body)}
+    assert set(additions) == {(f"var:sol_obs_outcome_{good}", "=", code) for code in ("-1", "0", "1")}
+    for code, state in enumerate(MEDALLION_STATES, -1):
+        modifier = f"sol_obs_{good}_{state}_mod"
+        actual = additions[(f"var:sol_obs_outcome_{good}", "=", str(code))]
+        assert fields(actual) == {"modifier": modifier, "years": "-1", "mode": "add_and_extend"}
+        assert modifier in mirror.static_modifiers
+        assert mirror.effects[f"sol_obs_{good}_{state}_preview"] == (
+            ("show_as_tooltip", "=", (("add_country_modifier", "=", actual),)),
+        )
+
+
+@pytest.mark.parametrize("target", situations.TARGETS)
+@pytest.mark.parametrize("good", trial.GOODS)
+def test_medallion_conditions_match_settlement_snapshot(target, good):
+    mirror = situation_mirror(target)
+    triggers = parse(read(target, TRIGGERS))
+    assert len(triggers) == len(fields(triggers)) == 12
+    branches = {}
+    for code, state in enumerate(MEDALLION_STATES, -1):
+        trigger = mirror.triggers[f"sol_obs_{good}_{state}_conditions"]
+        assert_localized_conditions(trigger, mirror.triggers, {})
+        settled, pending = trigger
+        assert settled[:2] == ("trigger_if", "=") and pending[:2] == ("trigger_else", "=")
+        limit, status = settled[2]
+        assert limit[:2] == ("limit", "=") and status[:2] == ("custom_tooltip", "=")
+        assert fields(status[2])["text"] == f"sol_obs_{good}_requires_settled_{state}"
+        rows = pending[2]
+        if code == 0:
+            assert rows[-1][:2] == ("OR", "=")
+            rows = rows[:-1] + rows[-1][2]
+            names = ("unsettled", "seen", "cooled", "above_rejection", "below_obsession", "elapsed", "ended")
+        else:
+            names = ("unsettled", state)
+        assert all(row[:2] == ("custom_tooltip", "=") for row in rows)
+        assert [fields(row[2])["text"] for row in rows] == [f"sol_obs_{good}_requires_{key}" for key in names]
+        assert rows[0][2][1:] == parse(f"NOT = {{ has_variable = sol_obs_outcome_{good} }}")
+        branches[code] = (limit[2], (status,), pending[2])
+
+    # Run the emitted settlement gate at the same instant as the tooltip, after
+    # recognition, the quarterly counter increment and any stance drift.
+    resolver = f"sol_obs_resolve_outcome_{good}"
+    landed = fields(mirror.effects[f"sol_obs_update_country_{good}"])["else"]
+    gate, = (body for key, _, body in landed if key == "if" and
+             any(k == "if" and resolver in fields(branch) for k, _, branch in body))
+    decisions = tuple(node for node in gate if node[0] == "limit" or resolver in fields(node[2]))
+    assert [key for key, _, _ in decisions] == ["limit", "if", "else_if"]
+    outcome = f"sol_obs_outcome_{good}"
+    ended_key = f"sol_obs_sit_ended_{good}"
+    for stored, stance, seen, hot, months, ended in product(
+            (None, -1, 0, 1), (-101, -100, -99.99, 0, 99.99, 100, 101),
+            (False, True), (0, 1), (23, 24, 25), (False, True)):
+        country, _ = mirror_country([0], [0])
+        country.variables.update({f"sol_obs_stance_{good}": stance, f"sol_obs_hot20_{good}": hot,
+                                  f"sol_obs_wave_months_{good}": months})
+        if stored is not None:
+            country.variables[outcome] = stored
+        if seen:
+            country.variables[f"sol_obs_wave_seen_{good}"] = 1
+        if ended:
+            mirror.globals[ended_key] = 1
+        else:
+            mirror.globals.pop(ended_key, None)
+        passed = []
+        for code, (limit, settled, pending) in branches.items():
+            is_settled = mirror.conditions(limit, country, None)
+            assert is_settled == (stored is not None)
+            if mirror.conditions(settled if is_settled else pending, country, None):
+                passed.append(code)
+        mirror.run((("if", "=", decisions),), country, None)
+        expected = stored
+        if expected is None:
+            if stance <= -100:
+                expected = -1
+            elif stance >= 100:
+                expected = 1
+            elif seen and hot <= 0 and (months >= 24 or ended):
+                expected = 0
+        assert country.variables.get(outcome) == expected
+        assert passed == ([] if expected is None else [expected]), (stored, stance, seen, hot, months, ended)
 
 
 @pytest.mark.parametrize("target", ("stable",))
@@ -1853,7 +2019,7 @@ def test_stance_track_layers_bipolar_bars_behind_medallions(target, good):
         assert title_icon["texture"] == texture
         assert fields(tooltip["blockoverride:title_text"])["text"] == f"SOL_OBS_OUTCOME_{state.upper()}"
         assert prose_key(fields(tooltip["blockoverride:tooltip_content"])["TooltipTextBlock"]) == (
-            f"SOL_OBS_NODE_TT_{state.upper()}"
+            f"SOL_OBS_TT_{state.upper()}_FLAVOR"
         )
         for offset, (state_suffix, style, condition, icons) in enumerate((
             ("active", color, active, ["icon"] * 3),
@@ -2021,13 +2187,14 @@ def test_global_wave_ends_after_consecutive_quiet_months_and_resolves_stragglers
     assert mirror.conditions(outcome_trigger, world, None)
     mirror.run(situation["on_ended"], world, None)
     assert country.variables[f"sol_obs_outcome_{good}"] == 0
-    assert policy not in country.variables and not country.modifiers
+    assert policy not in country.variables and country.modifiers == {f"sol_obs_{good}_tradition_mod": 1}
     assert f"sol_obs_outcome_{good}" not in never_latched.variables
     assert policy not in never_latched.variables and not never_latched.modifiers
     assert f"sol_obs_outcome_{good}" not in warm.variables
     warm.variables[f"sol_obs_hot20_{good}"] = 0
     mirror.effect(f"sol_obs_update_country_{good}", warm)
     assert warm.variables[f"sol_obs_outcome_{good}"] == 0
+    assert warm.modifiers == country.modifiers
     assert settled.variables[f"sol_obs_outcome_{good}"] == 1
     assert settled.modifiers == permanent
     mirror.globals[hot] = 1
@@ -2289,7 +2456,7 @@ def test_settled_country_update_scrubs_copied_state_with_heat(good, outcome_mont
         country.variables[f"sol_obs_outcome_month_{good}"] = outcome_month
     mirror.globals["sol_obs_month"] = 21
     mirror.effect("sol_obs_update_country", country)
-    assert policy not in country.variables and not country.modifiers
+    assert policy not in country.variables and country.modifiers == {f"sol_obs_{good}_tradition_mod": 1}
     assert country.variables[f"sol_obs_outcome_{good}"] == 0
     assert country.variables.get(f"sol_obs_outcome_month_{good}") == outcome_month
 

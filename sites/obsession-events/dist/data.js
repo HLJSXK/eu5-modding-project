@@ -14343,7 +14343,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_tea_pivot.1 days = 1 }",
           "source_file": "src/stable/in_game/common/scripted_effects/SOL_obs_effects.txt",
-          "line_number": 2204,
+          "line_number": 2237,
           "conditions": [
             {
               "zh": "主导饮品 = 咖啡",
@@ -14668,7 +14668,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
           },
           "dispatch": "trigger_event_non_silently = { id = sol_obs_tea_pivot.2 days = 1 }",
           "source_file": "src/stable/in_game/common/scripted_effects/SOL_obs_effects.txt",
-          "line_number": 1828,
+          "line_number": 1861,
           "conditions": [
             {
               "zh": "主导饮品 = 茶",
@@ -14953,14 +14953,14 @@ window.SOL_OBSESSION_EVENTS_DATA = {
       "stats": [
         "sol_obs_coffee_spread_speed = -0.35",
         "sol_obs_coffee_stance_attitude = -2.8",
+        "stability_cost_efficiency = 0.10",
         "import_efficiency = -0.05",
-        "stability_cost_efficiency = -0.10",
         "monthly_towards_traditionalist = societal_value_monthly_move"
       ],
       "constants": {
         "societal_value_monthly_move": "0.1"
       },
-      "raw": "sol_obs_coffee_restrict_mod = {\n    game_data = { category = country }\n    sol_obs_coffee_spread_speed = -0.35\n    sol_obs_coffee_stance_attitude = -2.8\n    import_efficiency = -0.05\n    stability_cost_efficiency = -0.10\n    monthly_towards_traditionalist = societal_value_monthly_move\n}",
+      "raw": "sol_obs_coffee_restrict_mod = {\n    game_data = { category = country }\n    sol_obs_coffee_spread_speed = -0.35\n    sol_obs_coffee_stance_attitude = -2.8\n    stability_cost_efficiency = 0.10\n    import_efficiency = -0.05\n    monthly_towards_traditionalist = societal_value_monthly_move\n}",
       "linked": [],
       "source_file": "src/stable/main_menu/common/static_modifiers/SOL_obs_modifiers.txt",
       "line_number": 2
@@ -14978,12 +14978,13 @@ window.SOL_OBSESSION_EVENTS_DATA = {
         "sol_obs_coffee_spread_speed = 0.35",
         "sol_obs_coffee_stance_attitude = 2.6",
         "import_efficiency = 0.05",
+        "stability_cost_efficiency = -0.10",
         "monthly_towards_innovative = societal_value_monthly_move"
       ],
       "constants": {
         "societal_value_monthly_move": "0.1"
       },
-      "raw": "sol_obs_coffee_promote_mod = {\n    game_data = { category = country }\n    sol_obs_coffee_spread_speed = 0.35\n    sol_obs_coffee_stance_attitude = 2.6\n    import_efficiency = 0.05\n    monthly_towards_innovative = societal_value_monthly_move\n}",
+      "raw": "sol_obs_coffee_promote_mod = {\n    game_data = { category = country }\n    sol_obs_coffee_spread_speed = 0.35\n    sol_obs_coffee_stance_attitude = 2.6\n    import_efficiency = 0.05\n    stability_cost_efficiency = -0.10\n    monthly_towards_innovative = societal_value_monthly_move\n}",
       "linked": [],
       "source_file": "src/stable/main_menu/common/static_modifiers/SOL_obs_modifiers.txt",
       "line_number": 11
@@ -15018,17 +15019,17 @@ window.SOL_OBSESSION_EVENTS_DATA = {
       "stats": [
         "sol_obs_tea_spread_speed = -0.35",
         "sol_obs_tea_stance_attitude = -2.8",
+        "stability_cost_efficiency = 0.10",
         "import_efficiency = -0.05",
-        "stability_cost_efficiency = -0.10",
         "monthly_towards_traditionalist = societal_value_monthly_move"
       ],
       "constants": {
         "societal_value_monthly_move": "0.1"
       },
-      "raw": "sol_obs_tea_restrict_mod = {\n    game_data = { category = country }\n    sol_obs_tea_spread_speed = -0.35\n    sol_obs_tea_stance_attitude = -2.8\n    import_efficiency = -0.05\n    stability_cost_efficiency = -0.10\n    monthly_towards_traditionalist = societal_value_monthly_move\n}",
+      "raw": "sol_obs_tea_restrict_mod = {\n    game_data = { category = country }\n    sol_obs_tea_spread_speed = -0.35\n    sol_obs_tea_stance_attitude = -2.8\n    stability_cost_efficiency = 0.10\n    import_efficiency = -0.05\n    monthly_towards_traditionalist = societal_value_monthly_move\n}",
       "linked": [],
       "source_file": "src/stable/main_menu/common/static_modifiers/SOL_obs_modifiers.txt",
-      "line_number": 19
+      "line_number": 20
     },
     "sol_obs_tea_promote_mod": {
       "kind": "modifier",
@@ -15043,15 +15044,16 @@ window.SOL_OBSESSION_EVENTS_DATA = {
         "sol_obs_tea_spread_speed = 0.35",
         "sol_obs_tea_stance_attitude = 2.6",
         "import_efficiency = 0.05",
+        "stability_cost_efficiency = -0.10",
         "monthly_towards_innovative = societal_value_monthly_move"
       ],
       "constants": {
         "societal_value_monthly_move": "0.1"
       },
-      "raw": "sol_obs_tea_promote_mod = {\n    game_data = { category = country }\n    sol_obs_tea_spread_speed = 0.35\n    sol_obs_tea_stance_attitude = 2.6\n    import_efficiency = 0.05\n    monthly_towards_innovative = societal_value_monthly_move\n}",
+      "raw": "sol_obs_tea_promote_mod = {\n    game_data = { category = country }\n    sol_obs_tea_spread_speed = 0.35\n    sol_obs_tea_stance_attitude = 2.6\n    import_efficiency = 0.05\n    stability_cost_efficiency = -0.10\n    monthly_towards_innovative = societal_value_monthly_move\n}",
       "linked": [],
       "source_file": "src/stable/main_menu/common/static_modifiers/SOL_obs_modifiers.txt",
-      "line_number": 28
+      "line_number": 29
     },
     "sol_obs_tea_market_surge": {
       "kind": "demand",
@@ -15083,17 +15085,17 @@ window.SOL_OBSESSION_EVENTS_DATA = {
       "stats": [
         "sol_obs_tobacco_spread_speed = -0.35",
         "sol_obs_tobacco_stance_attitude = -2.8",
+        "stability_cost_efficiency = 0.10",
         "import_efficiency = -0.05",
-        "stability_cost_efficiency = -0.10",
         "monthly_towards_traditionalist = societal_value_monthly_move"
       ],
       "constants": {
         "societal_value_monthly_move": "0.1"
       },
-      "raw": "sol_obs_tobacco_restrict_mod = {\n    game_data = { category = country }\n    sol_obs_tobacco_spread_speed = -0.35\n    sol_obs_tobacco_stance_attitude = -2.8\n    import_efficiency = -0.05\n    stability_cost_efficiency = -0.10\n    monthly_towards_traditionalist = societal_value_monthly_move\n}",
+      "raw": "sol_obs_tobacco_restrict_mod = {\n    game_data = { category = country }\n    sol_obs_tobacco_spread_speed = -0.35\n    sol_obs_tobacco_stance_attitude = -2.8\n    stability_cost_efficiency = 0.10\n    import_efficiency = -0.05\n    monthly_towards_traditionalist = societal_value_monthly_move\n}",
       "linked": [],
       "source_file": "src/stable/main_menu/common/static_modifiers/SOL_obs_modifiers.txt",
-      "line_number": 36
+      "line_number": 38
     },
     "sol_obs_tobacco_promote_mod": {
       "kind": "modifier",
@@ -15108,15 +15110,16 @@ window.SOL_OBSESSION_EVENTS_DATA = {
         "sol_obs_tobacco_spread_speed = 0.35",
         "sol_obs_tobacco_stance_attitude = 2.6",
         "import_efficiency = 0.05",
+        "stability_cost_efficiency = -0.10",
         "monthly_towards_innovative = societal_value_monthly_move"
       ],
       "constants": {
         "societal_value_monthly_move": "0.1"
       },
-      "raw": "sol_obs_tobacco_promote_mod = {\n    game_data = { category = country }\n    sol_obs_tobacco_spread_speed = 0.35\n    sol_obs_tobacco_stance_attitude = 2.6\n    import_efficiency = 0.05\n    monthly_towards_innovative = societal_value_monthly_move\n}",
+      "raw": "sol_obs_tobacco_promote_mod = {\n    game_data = { category = country }\n    sol_obs_tobacco_spread_speed = 0.35\n    sol_obs_tobacco_stance_attitude = 2.6\n    import_efficiency = 0.05\n    stability_cost_efficiency = -0.10\n    monthly_towards_innovative = societal_value_monthly_move\n}",
       "linked": [],
       "source_file": "src/stable/main_menu/common/static_modifiers/SOL_obs_modifiers.txt",
-      "line_number": 45
+      "line_number": 47
     },
     "sol_obs_tobacco_market_surge": {
       "kind": "demand",
@@ -15612,13 +15615,15 @@ window.SOL_OBSESSION_EVENTS_DATA = {
         "en": "Tobacco Rejection"
       },
       "stats": [
-        "global_tobacco_pop_demand = -0.5"
+        "global_tobacco_pop_demand = -0.5",
+        "cultural_tradition_modifier = 0.10",
+        "global_institution_growth_modifier = -0.05"
       ],
       "constants": {},
-      "raw": "sol_obs_tobacco_rejection_mod = {\n    game_data = { category = country }\n    global_tobacco_pop_demand = -0.5\n}",
+      "raw": "sol_obs_tobacco_rejection_mod = {\n    game_data = { category = country }\n    global_tobacco_pop_demand = -0.5\n    cultural_tradition_modifier = 0.10\n    global_institution_growth_modifier = -0.05\n}",
       "linked": [],
       "source_file": "src/stable/main_menu/common/static_modifiers/SOL_obs_modifiers.txt",
-      "line_number": 88
+      "line_number": 109
     }
   },
   "scripts": {
@@ -15685,7 +15690,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
         }
       ],
       "source_file": "src/stable/in_game/common/scripted_effects/SOL_obs_effects.txt",
-      "line_number": 1473
+      "line_number": 1506
     },
     "sol_obs_commit_heat_coffee": {
       "raw": "sol_obs_commit_heat_coffee = {\n    set_local_variable = { name = sol_obs_old_x value = { value = sol_obs_x_coffee } }\n    if = {\n        limit = {\n            local_var:sol_obs_old_x < 20 $heat$ >= 20\n        }\n        owner ?= {\n            set_variable = { name = sol_obs_hot20_coffee value = { value = sol_obs_hot20_coffee add = 1 } }\n        }\n    }\n    else_if = {\n        limit = {\n            local_var:sol_obs_old_x >= 20 $heat$ < 20\n        }\n        owner ?= {\n            set_variable = { name = sol_obs_hot20_coffee value = { value = sol_obs_hot20_coffee subtract = 1 min = 0 } }\n        }\n    }\n    if = {\n        limit = {\n            local_var:sol_obs_old_x < 45 $heat$ >= 45\n        }\n        owner ?= {\n            set_variable = { name = sol_obs_hot45_coffee value = { value = sol_obs_hot45_coffee add = 1 } }\n        }\n    }\n    else_if = {\n        limit = {\n            local_var:sol_obs_old_x >= 45 $heat$ < 45\n        }\n        owner ?= {\n            set_variable = { name = sol_obs_hot45_coffee value = { value = sol_obs_hot45_coffee subtract = 1 min = 0 } }\n        }\n    }\n    if = {\n        limit = {\n            $heat$ < 0.005\n        }\n        if = {\n            limit = {\n                has_variable = sol_obs_x_coffee\n            }\n            remove_variable = sol_obs_x_coffee\n            if = {\n                limit = {\n                    has_variable = sol_obs_spread_done_coffee\n                }\n                remove_variable = sol_obs_spread_done_coffee\n            }\n            remove_list_global_variable = { name = sol_obs_active_coffee target = this }\n        }\n    }\n    else = {\n        set_variable = { name = sol_obs_x_coffee value = { value = $heat$ } }\n    }\n    remove_local_variable = sol_obs_old_x\n}",
@@ -15751,7 +15756,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
         }
       ],
       "source_file": "src/stable/in_game/common/scripted_effects/SOL_obs_effects.txt",
-      "line_number": 3080
+      "line_number": 3113
     },
     "sol_obs_commit_heat_tea": {
       "raw": "sol_obs_commit_heat_tea = {\n    set_local_variable = { name = sol_obs_old_x value = { value = sol_obs_x_tea } }\n    if = {\n        limit = {\n            local_var:sol_obs_old_x < 20 $heat$ >= 20\n        }\n        owner ?= {\n            set_variable = { name = sol_obs_hot20_tea value = { value = sol_obs_hot20_tea add = 1 } }\n        }\n    }\n    else_if = {\n        limit = {\n            local_var:sol_obs_old_x >= 20 $heat$ < 20\n        }\n        owner ?= {\n            set_variable = { name = sol_obs_hot20_tea value = { value = sol_obs_hot20_tea subtract = 1 min = 0 } }\n        }\n    }\n    if = {\n        limit = {\n            local_var:sol_obs_old_x < 45 $heat$ >= 45\n        }\n        owner ?= {\n            set_variable = { name = sol_obs_hot45_tea value = { value = sol_obs_hot45_tea add = 1 } }\n        }\n    }\n    else_if = {\n        limit = {\n            local_var:sol_obs_old_x >= 45 $heat$ < 45\n        }\n        owner ?= {\n            set_variable = { name = sol_obs_hot45_tea value = { value = sol_obs_hot45_tea subtract = 1 min = 0 } }\n        }\n    }\n    if = {\n        limit = {\n            $heat$ < 0.005\n        }\n        if = {\n            limit = {\n                has_variable = sol_obs_x_tea\n            }\n            remove_variable = sol_obs_x_tea\n            if = {\n                limit = {\n                    has_variable = sol_obs_spread_done_tea\n                }\n                remove_variable = sol_obs_spread_done_tea\n            }\n            remove_list_global_variable = { name = sol_obs_active_tea target = this }\n        }\n    }\n    else = {\n        set_variable = { name = sol_obs_x_tea value = { value = $heat$ } }\n    }\n    remove_local_variable = sol_obs_old_x\n}",
@@ -15817,7 +15822,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
         }
       ],
       "source_file": "src/stable/in_game/common/scripted_effects/SOL_obs_effects.txt",
-      "line_number": 3675
+      "line_number": 3708
     },
     "sol_obs_change_stance_tea": {
       "raw": "sol_obs_change_stance_tea = {\n    custom_description = {\n        text = sol_obs_change_stance_tea\n        value = $value$\n        if = {\n            limit = {\n                NOT = { has_variable = sol_obs_outcome_tea }\n            }\n            set_variable = { name = sol_obs_stance_tea value = { value = sol_obs_stance_tea add = $value$ min = -100 max = 100 } }\n        }\n    }\n}",
@@ -15916,7 +15921,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
         }
       ],
       "source_file": "src/stable/in_game/common/scripted_effects/SOL_obs_effects.txt",
-      "line_number": 1581
+      "line_number": 1614
     },
     "sol_obs_pulse_capital_coffee": {
       "raw": "sol_obs_pulse_capital_coffee = {\n    custom_description = {\n        text = sol_obs_pulse_capital_coffee\n        value = $value$\n        capital ?= {\n            set_local_variable = { name = sol_obs_dose value = $value$ }\n            sol_obs_pulse_coffee = yes\n            remove_local_variable = sol_obs_dose\n        }\n    }\n}",
@@ -15944,7 +15949,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
       "refs": [],
       "variables": [],
       "source_file": "src/stable/in_game/common/scripted_effects/SOL_obs_effects.txt",
-      "line_number": 3224
+      "line_number": 3257
     },
     "change_gold_effect": {
       "raw": "TRY_REPLACE:change_gold_effect = {\n    add_gold = {\n        value = 1\n        multiply = $scale$\n\n        add = {\n            value = monthly_income_trade_and_tax\n            multiply = $scale$\n        }\n        if = {\n            limit = {\n                $scale$ >  0\n            }\n            min = {\n                value = $scale$\n            }\n            max = {\n                value = 1000 # Vanilla: 10,000 (in R.P, this was 50)\n                multiply = $scale$\n            }\n\n        }\n\n        if = {\n            limit = {\n                $scale$ < 0\n            }\n            max = {\n                value = $scale$\n            }\n            min = {\n                value = 1000 # Vanilla: 10,000 (in R.P, this was 50)\n                multiply = $scale$\n            }\n\n        }\n    }\n}",
@@ -16027,7 +16032,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
       "refs": [],
       "variables": [],
       "source_file": "src/stable/in_game/common/scripted_effects/SOL_obs_effects.txt",
-      "line_number": 3819
+      "line_number": 3852
     },
     "sol_obs_switch_policy_ignore_tea": {
       "raw": "sol_obs_switch_policy_ignore_tea = {\n    custom_description = {\n        text = sol_obs_switch_policy_ignore_tea\n        sol_obs_clear_policy_tea = yes\n    }\n}",
@@ -16074,7 +16079,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
         }
       ],
       "source_file": "src/stable/in_game/common/scripted_effects/SOL_obs_effects.txt",
-      "line_number": 1224
+      "line_number": 1235
     },
     "sol_obs_pulse_capital_tobacco": {
       "raw": "sol_obs_pulse_capital_tobacco = {\n    custom_description = {\n        text = sol_obs_pulse_capital_tobacco\n        value = $value$\n        capital ?= {\n            set_local_variable = { name = sol_obs_dose value = $value$ }\n            sol_obs_pulse_tobacco = yes\n            remove_local_variable = sol_obs_dose\n        }\n    }\n}",
@@ -16102,7 +16107,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
       "refs": [],
       "variables": [],
       "source_file": "src/stable/in_game/common/scripted_effects/SOL_obs_effects.txt",
-      "line_number": 4482
+      "line_number": 4515
     },
     "sol_obs_commit_heat_tobacco": {
       "raw": "sol_obs_commit_heat_tobacco = {\n    set_local_variable = { name = sol_obs_old_x value = { value = sol_obs_x_tobacco } }\n    if = {\n        limit = {\n            local_var:sol_obs_old_x < 20 $heat$ >= 20\n        }\n        owner ?= {\n            set_variable = { name = sol_obs_hot20_tobacco value = { value = sol_obs_hot20_tobacco add = 1 } }\n        }\n    }\n    else_if = {\n        limit = {\n            local_var:sol_obs_old_x >= 20 $heat$ < 20\n        }\n        owner ?= {\n            set_variable = { name = sol_obs_hot20_tobacco value = { value = sol_obs_hot20_tobacco subtract = 1 min = 0 } }\n        }\n    }\n    if = {\n        limit = {\n            local_var:sol_obs_old_x < 45 $heat$ >= 45\n        }\n        owner ?= {\n            set_variable = { name = sol_obs_hot45_tobacco value = { value = sol_obs_hot45_tobacco add = 1 } }\n        }\n    }\n    else_if = {\n        limit = {\n            local_var:sol_obs_old_x >= 45 $heat$ < 45\n        }\n        owner ?= {\n            set_variable = { name = sol_obs_hot45_tobacco value = { value = sol_obs_hot45_tobacco subtract = 1 min = 0 } }\n        }\n    }\n    if = {\n        limit = {\n            $heat$ < 0.005\n        }\n        if = {\n            limit = {\n                has_variable = sol_obs_x_tobacco\n            }\n            remove_variable = sol_obs_x_tobacco\n            if = {\n                limit = {\n                    has_variable = sol_obs_spread_done_tobacco\n                }\n                remove_variable = sol_obs_spread_done_tobacco\n            }\n            remove_list_global_variable = { name = sol_obs_active_tobacco target = this }\n        }\n    }\n    else = {\n        set_variable = { name = sol_obs_x_tobacco value = { value = $heat$ } }\n    }\n    remove_local_variable = sol_obs_old_x\n}",
@@ -16168,7 +16173,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
         }
       ],
       "source_file": "src/stable/in_game/common/scripted_effects/SOL_obs_effects.txt",
-      "line_number": 4338
+      "line_number": 4371
     },
     "sol_obs_change_stance_tobacco": {
       "raw": "sol_obs_change_stance_tobacco = {\n    custom_description = {\n        text = sol_obs_change_stance_tobacco\n        value = $value$\n        if = {\n            limit = {\n                NOT = { has_variable = sol_obs_outcome_tobacco }\n            }\n            set_variable = { name = sol_obs_stance_tobacco value = { value = sol_obs_stance_tobacco add = $value$ min = -100 max = 100 } }\n        }\n    }\n}",
@@ -16232,7 +16237,7 @@ window.SOL_OBSESSION_EVENTS_DATA = {
         }
       ],
       "source_file": "src/stable/in_game/common/scripted_effects/SOL_obs_effects.txt",
-      "line_number": 1368
+      "line_number": 1390
     },
     "sol_obs_shift_catholic_coffee_stance": {
       "raw": "sol_obs_shift_catholic_coffee_stance = {\n    custom_description = {\n        text = sol_obs_shift_catholic_coffee_stance\n        value = $value$\n        every_country = {\n            limit = {\n                religion = religion:catholic\n                NOT = { has_variable = sol_obs_outcome_coffee }\n            }\n            sol_obs_change_stance_coffee = { value = $value$ }\n        }\n    }\n}",

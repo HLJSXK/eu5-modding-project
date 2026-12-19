@@ -11,7 +11,7 @@ from gen_sol_obsession_trial import (
     DRINKS, GOODS, LOCAL_WAVE_MONTHS, POLICY_CODES, POLICY_SPREAD_DELTAS, ROOT, STANCE_THRESHOLD,
     PIVOT_EVENTS, PIVOT_NAMESPACE, WORLD_COUNTERS, block, change, clear_wave_demand, fallback_value, heat_map,
     inline, inline_args, invoke, local_cleanup, obs, policy_branches, set_, stance_shift, tobacco_bootstrap_demand,
-    unresolved, when,
+    OUTCOMES, OUTCOME_CODES, WAVE_DEMAND, modifier_id, permanent_outcome_effect, settlement_checks, unresolved, when,
 )
 import sol_obsession_art as art
 import sol_obsession_generic_events as generic_events
@@ -85,7 +85,7 @@ class Policy:
 
 
 POLICIES = (
-    Policy("restrict", ("import_efficiency = -0.05", "stability_cost_efficiency = -0.10",
+    Policy("restrict", ("stability_cost_efficiency = 0.10", "import_efficiency = -0.05",
                         "monthly_towards_traditionalist = societal_value_monthly_move"),
            ("Restrict", "严管"),
            ("Restrict {good} Consumption", "限制{good}消费"),
@@ -98,7 +98,7 @@ POLICIES = (
            ("Let local tastes decide whether {good} catches on.",
             "{good}能否流行，就看当地人的喜好。"),
            ("We have ended our policy on {good}.", "我们已结束当前的{good}政策。")),
-    Policy("promote", ("import_efficiency = 0.05",
+    Policy("promote", ("import_efficiency = 0.05", "stability_cost_efficiency = -0.10",
                        "monthly_towards_innovative = societal_value_monthly_move"),
            ("Promote", "促进"),
            ("Promote {good} Consumption", "推广{good}消费"),
@@ -160,29 +160,35 @@ CONCEPTS = {
     ),
     "sol_obs_rejection": (
         art.CONCEPT_TEXTURES["rejection"], ("Rejection", "排斥"),
-        ("Immediately locked when [sol_obs_stance|e] reaches −100. Applies a permanent −50% pop demand modifier.",
-         "[sol_obs_stance|e]达到−100时立即锁定。该商品获得永久的人口需求 −50% 修正。"),
+        ("At −100 [sol_obs_stance|e], the country permanently rejects the good. Pop demand for it falls by 50%, "
+         "cultural tradition rises by 10%, and institution growth slows by 5%.",
+         "[sol_obs_stance|e]达到−100时，排斥永久定型。全国人口对该商品的需求降低50%，文化传统提高10%，思潮增长减慢5%。"),
     ),
     "sol_obs_tradition": (
         art.CONCEPT_TEXTURES["tradition"], ("Tradition", "传统"),
-        ("The starting and default [sol_obs_outcome|e]. If the domestic [sol_obs_wave|e] subsides before "
-         "[sol_obs_stance|e] reaches ±100, the wave's pop demand bonus ends.",
-         "初始及默认的[sol_obs_outcome|e]。若本国[sol_obs_wave|e]在[sol_obs_stance|e]达到±100前消退，"
-         "该商品的热潮人口需求加成结束。"),
+        ("If the domestic [sol_obs_wave|e] subsides while [sol_obs_stance|e] is between −100 and +100, "
+         "the fashion can become a tradition. Once settled, the wave's demand bonus ends and "
+         "[stability_investment|e] efficiency permanently rises by 5%.",
+         "本国[sol_obs_wave|e]消退时，若[sol_obs_stance|e]仍在−100与+100之间，风尚就可能成为传统。"
+         "定型后，热潮带来的人口需求加成结束，[stability_investment|e]的维稳效率永久提高5%。"),
     ),
     "sol_obs_obsession": (
         art.CONCEPT_TEXTURES["obsession"], ("Obsession", "痴迷"),
-        ("Immediately locked when [sol_obs_stance|e] reaches +100. Applies a permanent +100% pop demand modifier.",
-         "[sol_obs_stance|e]达到+100时立即锁定。该商品获得永久的人口需求 +100% 修正。"),
+        ("At +100 [sol_obs_stance|e], the country becomes permanently obsessed with the good. Pop demand for it "
+         "rises by 100%, institution growth accelerates by 10%, and cultural tradition falls by 5%.",
+         "[sol_obs_stance|e]达到+100时，痴迷永久定型。全国人口对该商品的需求提高100%，思潮增长加快10%，文化传统降低5%。"),
     ),
     "sol_obs_policy": (
         art.CONCEPT_TEXTURES["policy"], ("Fashion Policy", "风尚政策"),
         ("A country can Restrict, Ignore, or Promote a fashion. It starts at Ignore, and each switch costs "
-         "20 [political_influence|e]. Active policies shift unsettled [sol_obs_stance|e], change domestic spread, "
-         "and affect [import_efficiency|e] and [stability_investment|e] efficiency. "
+         "20 [political_influence|e]. Until the policy changes, the outcome settles or the situation ends, "
+         "Restrict slows spread, shifts [sol_obs_stance|e] toward rejection, raises [stability_investment|e] "
+         "efficiency by 10% and lowers [import_efficiency|e] by 5%. Promote speeds up spread, shifts stance "
+         "toward obsession, raises import efficiency by 5% and lowers stability investment efficiency by 10%. "
          "Each month, [societal_value|e]s shift by 0.10 toward Traditionalist under Restrict or toward Innovative under Promote.",
          "国家可选择严管、忽视或促进，初始为忽视。每次切换消耗20点[political_influence|e]。"
-         "生效的政策会改变尚未定型的[sol_obs_stance|e]、国内传播速度、[import_efficiency|e]及[stability_investment|e]的维稳效率。"
+         "严管减缓传播，使[sol_obs_stance|e]偏向排斥，[stability_investment|e]的维稳效率提高10%，[import_efficiency|e]降低5%。"
+         "促进加快传播，使立场偏向痴迷，进口效率提高5%，维稳效率降低10%。政策效果持续到切换政策、结局定型或局势结束。"
          "严管使[societal_value|e]每月向守旧偏移0.10，促进则使其每月向创新偏移0.10。"),
     ),
     "sol_obs_incumbency": (
@@ -218,6 +224,17 @@ CONDITION_TEXT = {
     "capital": ("{name} heat in the capital is at least 20", "首都的{name}热度至少为20"),
     "seen": ("The {good} wave has reached our country", "{name}热潮已传入我国"),
     "settled": ("{name} fashion has settled", "{name}风尚已定型"),
+    "settled_rejection": ("Our country has rejected {good}", "我国的{name}风尚已定型为排斥"),
+    "settled_tradition": ("{name} has become a tradition in our country", "我国的{name}风尚已定型为传统"),
+    "settled_obsession": ("Our country is obsessed with {good}", "我国的{name}风尚已定型为痴迷"),
+    "rejection": (f"Fashion stance is −{STANCE_THRESHOLD} or lower", f"风尚立场不高于−{STANCE_THRESHOLD}"),
+    "obsession": (f"Fashion stance is +{STANCE_THRESHOLD} or higher", f"风尚立场不低于+{STANCE_THRESHOLD}"),
+    "above_rejection": (f"Fashion stance is above −{STANCE_THRESHOLD}", f"风尚立场高于−{STANCE_THRESHOLD}"),
+    "below_obsession": (f"Fashion stance is below +{STANCE_THRESHOLD}", f"风尚立场低于+{STANCE_THRESHOLD}"),
+    "cooled": ("The {good} wave has subsided in all our locations", "我国各地的{name}热潮均已消退"),
+    "elapsed": (f"At least {LOCAL_WAVE_MONTHS} months have passed since the wave reached us",
+                f"热潮传入我国已满{LOCAL_WAVE_MONTHS}个月"),
+    "ended": ("The {good} wave has ended worldwide", "全球{name}热潮已结束"),
     "dated": ("The date when {good} fashion settled is known", "已有{name}风尚定型的日期记录"),
     "recent": (f"{{name}} fashion settled less than {LOCAL_WAVE_MONTHS} months ago",
                f"{{name}}风尚定型至今未满{LOCAL_WAVE_MONTHS}个月"),
@@ -243,6 +260,30 @@ def condition(good, requirement, predicate):
     return block("custom_tooltip", f"text = sol_obs_{good}_requires_{requirement}", predicate)
 
 
+def medallion_conditions(good, result):
+    checks = settlement_checks(good)
+
+    def row(key):
+        return condition(good, key, checks[key])
+
+    # Stored outcomes take precedence even after heat and stance have changed.
+    settled = condition(good, f"settled_{result}", f"var:sol_obs_outcome_{good} = {OUTCOME_CODES[result]}")
+    pending = [row("unsettled")]
+    if result == "tradition":
+        pending.extend(row(key) for key in ("seen", "cooled", "above_rejection", "below_obsession"))
+        pending.append(block("OR", row("elapsed"), row("ended")))
+    else:
+        pending.append(row(result))
+    return block(obs(f"{good}_{result}_conditions"),
+                 when(row("settled"), settled, key="trigger_if"),
+                 block("trigger_else", *pending))
+
+
+def medallion_preview(good, result):
+    return block(obs(f"{good}_{result}_preview"),
+                 block("show_as_tooltip", permanent_outcome_effect(good, result)))
+
+
 def country_visible(good):
     return block(obs(f"country_visible_{good}"), block("OR",
         condition(good, "active", f"sol_obs_hot20_{good} > 0"),
@@ -259,7 +300,7 @@ def situation(good):
     age = f"sit_age_{good}"
     quiet = f"sit_quiet_months_{good}"
     ended = f"sit_ended_{good}"
-    wave = f"has_variable = sol_obs_wave_seen_{good}"
+    checks = settlement_checks(good)
     origin = ORIGIN_CONDITIONS.get(good)
     return block(obs(good),
         "monthly_spawn_chance = monthly_spawn_chance_unique",
@@ -285,7 +326,7 @@ def situation(good):
               generic_events.monthly_dispatch(good)),
         block("on_ended", set_(ended, 1, "global_"),
               block("every_country",
-                    when(f"{unresolved(good)}\n{wave}\nsol_obs_hot20_{good} <= 0",
+                    when(f"{checks['unsettled']}\n{checks['seen']}\n{checks['cooled']}",
                          invoke(f"resolve_outcome_{good}")),
                     invoke(f"clear_policy_{good}"),
                     clear_wave_demand(good))),
@@ -304,7 +345,7 @@ def action(good, policy):
     if policy.code:
         effects.extend((
             set_(policy_var, policy.code),
-            block("add_country_modifier", f"modifier = {action_id}_mod", "years = -1", "mode = add_and_extend",
+            block("add_country_modifier", f"modifier = {modifier_id(good, policy.key)}", "years = -1", "mode = add_and_extend",
                   "desc = sol_obs_policy_duration_desc"),
         ))
     else:
@@ -596,7 +637,7 @@ def legacy_gate(good):
     cooldown = obs(f"legacy_cd_{good}")
     return (
         f"has_variable = {outcome}",
-        f"var:{outcome} = 1",
+        f"var:{outcome} = {OUTCOME_CODES['obsession']}",
         inline("NOT", invoke(f"country_visible_{good}")),
         inline("NOT", f"has_variable = {cooldown}"),
     )
@@ -1041,8 +1082,8 @@ def drift_arrow(good, side, midpoint):
     )
 
 
-def medallion(good, center, code, state, emblem, width, color):
-    active = matches("active_node", code, good)
+def medallion(good, center, state, emblem, width, color):
+    active = matches("active_node", OUTCOME_CODES[state], good)
     half_width = width // 2
     bounds = f"position = {{ {center - half_width} -4 }}\nsize = {{ {width} 100 }}"
     disc = (f'texture = "{art.texture(art.MEDALS[state])}" position = {{ {half_width - 32} 10 }} '
@@ -1050,6 +1091,8 @@ def medallion(good, center, code, state, emblem, width, color):
     emblem_art = (f'texture = "{emblem}" position = {{ {half_width - 16} 26 }} '
                   'size = { 32 32 } alwaystransparent = yes')
     key = state.upper()
+    medal = obs(f"{good}_{state}")
+    requirements = f"[ShowTriggerConditions('{medal}_conditions', PlayerScope.Self)]"
 
     def label(style):
         return inline("text_single", f'position = {{ 0 78 }} size = {{ {width} 22 }} autoresize = no '
@@ -1071,16 +1114,22 @@ def medallion(good, center, code, state, emblem, width, color):
         # Both sets of visuals share the original, always-visible tooltip hitbox.
         block("widget", f'name = "sol_obs_node_{state}_{good}"', f"position = {{ {center - 32} 6 }}",
               "size = { 64 64 }", "alwaystransparent = no",
-              tooltip(f"SOL_OBS_OUTCOME_{key}", emblem, "sol_obs_outcome", tooltip_text(f"SOL_OBS_NODE_TT_{key}"))),
+              tooltip(f"SOL_OBS_OUTCOME_{key}", emblem, "sol_obs_outcome",
+                      block("TooltipRequirementsList",
+                            f'textcontext = "{requirements}"',
+                            gui_block("block_title", 'text = "SOL_OBS_TT_SETTLEMENT"')),
+                      tooltip_text(f"[ShowScriptedEffect('{medal}_preview', PlayerScope.Self)]",
+                                   title="SOL_OBS_TT_LASTING_EFFECT"),
+                      tooltip_text(f"SOL_OBS_TT_{key}_FLAVOR"))),
     )
 
 
 def outcome_track(good, goods_icon):
     upper = good.upper()
     nodes = (
-        (-1, "rejection", POLICIES[0].texture, 84, "#R"),
-        (0, "tradition", POLICIES[1].texture, 100, "#Y"),
-        (1, "obsession", goods_icon, 84, "#G"),
+        ("rejection", POLICIES[0].texture, 84, "#R"),
+        ("tradition", POLICIES[1].texture, 100, "#Y"),
+        ("obsession", goods_icon, 84, "#G"),
     )
     left, center, right = OUTCOME_CENTERS
     return block(
@@ -1274,19 +1323,22 @@ LABELS = {
     "SOL_OBS_NODE_REJECTION": ("Rejection (0.5x)", "排斥 (0.5x)"),
     "SOL_OBS_NODE_TRADITION": ("Tradition (1.0x)", "传统 (1.0x)"),
     "SOL_OBS_NODE_OBSESSION": ("Obsession (2.0x)", "痴迷 (2.0x)"),
-    "SOL_OBS_NODE_TT_REJECTION": (
-        f"Rejection locks in when [sol_obs_stance|e] reaches −{STANCE_THRESHOLD}. Pop demand receives a permanent −50% modifier.",
-        f"[sol_obs_stance|e]降至−{STANCE_THRESHOLD}时定型为排斥，获得永久的人口需求 −50% 修正。",
+    "SOL_OBS_TT_SETTLEMENT": ("Settlement Condition", "定型条件"),
+    "SOL_OBS_TT_LASTING_EFFECT": ("Lasting Effect", "长期效果"),
+    "SOL_OBS_TT_REJECTION_FLAVOR": (
+        "Edicts, sermons, and deep-rooted custom keep this exotic habit at arm's length. Even as merchant ships "
+        "come and go, it remains a marginal curiosity in the realm.",
+        "律令、教谕与根深蒂固的传统最终将这股异域风潮拒之门外。即便商船依旧往来，它在本地也终究只是少数人的稀罕玩意。",
     ),
-    "SOL_OBS_NODE_TT_TRADITION": (
-        f"Tradition settles if the domestic [sol_obs_wave|e] ebbs before [sol_obs_stance|e] reaches ±{STANCE_THRESHOLD}. "
-        "The wave's pop demand bonus ends.",
-        f"本国[sol_obs_wave|e]消退时，若[sol_obs_stance|e]尚未达到±{STANCE_THRESHOLD}，就会定型为传统。"
-        "热潮人口需求加成结束。",
+    "SOL_OBS_TT_TRADITION_FLAVOR": (
+        "The early novelty fades without sparking either mania or prohibition. The good settles quietly into "
+        "ordinary commerce, coexisting alongside older customs.",
+        "最初的新奇与喧嚣渐渐平息，既未掀起狂热，也未招致严禁。这一商品悄然融入寻常市井，与旧日习俗安然并行。",
     ),
-    "SOL_OBS_NODE_TT_OBSESSION": (
-        f"Obsession locks in when [sol_obs_stance|e] reaches +{STANCE_THRESHOLD}. Pop demand receives a permanent +100% modifier.",
-        f"[sol_obs_stance|e]升至+{STANCE_THRESHOLD}时定型为痴迷，获得永久的人口需求 +100% 修正。",
+    "SOL_OBS_TT_OBSESSION_FLAVOR": (
+        "From royal parlors to crowded taverns, this newfound passion becomes woven into daily life. Across "
+        "generations, the realm's appetite endures and continues to inspire new customs and civic debates.",
+        "从宫廷沙龙到街头巷尾，这一新风尚已深深烙入国民日常。无论世道兴衰，整个社会对它的渴求都将绵延数代，并持续催生新的风俗与轶事。",
     ),
     "SOL_OBS_POLICY_CARD_TITLE": ("National Policy", "国家政策"),
     "SOL_OBS_POLICY_EFFECT_IGNORE": ("Laissez-faire", "保持现状"),
@@ -1391,14 +1443,23 @@ SITUATION_DESCRIPTIONS = {
 }
 
 
-DEMAND_MODIFIERS = (
-    ("wave_demand", "1", ("{name} Wave Demand", "{name}热潮需求"),
-     ("The spread of the wave increases pop demand for {commodity}.", "{name}热潮的普及提高了人口需求。")),
-    ("rejection", "-0.5", ("{name} Rejection", "{name}排斥"),
-     ("Lasting rejection reduces pop demand for {commodity}.", "长期排斥降低了人口对{name}的需求。")),
-    ("obsession", "1.0", ("{name} Obsession", "{name}痴迷"),
-     ("Lasting obsession increases pop demand for {commodity}.", "长期痴迷提高了人口对{name}的需求。")),
-)
+WAVE_AND_OUTCOME_MODIFIERS = {
+    WAVE_DEMAND: ("global_{good}_pop_demand = 1",),
+    **{key: spec.modifiers for key, spec in OUTCOMES.items()},
+}
+MODIFIER_LOCALIZATION = {
+    WAVE_DEMAND: (("{name} Wave Demand", "{name}热潮需求"),
+                  ("The spread of the wave increases pop demand for {commodity}.", "{name}热潮的普及提高了人口需求。")),
+    "rejection": (("{name} Rejection", "{name}排斥"),
+                  ("Rejecting {commodity} preserves local customs but slows the spread of new ideas.",
+                   "排斥{name}巩固了本地习俗，也减缓了新思潮的传播。")),
+    "tradition": (("{name} Tradition", "{name}传统"),
+                  ("The shared custom of consuming {commodity} makes it easier to maintain stability.",
+                   "{name}已融入日常生活，这一共同习俗有助于维持社会稳定。")),
+    "obsession": (("{name} Obsession", "{name}痴迷"),
+                  ("Enthusiasm for {commodity} helps new ideas spread but weakens local customs.",
+                   "人们对{name}的痴迷加快了新思潮的传播，也削弱了本地习俗。")),
+}
 
 
 def localization(language):
@@ -1445,8 +1506,9 @@ def localization(language):
                 "return to their unmodified policy values."
             ),
         })
-        for suffix, _, title, description in DEMAND_MODIFIERS:
-            modifier = f"{key}_{suffix}_mod"
+        for suffix in WAVE_AND_OUTCOME_MODIFIERS:
+            title, description = MODIFIER_LOCALIZATION[suffix]
+            modifier = modifier_id(good, suffix)
             strings[f"STATIC_MODIFIER_NAME_{modifier}"] = title[chinese].format(name=name)
             strings[f"STATIC_MODIFIER_DESC_{modifier}"] = description[chinese].format(name=name, commodity=commodity)
         strings.update({
@@ -1511,8 +1573,9 @@ def localization(language):
                                   ("SETUP", desc), ("LOG", log), ("MAP", f"${action_id}$")):
                 strings[f"{stem}_{suffix}"] = value
             if policy.modifiers:
-                strings[f"STATIC_MODIFIER_NAME_{action_id}_mod"] = f"${action_id}$"
-                strings[f"STATIC_MODIFIER_DESC_{action_id}_mod"] = desc
+                modifier = modifier_id(good, policy.key)
+                strings[f"STATIC_MODIFIER_NAME_{modifier}"] = f"${action_id}$"
+                strings[f"STATIC_MODIFIER_DESC_{modifier}"] = desc
     return "\n".join([f"l_{language}:", *(f' {key}: "{value}"' for key, value in strings.items())])
 
 
@@ -1554,22 +1617,26 @@ def generated_files():
         ],
         "main_menu/common/static_modifiers/SOL_obs_modifiers.txt": [
             # These two rows mirror the policy variable. Only that variable drives the simulation.
-            *(block(f"{action_id}_mod", inline("game_data", "category = country"),
+            *(block(modifier_id(good, policy.key), inline("game_data", "category = country"),
                     f"sol_obs_{good}_spread_speed = {POLICY_SPREAD_DELTAS[policy.key]}",
                     f"sol_obs_{good}_stance_attitude = {POLICY_STANCE_DELTAS[policy.key]}",
                     *policy.modifiers)
-              for good in GOODS for policy, action_id in zip(POLICIES, action_ids(good)) if policy.modifiers),
-            *(block(obs(f"{good}_{suffix}_mod"), inline("game_data", "category = country"),
-                    f"global_{good}_pop_demand = {amount}")
-              for good in GOODS for suffix, amount, _, _ in DEMAND_MODIFIERS),
+              for good in GOODS for policy in POLICIES if policy.modifiers),
+            *(block(modifier_id(good, suffix), inline("game_data", "category = country"),
+                    *(row.format(good=good) for row in rows))
+              for good in GOODS for suffix, rows in WAVE_AND_OUTCOME_MODIFIERS.items()),
         ],
         f"{common}/script_values/SOL_obs_situation_values.txt": [
             *(outcome_age(good) for good in GOODS),
             *(value for good in GOODS for value in display_values(good)),
         ],
-        f"{common}/scripted_triggers/SOL_obs_situation_triggers.txt": [country_visible(good) for good in GOODS],
+        f"{common}/scripted_triggers/SOL_obs_situation_triggers.txt": [
+            *(country_visible(good) for good in GOODS),
+            *(medallion_conditions(good, result) for good in GOODS for result in OUTCOME_CODES),
+        ],
         f"{common}/scripted_effects/SOL_obs_situation_effects.txt": [
-            effect for good in GOODS for effect in event_effects(good)
+            *(effect for good in GOODS for effect in event_effects(good)),
+            *(medallion_preview(good, result) for good in GOODS for result in OUTCOMES),
         ],
         f"{common}/effect_localization/SOL_obs_effect_loc.txt": [
             block(effect, *(f"{perspective} = {effect_loc_key(effect, perspective)}" for perspective in variants))

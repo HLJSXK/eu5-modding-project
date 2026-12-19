@@ -103,7 +103,7 @@ def test_capital_pivot_changes_native_wave_demand_in_the_sol_solve(target, good,
 
 @pytest.mark.parametrize("good", GOODS)
 @pytest.mark.parametrize("target", ["stable"])
-@pytest.mark.parametrize("outcome,suffix,factor", [(-1, "rejection", .5), (0, None, 1.), (1, "obsession", 2.)])
+@pytest.mark.parametrize("outcome,suffix,factor", [(-1, "rejection", .5), (0, "tradition", 1.), (1, "obsession", 2.)])
 def test_settlement_and_legacy_outcomes_keep_permanent_native_demand(good, target, outcome, suffix, factor):
     mirror = situation_mirror(target)
     actor, _ = mirror_country([0] * 10, [0] * 10)
@@ -121,7 +121,7 @@ def test_settlement_and_legacy_outcomes_keep_permanent_native_demand(good, targe
                                 f"sol_obs_wave_months_{good}": 23})
     mirror.effect("sol_obs_update_country", actor)
     assert actor.variables[stored_outcome] == outcome
-    expected = {f"sol_obs_{good}_{suffix}_mod": 1.} if suffix else {}
+    expected = {f"sol_obs_{good}_{suffix}_mod": 1.}
     assert actor.modifiers == expected
     readout = f"sol_obs_display_sub_multiplier_{good}"
     assert mirror.resolve(readout, actor, None) == factor
