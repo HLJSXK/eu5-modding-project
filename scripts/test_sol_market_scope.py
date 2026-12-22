@@ -23,6 +23,21 @@ def tokens(nodes):
 
 
 class MarketScopeTests(unittest.TestCase):
+    def test_every_shipped_country_market_loop_filters_null_before_effects(self):
+        from gen_sol_chain import TARGET_NAMES
+        for target in TARGET_NAMES:
+            folder = Path(__file__).resolve().parents[1] / 'src' / target / 'in_game/common/scripted_effects'
+            seen = 0
+            for path in folder.glob('*.txt'):
+                text = path.read_text(encoding='utf-8-sig')
+                for loop in re.finditer(r'\bevery_market_present_in_country\s*=\s*\{', text):
+                    self.assertRegex(text[loop.end():loop.end()+90],
+                                     r'^\s*limit\s*=\s*\{\s*exists\s*=\s*this\s*\}', str(path))
+                    seen += 1
+            self.assertGreater(seen, 0, target)
+            world = next(n.value for n in shipped_market_refresh(target) if n.key == 'every_market_in_world')
+            self.assertEqual(list(tokens(world[:1])), ['limit', 'exists', 'this'])
+
     def runtime(self):
         return Runtime(_load_good_rows())
 

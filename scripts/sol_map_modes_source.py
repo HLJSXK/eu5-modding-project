@@ -187,9 +187,10 @@ def render_map_tooltips(source, localization_keys: set[str]) -> str:
     """Retain a primary Scope while nested ranking rows bind peer Country objects."""
     text = HEADER
     for idx, mode, builder in ((3, MAP_MODES[2], source.tooltip_goods), (4, MAP_MODES[3], source.tooltip_rank)):
-        template = builder().replace(f"SOL_LSHUD4_tooltip_{idx}", f"SOL_MAP_tooltip_{idx}")
+        # Pass the country context before rendering so L2 type names also use the map scope.
+        template = builder("Scope.GetCountry.MakeScope") if idx == 3 else builder("map")
+        template = template.replace(f"SOL_LSHUD4_tooltip_{idx}", f"SOL_MAP_tooltip_{idx}")
         template = template.replace("Player", "Scope.GetCountry")
-        template = template.replace('SOL_SUB_COMPONENT_VALUES_PLAYER_', 'SOL_SUB_COMPONENT_VALUES_MAP_')
         # Localized strings are bindings too: their player references need the same adapter.
         template = re.sub(r"\b(?:" + "|".join(sorted(localization_keys, key=len, reverse=True)) + r")\b",
                           lambda m: m[0] + "_MAP", template)
@@ -217,7 +218,7 @@ container = {
 \t}
 }
 """
-    return text
+    return "\n".join(line.rstrip() for line in text.splitlines()) + "\n"
 
 
 LOC = {
@@ -239,8 +240,8 @@ LOC = {
     "SOL_MAP_RANK_LOW": "总排名靠后",
     "SOL_MAP_RANK_UNRANKED": "不参与排名（只有一个地点）",
     "SOL_MAP_RANK_UNRANKED_TT": "[ROOT.GetLocation.GetOwner.GetName]只有一个地点，不参与排名",
-    "SOL_MAP_COUNTRY_T3_TITLE": "[Scope.GetCountry.GetNameWithNoTooltip] · $SOL_LSHUD4_T3_TITLE$",
-    "SOL_MAP_COUNTRY_T4_TITLE": "[Scope.GetCountry.GetNameWithNoTooltip] · $SOL_LSHUD4_T4_TITLE$",
+    "SOL_MAP_COUNTRY_T3_TITLE": "[Scope.GetCountry.GetNameWithNoTooltip]的$SOL_LSHUD4_T3_TITLE$",
+    "SOL_MAP_COUNTRY_T4_TITLE": "[Scope.GetCountry.GetNameWithNoTooltip]的$SOL_LSHUD4_T4_TITLE$",
 }
 LOC_ENGLISH = {
     "mapmode_sol_purchasing_power_name": "SOL Purchasing Power",
@@ -261,6 +262,6 @@ LOC_ENGLISH = {
     "SOL_MAP_RANK_LOW": "Lower overall rank",
     "SOL_MAP_RANK_UNRANKED": "Not ranked (single location)",
     "SOL_MAP_RANK_UNRANKED_TT": "[ROOT.GetLocation.GetOwner.GetName] has a single location and is not ranked",
-    "SOL_MAP_COUNTRY_T3_TITLE": "[Scope.GetCountry.GetNameWithNoTooltip] · $SOL_LSHUD4_T3_TITLE$",
-    "SOL_MAP_COUNTRY_T4_TITLE": "[Scope.GetCountry.GetNameWithNoTooltip] · $SOL_LSHUD4_T4_TITLE$",
+    "SOL_MAP_COUNTRY_T3_TITLE": "[Scope.GetCountry.GetNameWithNoTooltip] $SOL_LSHUD4_T3_TITLE$",
+    "SOL_MAP_COUNTRY_T4_TITLE": "[Scope.GetCountry.GetNameWithNoTooltip] $SOL_LSHUD4_T4_TITLE$",
 }

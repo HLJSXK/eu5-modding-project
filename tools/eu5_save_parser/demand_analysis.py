@@ -1267,12 +1267,14 @@ def analyze_country(
     country_row["approx_unchanged_strata"] = approximate_directions.count(
         "unchanged"
     )
-    country_row["approx_all_strata_improved"] = (
-        country_row["approx_gate_passed"]
+    # A wide-gate candidate can improve the mean while hurting one stratum.
+    country_row["approx_all_strata_improved"] = all(
+        direction == "improved" for direction in approximate_directions
     )
-    country_row["approx_pareto_improves_raw"] = country_row[
-        "approx_all_strata_improved"
-    ]
+    country_row["approx_pareto_improves_raw"] = (
+        "improved" in approximate_directions
+        and all(direction in ("improved", "unchanged") for direction in approximate_directions)
+    )
     worsening = [
         float(row["approx_worsening_percentage"])
         for row in stratum_rows

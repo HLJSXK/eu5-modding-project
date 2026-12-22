@@ -4,7 +4,7 @@
 The total and five estate rows show Engel purchasing power y minus one, available
 funds and fixed reference basket cost. The bar maps y-minus-one on each side of
 the centered zero (-100%..0%..+200%); the right-aligned raw number is never clamped.
-A single estate ruler, compact funds/base pairs and a gold total row reduce clutter.
+Aligned column rulers, compact funds/base pairs and a gold total row reduce clutter.
 Population distributions and dials are temporarily excluded by user decision.
 Both base targets and PP/JTG compatibility share the goods renderer.
 """
@@ -16,6 +16,8 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sol_location_detail as detail
+import sol_formula_tooltips as formulas
 from sol_engel_ui import (
     STRINGS as ENGEL_STRINGS,
     tier_bar_assets,
@@ -23,7 +25,8 @@ from sol_engel_ui import (
     render_tooltips as render_engel_tooltips,
 )
 from sol_goods_order import GROUP_ORDER, PRIMARY_GROUP  # noqa: E402
-from sol_goods_ui import GROUP_LABELS, GOODS_CONTENT_W, render_goods_vbox  # noqa: E402
+import sol_substitution_tooltips as l2
+from sol_goods_ui import GROUP_LABELS, GOODS_CONTENT_W, COMPACT, render_goods_vbox  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 STABLE = REPO_ROOT / "src" / "stable"
@@ -47,10 +50,8 @@ ESTATE_KEYS = {
     "tribesmen": "tribes_estate",
 }
 TOOLTIP_BASE = 4
-PANEL_BASE = 4
 LOC = "Location.MakeScope"
 MARKET = "Location.GetMarket.MakeScope"
-COUNTRY = "Player.MakeScope"
 BALANCE_MARGIN, BALANCE_LABEL_W, BALANCE_VALUES_W, BALANCE_GAP = 8, 110, 110, 10
 
 
@@ -139,41 +140,46 @@ def capacity_bar(base: int, width: int, negative: str, positive: str,
     return out
 
 
-def balance_scale(base: int, width: int) -> list[str]:
+def balance_scale(base: int, width: int, *, inset: int = 0) -> list[str]:
     """One shared ruler, aligned with the actual estate track coordinates."""
     i = T(base)
-    out = [f'{i}widget = {{ name = "sol_balance_scale" size = {{ {width} 14 }}']
+    out = [f'{i}widget = {{ name = "sol_balance_scale" size = {{ {width + 2 * inset} 14 }}']
     scale = ((-1, "-100%"), (-.5, "-50%"), (0, "0%"),
              (1, "+100%"), (2, "+200%"))
     for raw_balance, label in scale:
         # The surrounding columns leave room to center endpoint labels too.
-        x = round(width * balance_axis_position(raw_balance)) - 20
+        x = inset + round(width * balance_axis_position(raw_balance)) - 20
         out.append(f'{i}\ttext_single = {{ size = {{ 40 14 }} position = {{ {x} 0 }} autoresize = no fontsize = 10 align = center|nobaseline raw_text = "{label}" }}')
     out.append(f'{i}}}')
     return out
 
 
 def balance_row(base: int, scope: str, funds: str, need: str, label: str,
-                width: int, hero: bool = False, *, estate: str | None = None) -> list[str]:
+                width: int, hero: bool = False, *, estate: str | None = None, detail_row: bool = False) -> list[str]:
     """Align label, track and right-aligned values in a compact two-line row."""
     i = T(base)
-    margin, label_w, values_w = BALANCE_MARGIN, BALANCE_LABEL_W, BALANCE_VALUES_W
+    margin = BALANCE_MARGIN
     bar_x, bar_w, values_x = balance_columns(width)
-    row_h = 64 if hero else 42
-    line_h = 28 if hero else 22
-    top = 8 if hero else 3
+    label_w = BALANCE_LABEL_W
+    values_w = width - margin - values_x
+    # Only the combined location map tooltip needs shorter rows.
+    compact = scope == LOC and not detail_row
+    row_h = (52 if hero else 32) if compact else (64 if hero else 42)
+    line_h = 28 if hero else (18 if compact else 22)
+    top = (5 if hero else 0) if compact else (8 if hero else 3)
     row_name = 'sol_balance_total_row' if hero else f'sol_balance_estate_row_{label.removeprefix("SOL_ESTATE_").lower()}'
     coef = f_coef(scope, funds, need)
     negative, positive, position = f_capacity_components(scope, funds, need)
     consumed = f"GreaterThan_CFixedPoint({scope}.ScriptValue('{need}'), '(CFixedPoint)0')"
     country = "Location.GetOwner" if scope == LOC else scope.removesuffix(".MakeScope")
     visibility = f' visible = "{estate_visible(estate, country)}"' if estate else ""
-    label_tooltip = (estate_tooltip(estate, country) if estate else
-                     'tooltip = "SOL_C_BALANCE_TOOLTIP" alwaystransparent = no')
+    label_tooltip = baseline_hint = "alwaystransparent = yes"
+    budget = ("local" if scope == LOC else "country") + "_" + (estate or "total")
+    alpha = 0.3 if hero else 0.12
     out = [
         f'{i}widget = {{ name = "{row_name}" size = {{ {width} {row_h} }}{visibility}',
-        f'{i}\talwaystransparent = no tooltipwidget = {{ sol_engel_{"local" if scope == LOC else "country"}_{estate or "total"}_tooltip = {{ blockoverride "title_icon" {{}} blockoverride "title_text" {{ text = "SOL_ENGEL_TITLE_{(estate or "total").upper()}" }} blockoverride "concept_link_obj" {{}} }} }}',
-        f'{i}\tbackground = {{ using = tooltip_table_field_texture alpha = {0.3 if hero else 0.12} }}',
+        f'{i}\talwaystransparent = no tooltipwidget = {{ sol_engel_{budget}_tooltip = {{ using = sol_budget_header_{budget} }} }}',
+        f'{i}\tbackground = {{ using = tooltip_table_field_texture alpha = {alpha} }}',
     ]
     if hero:
         out.append(f'{i}\tbackground = {{ using = color_gold_texture alpha = 0.06 }}')
@@ -182,50 +188,57 @@ def balance_row(base: int, scope: str, funds: str, need: str, label: str,
             out.append(f'{i}\twidget = {{ size = {{ {w} {h} }} position = {{ {x} {y} }} background = {{ using = color_gold_texture alpha = 0.6 }} }}')
     out.extend([
         f'{i}\ttext_single = {{ name = "sol_balance_label" size = {{ {label_w} {line_h} }} position = {{ {margin} {top} }} autoresize = no fontsize = {14 if hero else 12} align = left|nobaseline text = "{label}" {label_tooltip} }}',
-        f'{i}\twidget = {{ size = {{ {bar_w} {16 if hero else 12} }} position = {{ {bar_x} {top + 6} }}',
+        f'{i}\twidget = {{ size = {{ {bar_w} {16 if hero else 12} }} position = {{ {bar_x} {top + (3 if compact and not hero else 6)} }}',
     ])
     out.extend(capacity_bar(base + 2, bar_w, negative, positive, position, 12 if hero else 8, consumed))
     out.extend([
         f'{i}\t}}',
-        f'{i}\ttext_single = {{ name = "sol_balance_value" size = {{ {values_w} {line_h} }} position = {{ {values_x} {top} }} autoresize = no fontsize = {24 if hero else 18} align = right|nobaseline visible = "[{consumed}]" raw_text = "[{coef}|+=1%]" }}',
+        f'{i}\ttext_single = {{ name = "sol_balance_value" size = {{ {values_w} {line_h} }} position = {{ {values_x} {top} }} autoresize = no fontsize = {24 if hero else (16 if compact else 18)} align = right|nobaseline visible = "[{consumed}]" raw_text = "[{coef}|+=1%]" }}',
         f'{i}\ttext_single = {{ name = "sol_balance_no_consumption" size = {{ {values_w} {line_h} }} position = {{ {values_x} {top} }} autoresize = no fontsize = 12 align = right|nobaseline visible = "[Not({consumed})]" raw_text = "—" }}',
-        f'{i}\ttext_single = {{ name = "sol_balance_funds_baseline" size = {{ {width - margin - bar_x} 14 }} position = {{ {bar_x} {top + line_h} }} autoresize = no fontsize = 11 align = right|nobaseline visible = "[{consumed}]" raw_text = "#color_gray [{f_sv(scope, funds)}|2] / [{f_sv(scope, need)}|2]#!" tooltip = "SOL_C_FUNDS_BASELINE_TOOLTIP" alwaystransparent = no }}',
+        f'{i}\ttext_single = {{ name = "sol_balance_funds_baseline" size = {{ {width - margin - bar_x} 14 }} position = {{ {bar_x} {top + line_h} }} autoresize = no fontsize = 11 align = right|nobaseline visible = "[{consumed}]" raw_text = "#color_gray [{f_sv(scope, funds)}|2] / [{f_sv(scope, need)}|2]#!" {baseline_hint} }}',
         f'{i}}}',
     ])
     return out
 
 
-def balance_sections(base: int, scope: str, prefix: str, width: int) -> list[str]:
+def balance_sections(base: int, scope: str, prefix: str, width: int, *, detail_rows: bool = False) -> list[str]:
     i = T(base)
-    out = [f'{i}# SOL_UI_SECTION overall_balance', f'{i}vbox = {{ layoutpolicy_horizontal = expanding spacing = 3']
+    policy = "fixed" if scope == LOC else "expanding"
+    layout_spacing = "ignoreinvisible = yes spacing = 3" if detail_rows else f"spacing = {0 if scope == LOC else 3}"
+    out = [f'{i}# SOL_UI_SECTION overall_balance',
+           f'{i}vbox = {{ layoutpolicy_horizontal = {policy} {layout_spacing}']
     out.extend(balance_row(base + 1, scope, "sol_pp_total_funds_display",
-                           "sol_pp_total_basket_display", "SOL_C_BALANCE_TITLE", width, True))
-    out.extend([f'{i}\t# SOL_UI_SECTION estate_balances',
-                f'{i}\ttext_single = {{ autoresize = yes fontsize = 13 align = left|nobaseline text = "SOL_C_ESTATE_HEADER" }}'])
+                           "sol_pp_total_basket_display", "SOL_C_BALANCE_TITLE", width, True, detail_row=detail_rows))
+    out.append(f'{i}\t# SOL_UI_SECTION estate_balances')
     bar_x, bar_w, _ = balance_columns(width)
-    # A fixed free-positioned row does not depend on the engine retaining an
-    # unsized expanding spacer in the ruler's hbox (runtime shifted it right).
-    out.extend([f'{i}\twidget = {{ size = {{ {width} 14 }}',
-                f'{i}\t\twidget = {{ size = {{ {bar_w} 14 }} position = {{ {bar_x} 0 }}'])
-    out.extend(balance_scale(base + 3, bar_w))
+    # Share the local header line with the ruler. Keep endpoint text clear of the label.
+    inset = 20
+    if scope == LOC and not detail_rows:
+        out.extend([f'{i}\twidget = {{ size = {{ {width} 16 }}',
+                    f'{i}\t\ttext_single = {{ size = {{ {bar_x - inset} 16 }} autoresize = no fontsize = 12 align = left|nobaseline text = "SOL_C_ESTATE_HEADER" }}'])
+    else:
+        out.extend([f'{i}\ttext_single = {{ layoutpolicy_horizontal = expanding autoresize = yes fontsize = 13 align = left|nobaseline text = "SOL_C_ESTATE_HEADER" }}',
+                    f'{i}\twidget = {{ size = {{ {width} 14 }}'])
+    out.append(f'{i}\t\twidget = {{ size = {{ {bar_w + 2 * inset} 14 }} position = {{ {bar_x - inset} 0 }}')
+    out.extend(balance_scale(base + 3, bar_w, inset=inset))
     out.extend([f'{i}\t\t}}', f'{i}\t}}'])
     for estate in F_ESTATES:
         out.extend(balance_row(base + 1, scope, f"sol_pp_{estate}_funds_display",
-                               f"sol_pp_{estate}_basket_display", f"SOL_ESTATE_{estate.upper()}", width,
-                               estate=estate))
-    out.extend([f'{i}}}'])
+                               f"sol_pp_{estate}_basket_display", f"SOL_ESTATE_{estate.upper()}",
+                               width, estate=estate, detail_row=detail_rows))
+    out.append(f'{i}}}')
     return out
 
 
-def goods_block(base: int, key: str, variable_map: str, scope: str, goods: list[str]) -> list[str]:
+def goods_block(base: int, key: str, variable_map: str, scope: str, goods: list[str], *, layout=COMPACT) -> list[str]:
     i = T(base)
     out = [
         f'{i}hbox = {{ layoutpolicy_horizontal = expanding',
-        f'{i}\ttext_single = {{ autoresize = yes fontsize = 14 text = "{key}" }}',
+        f'{i}\ttext_single = {{ size = {{ {layout.width} 16 }} autoresize = no fontsize = 13 align = left|nobaseline text = "{key}" }}',
         f'{i}\texpand = {{}}',
         f'{i}}}',
     ]
-    out.extend(render_goods_vbox(goods, variable_map, scope, i).splitlines())
+    out.extend(render_goods_vbox(goods, variable_map, scope, i, layout=layout).splitlines())
     return out
 
 
@@ -233,46 +246,25 @@ def render_tooltip(goods: list[str]) -> str:
     out = [*HEADER, "", "template StandardofLiving_tooltip {", "\tContextualTooltipType = {",
            '\t\tblockoverride "title_icon" {', '\t\t\ticon = { name = "sol_living_standard" using = tooltip_title_icon_size texture = "gfx/interface/icons/sol/sol_living_standard.dds" texture_density = 2 }', '\t\t}',
            '\t\tblockoverride "title_text" { datacontext = "[Location]" text = "LOCATION_SOL_GUI_TITLE" }',
-           '\t\tblockoverride "tooltip_content" {', '\t\t\tvbox = { layoutpolicy_horizontal = expanding spacing = 4']
-    out.extend(balance_sections(TOOLTIP_BASE, LOC, "local_sol", GOODS_CONTENT_W))
+           '\t\tblockoverride "tooltip_content_margin" { margin = { 10 2 } }',
+           '\t\tblockoverride "tooltip_content" {', '\t\t\tvbox = { layoutpolicy_horizontal = expanding spacing = 2']
+    # Anchor the balance rows to the same edge as the grid, even with a scrollbar.
+    i = T(TOOLTIP_BASE)
+    out.append(f'{i}hbox = {{ layoutpolicy_horizontal = expanding')
+    out.extend(balance_sections(TOOLTIP_BASE + 1, LOC, "local_sol", GOODS_CONTENT_W))
+    out.extend([f'{i}\texpand = {{}}', f'{i}}}'])
     out.extend(goods_block(TOOLTIP_BASE, "SOL_GUI_SECTION_LOCAL_GOODS", "sol_market_consumes", MARKET, goods))
     out.extend(['\t\t\t}', '\t\t}', '\t}', '}', ''])
-    return "\n".join(out)
-
-
-def render_panel(goods: list[str]) -> str:
-    out = [*HEADER, "", "situation_panel = {", '\tblockoverride "situation_subheader_content" {}',
-           '\tblockoverride "situation_panel_main_content" {', '\t\tsituation_card_common = {',
-           '\t\t\tblockoverride "header_size" { size = { -1 0 } visible = no }',
-           '\t\t\tblockoverride "card_common_bottom_margin" { margin = { 10 8 } }',
-           '\t\t\tblockoverride "common_bottom_content" {',
-           '\t\t\t\tvbox = { layoutpolicy_horizontal = expanding spacing = 4 margin = { 6 4 }']
-    out.extend(balance_sections(PANEL_BASE, COUNTRY, "gls_sol", GOODS_CONTENT_W))
-    out.extend(goods_block(PANEL_BASE, "SOL_GUI_SECTION_COUNTRY_GOODS", "gls_country_consumes", COUNTRY, goods))
-    out.extend(['\t\t\t\t}', '\t\t\t}', '\t\t}', '\t}', '}', ''])
     return "\n".join(out)
 
 
 # ------------------------------------------------------------------ localization
 UI_STRINGS = {
     "english": {
-        "PERFORM_global_living_standard_recalculate_ACTION": "Living Standard recalculated",
-        "PERFORM_global_living_standard_recalculate_ACTION_TITLE": "Living Standard recalculated",
-        "PERFORM_global_living_standard_recalculate_ACTION_SETUP": "When a country refreshes the Living Standard caches.",
-        "PERFORM_global_living_standard_recalculate_ACTION_HEADER": "$MESSENGER$",
-        "PERFORM_global_living_standard_recalculate_ACTION_DESC": "The Living Standard caches have been refreshed.",
-        "PERFORM_global_living_standard_recalculate_ACTION_EFFECTS": "$EFFECT$",
-        "PERFORM_global_living_standard_recalculate_ACTION_LOG": "Living Standard caches refreshed.",
-        "PERFORM_global_living_standard_recalculate_ACTION_BTN1": "OK",
-        "PERFORM_global_living_standard_recalculate_ACTION_BTN2": "OK",
-        "PERFORM_global_living_standard_recalculate_ACTION_BTN3": "$common_string_go_to$",
-        "PERFORM_global_living_standard_recalculate_ACTION_MAP": "",
         "SOL_C_BALANCE_TITLE": "Purchasing power",
         "SOL_C_ESTATE_HEADER": "Estate purchasing power",
         "SOL_C_FUNDS_SHORT": "Funds",
         "SOL_C_BASELINE_SHORT": "Base",
-        "SOL_C_FUNDS_BASELINE_TOOLTIP": "Available funds / fixed reference basket cost, matching the Engel input y. National totals add funds and reference costs before division.",
-        "SOL_C_BALANCE_TOOLTIP": "Purchasing power = Engel y - 1, where y is available funds / fixed reference basket cost. At y = 1 the bar reads 0%; at y = 2 it reads +100%. Market prices and substitution weights do not change the reference cost. The bar spans -100% to +200%; the number is not clamped.",
         "SOL_F_DASHBOARD_FUNDS": "Available funds",
         "SOL_F_DASHBOARD_BASELINE": "Baseline consumption",
         "SOL_F_DASHBOARD_NO_CONSUMPTION": "No consumption",
@@ -289,35 +281,12 @@ UI_STRINGS = {
         "SOL_LEDGER_UPKEEP": "Upkeep",
         "SOL_LEDGER_SAVINGS": "Savings / target",
         "SOL_SUBGROUP_UNGROUPED": "#E Other#!",
-        "SOL_SUB_REFRESH_YEAR": "Substitution refresh year",
-        "SOL_SUB_GOODS_COUNT": "Eligible substitute goods",
-        "SOL_SUB_MAX_SIZE": "Largest substitution modifier",
-        "SOL_SUB_MULTIPLIER": "Total country demand factor",
-        "SOL_SUB_PRICE_WEIGHT": "Market price tier weight",
-        "SOL_SUB_PRICE_PENDING": "Market price data pending",
-        "SOL_SUB_STATUS": "Goods substitution",
-        "SOL_SUB_ACTIVE": "Active",
-        "SOL_SUB_PENDING": "Awaiting refresh",
-        "SOL_SUB_DISABLED": "Disabled",
     },
     "simp_chinese": {
-        "PERFORM_global_living_standard_recalculate_ACTION": "生活水平已重算",
-        "PERFORM_global_living_standard_recalculate_ACTION_TITLE": "生活水平已重算",
-        "PERFORM_global_living_standard_recalculate_ACTION_SETUP": "当国家刷新生活水平缓存时。",
-        "PERFORM_global_living_standard_recalculate_ACTION_HEADER": "$MESSENGER$",
-        "PERFORM_global_living_standard_recalculate_ACTION_DESC": "生活水平缓存已刷新。",
-        "PERFORM_global_living_standard_recalculate_ACTION_EFFECTS": "$EFFECT$",
-        "PERFORM_global_living_standard_recalculate_ACTION_LOG": "生活水平缓存已刷新。",
-        "PERFORM_global_living_standard_recalculate_ACTION_BTN1": "确定",
-        "PERFORM_global_living_standard_recalculate_ACTION_BTN2": "确定",
-        "PERFORM_global_living_standard_recalculate_ACTION_BTN3": "$common_string_go_to$",
-        "PERFORM_global_living_standard_recalculate_ACTION_MAP": "",
         "SOL_C_BALANCE_TITLE": "购买力",
         "SOL_C_ESTATE_HEADER": "各阶层购买力",
         "SOL_C_FUNDS_SHORT": "资金",
         "SOL_C_BASELINE_SHORT": "基准",
-        "SOL_C_FUNDS_BASELINE_TOOLTIP": "可支配资金 / 固定参考篮子成本，与恩格尔曲线输入 y 一致。国家总计先分别加总资金和参考成本，再相除。",
-        "SOL_C_BALANCE_TOOLTIP": "购买力＝恩格尔输入 y − 1，y＝可支配资金 / 固定参考篮子成本。y＝1 时显示 0%，y＝2 时显示 +100%。市场价格和商品替代权重不会改变参考成本。进度条范围为 −100% 至 +200%，数字显示完整值。",
         "SOL_F_DASHBOARD_FUNDS": "可支配资金",
         "SOL_F_DASHBOARD_BASELINE": "基准消费",
         "SOL_F_DASHBOARD_NO_CONSUMPTION": "无消费",
@@ -334,16 +303,6 @@ UI_STRINGS = {
         "SOL_LEDGER_UPKEEP": "维护费",
         "SOL_LEDGER_SAVINGS": "存款 / 目标",
         "SOL_SUBGROUP_UNGROUPED": "#E 其他#!",
-        "SOL_SUB_REFRESH_YEAR": "替代刷新年份",
-        "SOL_SUB_GOODS_COUNT": "参与替代商品数",
-        "SOL_SUB_MAX_SIZE": "最大替代修正幅度",
-        "SOL_SUB_MULTIPLIER": "国家需求总倍率",
-        "SOL_SUB_PRICE_WEIGHT": "市场价格档位权重",
-        "SOL_SUB_PRICE_PENDING": "市场价格数据待刷新",
-        "SOL_SUB_STATUS": "商品替代",
-        "SOL_SUB_ACTIVE": "已启用",
-        "SOL_SUB_PENDING": "待刷新",
-        "SOL_SUB_DISABLED": "已关闭",
     },
 }
 
@@ -369,7 +328,7 @@ def localization_files(roots: tuple[Path, ...] = TARGETS) -> dict[Path, str]:
     result: dict[Path, str] = {}
     for language, strings in UI_STRINGS.items():
         lines = [f"l_{language}:", " # === SOL Living Standard UI vocabulary ==="]
-        for key, value in {**strings, **ENGEL_STRINGS[language]}.items():
+        for key, value in {**strings, **ENGEL_STRINGS[language], **detail.localization(language), **l2.localization(language), **formulas.localization(language)}.items():
             lines.append(f' {key}: "{value}"')
         for suffix, value in ESTATE_NAMES[language].items():
             lines.append(f' SOL_ESTATE_{suffix}: "{value}"')
@@ -403,39 +362,75 @@ def render_location_widgets() -> str:
     return '''# @AUTOGENERATED by scripts/gen_sol_ls_gui.py - do not edit.
 # Public SOL integration point; inherits Location from the caller.
 
+template sol_location_detail_close_on_queue {
+	on_action = "[LocationView.Vars.Clear('sol_detail_open')]"
+}
+
 Types SOLLocationWidgets {
-	type sol_location_living_standard_button = navigational_button_alt {
-		size = {38 38}
+	type sol_location_living_standard_button = header_button_left {
+		size = { 82 30 }
+		layoutpolicy_horizontal = fixed
 		visible = "[Location.HasOwner]"
-
-		blockoverride "icon_texture" {
-			piechart = {
-				parentanchor = center
-				size = { 70% 70% }
-				alwaystransparent = yes
-
-				hbox = {
-					widget = {
-						using = layoutpolicy_expanding
-						icon = {
-							size = { 100% 100% }
-							parentanchor = center
-							name = "stat_sol_living_standard"
-							texture = "gfx/interface/icons/sol/sol_living_standard.dds"
-							texture_density = 2
-						}
-					}
-				}
-				using = bg_circle_piechart
-			}
+		blockoverride "header_button_full_content" {}
+		down = "[LocationView.Vars.Exists('sol_detail_open')]"
+		blockoverride "header_button_template_push_properties" {
+			using = button_tab_toggle_properties_template
+		}
+		action_tooltip = {
+			click_type = left
+			click_mode = single
+			title = "[SelectLocalization(LocationView.Vars.Exists('sol_detail_open'), 'SOL_D_CLOSE', 'SOL_D_OPEN')]"
+			on_action = "[LocationView.CloseBuildingQueueMenu]"
+			on_action = "[LocationView.Vars.Clear('tv_location_wonders_open')]"
+			on_action = "[LocationView.Vars.Toggle('sol_detail_open')]"
+		}
+		tooltipwidget = { using = sol_compact_hover }
+		widget = {
+			name = "sol_close_when_wonders_open"
+			size = { 0 0 }
+			alwaystransparent = yes
+			visible = "[And(LocationView.Vars.Exists('sol_detail_open'), LocationView.Vars.Exists('tv_location_wonders_open'))]"
+			state = { name = _show on_start = "[LocationView.Vars.Clear('sol_detail_open')]" }
 		}
 
-		tooltipwidget = {
-			using = StandardofLiving_tooltip
+		icon = {
+			name = "stat_sol_living_standard"
+			position = { 5 4 }
+			size = { 22 22 }
+			texture = "gfx/interface/icons/sol/sol_living_standard.dds"
+			texture_density = 2
+			alwaystransparent = yes
+		}
+
+		text_single = {
+			visible = "[Location.MakeScope.GetVariable('sol_location_sol').IsSet]"
+			position = { 29 3 }
+			size = { 48 24 }
+			layoutpolicy_horizontal = fixed
+			autoresize = no
+			fontsize = 14
+			fontsize_min = 8
+			elide = right
+			alwaystransparent = yes
+			align = center|nobaseline
+			raw_text = "[Location.MakeScope.GetVariable('sol_location_sol').GetValue|1]"
+		}
+
+		text_single = {
+			visible = "[Not(Location.MakeScope.GetVariable('sol_location_sol').IsSet)]"
+			position = { 29 3 }
+			size = { 48 24 }
+			layoutpolicy_horizontal = fixed
+			autoresize = no
+			fontsize = 14
+			default_format = "#weak"
+			alwaystransparent = yes
+			align = center|nobaseline
+			raw_text = "—"
 		}
 	}
 }
-'''
+''' + detail.compact_hover()
 
 
 def _outputs(roots: tuple[Path, ...] = TARGETS) -> dict[Path, str]:
@@ -452,25 +447,25 @@ def _outputs(roots: tuple[Path, ...] = TARGETS) -> dict[Path, str]:
             result[root / kit_path] = kit
         result[root / "in_game" / "gui" / "SOL_economy_local.gui"] = render_tooltip(goods)
         result[root / "in_game" / "gui" / "SOL_location_widgets.gui"] = render_location_widgets()
+        balances = balance_sections(0, LOC, "local_sol", GOODS_CONTENT_W, detail_rows=True)
+        result[root / "in_game/gui/SOL_location_detail.gui"] = detail.render_panel("\n".join(balances))
+        result.update(l2.outputs(root))
+        result[root / "in_game/gui/SOL_formula_tooltips.gui"] = formulas.render()
+        result[root / "in_game/common/script_values/SOL_formula_values.txt"] = formulas.projections()
+        result[root / "in_game/gui/SOL_location_detail_goods.gui"] = detail.render_goods(goods)
         result[root / "in_game" / "gui" / "SOL_engel_tooltips.gui"] = render_engel_tooltips()
         result[root / "main_menu" / "gui" / "SOL_textformatting.gui"] = render_engel_textformatting()
-        result[
-            root / "in_game" / "gui" / "panels" / "situation" / "global_living_standard.gui"
-        ] = render_panel(goods)
     result.update(localization_files(roots))
     return result
 
 
 def _validate(text: str, label: str) -> None:
     """Guarantees the contracts the compatibility generators depend on."""
-    for marker in ("SOL_GUI_SECTION_LOCAL_GOODS", "SOL_GUI_SECTION_COUNTRY_GOODS"):
-        if marker not in text:
-            continue
-        tail = text[text.index(marker) :]
-        if "vbox = {" not in tail[:200]:
-            raise ValueError(f"{label}: {marker} is not followed by the goods vbox")
+    marker = "SOL_GUI_SECTION_LOCAL_GOODS"
+    if marker not in text or "vbox = {" not in text.split(marker, 1)[1][:200]:
+        raise ValueError(f"{label}: expected {marker} followed by the goods vbox")
     for good in ("wheat", "weaponry", "books"):
-        if f'tooltip = "{good}"' not in text and f'@{good}!' not in text:
+        if f'using = sol_l2_header_{good} ' not in text:
             raise ValueError(f"{label}: missing a cell for {good}")
 
 
@@ -489,19 +484,14 @@ def main() -> None:
     ok = True
     for path, content in _outputs(roots).items():
         relative = path.relative_to(REPO_ROOT)
-        # .gui matches its vanilla source (no BOM); .yml must carry one.
+        # Match build.bat's BOM pass so a deployed tree still passes --check.
         payload = content.encode("utf-8")
-        if path.suffix == ".yml":
+        if path.suffix in (".yml", ".txt"):
             payload = UTF8_BOM + payload
-        elif path.name not in (
-            "SOL_living_standard_kit.gui",
-            "SOL_location_widgets.gui",
-            "SOL_engel_tooltips.gui",
-            "SOL_textformatting.gui",
-        ):
+        elif path.name == "SOL_economy_local.gui":
             _validate(content, str(relative))
-        if args.check:
-            current = path.read_bytes().replace(b"\r\n", b"\n") if path.exists() else None
+        current = path.read_bytes().replace(b"\r\n", b"\n") if path.exists() else None
+        if args.check or current == payload:
             if current != payload:
                 print(f"[FAIL] Out of date: {relative}")
                 ok = False

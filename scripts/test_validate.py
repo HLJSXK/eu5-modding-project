@@ -98,8 +98,13 @@ class GlobalMapInsertTests(unittest.TestCase):
     def test_insert_requires_proven_absence(self):
         insert = "add_to_global_variable_map = { name = x key = scope:sol_market_cache value = 1 }"
         loop = "every_market_in_world = { save_scope_as = sol_market_cache " + insert + " }"
+        guarded = loop.replace("save_scope_as", "limit = { exists = this } save_scope_as")
         cases = [
             ("clear_global_variable_map = x " + loop, 0),
+            ("clear_global_variable_map = x " + guarded, 0),
+            ("clear_global_variable_map = x " + guarded.replace("exists = this", "always = yes"), 1),
+            ("clear_global_variable_map = x " + guarded.replace(insert, insert + " " + insert), 2),
+            ("clear_global_variable_map = x " + guarded.replace("save_scope_as", "opaque = yes save_scope_as"), 1),
             ("if = { limit = { always = yes } clear_global_variable_map = x } " + loop, 1),
             ("clear_global_variable_map = y " + loop, 1),
             ("clear_global_variable_map = x " + loop.replace(insert, "opaque_writer = yes " + insert), 1),

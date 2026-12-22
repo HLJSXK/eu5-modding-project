@@ -26,8 +26,7 @@ from gen_market_unit_consumption import (  # noqa: E402
     _load_good_rows,
 )
 from sol_country_demand_solver_source import (  # noqa: E402
-    render_country_demand_aggregation,
-    render_country_demand_solver,
+    render_country_demand_sections,
 )
 from sol_lifecycle_source import lifecycle_outputs
 from sol_trade_income_source import render_values as render_trade_income_values
@@ -111,7 +110,9 @@ def _auxiliary_outputs(target: str) -> dict[Path, str]:
 
 
 def _write_utf8_bom(path: Path, text: str) -> None:
-    path.write_bytes(UTF8_BOM + text.encode("utf-8"))
+    payload = UTF8_BOM + text.encode("utf-8")
+    if not path.is_file() or path.read_bytes().replace(b"\r\n", b"\n") != payload:
+        path.write_bytes(payload)
 
 
 def _has_utf8_bom(path: Path) -> bool:
@@ -124,14 +125,13 @@ def _has_utf8_bom(path: Path) -> bool:
 def _render_target(target: str) -> tuple[str, str]:
     good_rows = _load_good_rows()
     refresh_block = _generate_refresh_block(good_rows)
-    aggregation = render_country_demand_aggregation()
+    aggregation, solver = render_country_demand_sections(target)
     economy = GENERATED_HEADER + render_static_sections(
         target,
         refresh_block,
         aggregation,
     )
-    solver = GENERATED_HEADER + render_country_demand_solver()
-    return instrument(economy), solver
+    return instrument(economy), GENERATED_HEADER + solver
 
 
 def _check_target(target: str) -> bool:

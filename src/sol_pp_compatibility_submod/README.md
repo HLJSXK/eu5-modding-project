@@ -58,8 +58,6 @@ during registration, and the compatibility initializer removes the legacy
 `sol_as_enabled` alias, so an upgraded save cannot silently re-enable the group.
 
 All freely named game-data and GUI files use the `zz_` load-order prefix.
-`gui/panels/situation/global_living_standard.gui` is the sole exception because
-EU5 requires a situation panel filename to match its situation ID exactly.
 
 Generated compatibility files are refreshed with:
 

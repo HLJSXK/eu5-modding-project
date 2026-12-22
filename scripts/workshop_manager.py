@@ -37,7 +37,18 @@ def _load_shared_module(shared_script: Path) -> Any:
         raise LauncherError(f"Cannot load shared script spec: {shared_script}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    # The shared manager imports its siblings by bare name. A workspace
+    # launcher of the same name may already be cached in this interpreter.
+    siblings = ("fetch_workshop_item", "update_workshop_tags")
+    previous = {name: sys.modules.pop(name) for name in siblings if name in sys.modules}
+    sys.path.insert(0, str(shared_script.resolve().parent))
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.pop(0)
+        for name in siblings:
+            sys.modules.pop(name, None)
+        sys.modules.update(previous)
     return module
 
 

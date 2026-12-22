@@ -34,6 +34,18 @@ def sample(year=1342, pulse="0.5", vanilla="0.8"):
 
 
 class ProfilerTests(unittest.TestCase):
+    def test_world_monthly_entry_is_labeled_without_changing_obsession_totals(self):
+        file = profiler.ECONOMY_ACTIONS
+        index = profiler.source_index([file])
+        label = "sol_economy_global_monthly_pulse"
+        line, = [n for n, name in index[file]["labels"].items() if name == label]
+        header = ";".join(profiler.HEADER)
+        entry = f"on_actions (effect) @ {file}:{line};0.1;12;0.1;0;0;0.1;0;0"
+        views = {k: profiler.read_rows((header + "\n" + entry).encode()) for k in profiler.NAMES}
+        data = profiler.summarize(views, {"year": 1400, "source_index": index})
+        self.assertEqual(data["views"]["profiling.csv"][0]["label"], label)
+        self.assertEqual(profiler.bucket(file), "sol_other")
+
     def test_overlapping_rows_never_inflate_bottleneck_leaders(self):
         data = sample()
         groups = data["metrics"]["scopes"]

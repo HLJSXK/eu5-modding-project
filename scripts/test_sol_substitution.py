@@ -66,6 +66,8 @@ class Scope:
     owner: object = None
     human: bool = True
     identity: int = 0
+    valid: bool = True
+    active: bool = True
     diet: dict = field(default_factory=dict)
     lists: dict = field(default_factory=dict)
 
@@ -203,7 +205,7 @@ class Runtime:
         if node == 'local_commoner_population': return sum(scope.pops.get(p, 0.) for p in ('laborers', 'peasants', 'soldiers'))
         if node == 'total_population': return sum(scope.pops.values()) or sum(sum(loc.pops.values()) for loc in scope.locations)
         if node == 'num_locations': return len(scope.locations)
-        if node == 'current_year': return 1337
+        if node == 'current_year': return getattr(self, 'year', 1337)
         if node == 'market': return scope.market
         if node == 'owner': return scope.owner
         if node in self.quantities: return self.quantities[node]
@@ -270,7 +272,7 @@ class Runtime:
                 return val in getattr(self, 'globals', {})
             # Legacy economy fixtures assume preinitialized world caches; new goods
             # metadata/schema must use real presence and fail on undefined reads.
-            return val in getattr(self,'globals',{}) if val.startswith(('sol_engel_goods_tier', 'sol_sparse_maps_')) or val in ('sol_market_pop_demand_maps_initialized', 'sol_state_gc_year') else True
+            return val in getattr(self,'globals',{}) if val.startswith(('sol_engel_goods_tier', 'sol_sparse_maps_')) or val in ('sol_market_pop_demand_maps_initialized', 'sol_state_gc_year', 'sol_gc_next_location_year') else True
         if key == 'has_global_variable_map':
             return self.global_map_exists(val)
         if key == 'global_variable_map_size':
@@ -282,8 +284,14 @@ class Runtime:
         if key == 'is_land': return scope.kind == 'location'
         if key == 'is_human': return scope.human == (val == 'yes')
         if key == 'is_ai': return scope.human == (val == 'no')
+        if key == 'country_exists':
+            return self.value(val, scope).active
+        if key == 'has_owner':
+            return (scope.owner is not None) == (val == 'yes')
         if key == 'exists':
-            try: return self.value(val, scope) is not None
+            try:
+                target = self.value(val, scope)
+                return target is not None and getattr(target, 'valid', True)
             except KeyError: return False
         if key.startswith('scope:') and isinstance(val, list): return self.condition(val, self.value(key, scope))
         a, b = self.value(key, scope), self.value(val, scope)
@@ -312,6 +320,8 @@ class Runtime:
     def execute(self, nodes, scope):
         # Jomini local_var is a global event-target link in the script context,
         # and remains visible after scope switches (vanilla transfer_pop).
+        if scope.kind == 'market' and not scope.valid:
+            raise AssertionError('entered invalid market')
         scope.local = self.local_context
         taken = False
         for node in nodes:
@@ -584,6 +594,25 @@ def assert_performance_registration(test, effects, gui):
 
 
 class SubstitutionTests(unittest.TestCase):
+    def test_invalid_market_never_counted_or_saved(self):
+        for count in (0, 1, 2):
+            rt = Runtime(_load_good_rows())
+            bad = Scope('market', valid=False, identity=4294967295)
+            good = [rt.market(dict.fromkeys(CORE, 1)) for _ in range(count)]
+            c = Scope('country')
+            c.locations = [Scope('location', owner=c, market=m, pops={'nobles': 1})
+                           for m in [bad, *good]]
+            rt.run('sol_probe_substitution_markets', c)
+            self.assertEqual(rt.local_context['sol_sub_market_count'], count)
+            self.assertIs(rt.saved.get('sol_sub_single_market'), good[0] if count else None)
+            rt.run('sol_refresh_country_substitution', c)
+            rt.run('sol_compute_substitute_unit_spending', c.locations[0])
+            rt.run('sol_clear_country_substitution', c)
+            self.assertNotIn(bad, rt.saved.values())
+            self.assertFalse(any(key == id(bad) for _, key in rt.maps))
+            self.assertFalse(rt.operations['sol_refresh_market_pop_demand_maps'])
+
+
     @pytest.mark.slow
     def test_performance_settings_and_effective_gates(self):
         common = ROOT / 'src/stable/in_game/common'
@@ -1016,7 +1045,12 @@ class SubstitutionTests(unittest.TestCase):
         location = render_goods_vbox(['cloth'], 'sol_market_consumes', 'Location.GetMarket.MakeScope', '')
         country = render_goods_vbox(['cloth'], 'gls_country_consumes', 'Player.MakeScope', '')
         self.assertIn("Location.GetOwner.MakeScope.ScriptValue('sol_substitute_cloth_display')", location)
-        self.assertIn('sol_market_substitute_weight_cloth', location)
+        self.assertIn('tooltipwidget = { sol_l2_local_basic_clothing_cloth', location)
+        self.assertIn('tooltipwidget = { sol_l2_hud_basic_clothing_cloth', country)
+        cards = (ROOT / 'src/stable/in_game/gui/SOL_substitution_tooltips.gui').read_text('utf8')
+        country_cards, local_cards = cards.split('type sol_l2_local_base =')
+        self.assertIn("'sol_market_substitute_weight_cloth', Location.GetMarket.MakeScope", local_cards)
+        self.assertNotIn('sol_market_substitute_weight', country_cards)
         self.assertIn("Player.MakeScope.ScriptValue('sol_substitute_cloth_display')", country)
         self.assertNotIn('sol_market_substitute_weight', country)
         self.assertNotIn('blockoverride \"sol_good_tooltip\"', location)

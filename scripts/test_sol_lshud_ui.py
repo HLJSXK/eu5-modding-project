@@ -57,6 +57,42 @@ def visible_walk(engine, element):
         engine.pop(pushed)
 
 
+def rank_stress_mocks():
+    """Screenshot values with Country objects for each independently bound ladder row."""
+    estates = {
+        'nobles': (75.2, 452, 923, '丽江', 1401.7),
+        'clergy': (6.8, 603, 971, '镇雄', 1171.0),
+        'burghers': (6.8, 345, 652, '莱格尼察', 139.3),
+        'commoners': (.1, 320, 971, '东川', 20.6),
+    }
+    player = "Player.MakeScope.GetVariable"
+    values = {
+        "GetGlobalVariable('sol_ls_top_1').GetCountry": fixtures.country("TOP", "文多", 1, 21.5, 0, 1),
+        "GetGlobalVariable('sol_ls_top_sol').GetValue": 21.5,
+        "Player": fixtures.country("ME", "卡斯蒂利亚", 405, .5, 0, 1),
+        f"{player}('sol_ls_rank').GetValue": 405,
+        f"{player}('sol_ls_sol').GetValue": .5,
+        f"{player}('sol_ls_above_1').GetCountry": fixtures.country("UP", "帕绍", 404, .5, 0, 1),
+        f"{player}('sol_ls_below_1').GetCountry": fixtures.country("DN", "彬牙", 406, .5, 0, 1),
+    }
+    for estate, (sol, rank, count, name, best) in estates.items():
+        for key, value in (("sol", sol), ("rank", rank), ("percentile", (count-rank)/(count-1))):
+            values[f"{player}('sol_ls_{key}_{estate}').GetValue"] = value
+        values[f"GetGlobalVariable('sol_ls_rank_count_{estate}').GetValue"] = count
+        values[f"GetGlobalVariable('sol_ls_top_sol_{estate}').GetValue"] = best
+        leader = f"GetGlobalVariable('sol_ls_top_1_{estate}').GetCountry"
+        values[leader] = fixtures.country(estate, name, 1, best, 0, 1)
+        values[leader + ".GetName"] = name
+    return [(re.escape(key), value) for key, value in values.items()]
+
+
+def goods_hover(engine, cell):
+    tip = engine.ex.build_lazy(cell.tooltipwidget)
+    width, height = engine.measure(tip, None)["hint"]
+    engine.place(tip, 0, 0, width, height)
+    return " ".join(engine.text_of(e) or "" for e in visible_walk(engine, tip) if e.kind == "textbox")
+
+
 class LivingStandardHUD(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -130,6 +166,62 @@ class LivingStandardHUD(unittest.TestCase):
         width, height = eng.measure(tip, None)["hint"]
         eng.place(tip, 12, 12, width, height)
         return eng, ex, root, row, tip, (width, height), log
+
+    @pytest.mark.slow
+    def test_formula_hover_scope_and_missing_samples(self):
+        import scenarios
+        for language in ("simp_chinese", "english"):
+            eng, ex, _, row, national, *_ = self.context("stable", language, "")
+            totals = [c for c in hud.walk(national) if c.tooltipwidget and c.tooltipwidget[0] == "sol_calc_nation"]
+            self.assertEqual(len(totals), 2)
+            hud_rank = ex.build_lazy(next(c for c in hud.walk(row) if c.get("name") == "sol_lshud4_section_4").tooltipwidget)
+            node = next(n for n in ex.db.templates["SOL_MAP_tooltip_4"] if n.is_block())
+            map_rank = ex.build(node.key, node.value, {})
+
+            def hover(element, mocks):
+                local = Engine(ex, Evaluator(mocks + [
+                    (r"Localize\('([^']+)'\)", lambda m: eng.loc.get(m[1])),
+                    (r"PdxGuiWidget.GetIndexInParent", 0),
+                    (r"ExtraTooltipInfo.GetUIAction", {"__type__": "UIAction"}),
+                    (r"UIAction.HasAnyClickModifierAvailable", False),
+                ] + scenarios.COMMON, eng.loc, []), eng.loc, Formats(), TextIcons(), 1)
+                card = ex.build_lazy(element.tooltipwidget)
+                w, h = local.measure(card, None)["hint"]
+                local.place(card, 0, 0, w, h)
+                self.assertEqual(w, 420)
+                result = [local.text_of(e) for e in hud.walk(card) if e.kind == "textbox" and e.w and e.h]
+                self.assertFalse(local.ev.log)
+                return " ".join(filter(None, result))
+
+            for name, tip, country, rank in (("hud", hud_rank, "Player", 2), ("map", map_rank, "Scope.GetCountry", 4)):
+                cells = [c for c in hud.walk(tip) if c.tooltipwidget and c.tooltipwidget[0] == f"sol_calc_{name}_rank_nobles"]
+                self.assertEqual(len(cells), 2)
+                for n, element in zip((5, 1), cells):
+                    r = rank if n > 1 else 1
+                    text = hover(element, [
+                        (country + r".GetNameWithNoTooltip", "Austria" if name == "hud" else "France"),
+                        (country + r".MakeScope.GetVariable\('sol_ls_(?:rank|percentile)_nobles'\).IsSet", True),
+                        (country + r".MakeScope.GetVariable\('sol_ls_rank_nobles'\).GetValue", r),
+                        (country + r".MakeScope.GetVariable\('sol_ls_percentile_nobles'\).GetValue", (n-r)/4),
+                        (r"GetGlobalVariable\('sol_ls_rank_count_nobles'\).GetValue", n),
+                        (r"GetGlobalVariable\('sol_ls_rank_count_nobles'\).IsSet", True),
+                    ])
+                    self.assertIn(f"{r} / {n}", text)
+                    self.assertIn(eng.loc.get("SOL_CALC_SINGLE") if n == 1 else f"{(n-r)*25:.2f}%", text)
+
+            for available, element in enumerate(totals):
+                text = hover(element, [
+                    (r"Player.GetNameWithNoTooltip", "Austria"),
+                    (r"Player.MakeScope.GetVariable\('sol_ls_sol_(prev|yoy)'\).IsSet", bool(available)),
+                    (r"Player.MakeScope.GetVariable\('sol_ls_sol_\w+'\).IsSet", False),
+                    (r"Player.MakeScope.GetVariable\('sol_ls_sol_total_\w+'\).GetValue", 0),
+                    (r"Player.MakeScope.GetVariable\('sol_ls_sol'\).GetValue", 11),
+                    (r"Player.MakeScope.GetVariable\('sol_ls_sol_prev'\).GetValue", 10),
+                    (r"Player.MakeScope.GetVariable\('sol_ls_sol_yoy'\).GetValue", .1),
+                    (r"Player.MakeScope.ScriptValue\('sol_calc_points_all'\)", 11),
+                ])
+                self.assertIn(eng.loc.get("SOL_CALC_FIRST") if not available else "+10.00%", text)
+                self.assertEqual(eng.loc.get("SOL_CALC_LAST") in text, bool(available))
 
     def test_generated_outputs_and_localization_encoding(self):
         for path, expected in outputs().items():
@@ -272,7 +364,9 @@ class LivingStandardHUD(unittest.TestCase):
                         base, ex, *_ = self.context(target, language, "")
                         # Deliberately distinct from every country in the HUD fixtures.
                         country_name = "Foreign test country" if language == "english" else "异国测试"
-                        mocks = [(r"Country.IsValid", True), (r"Country.MakeScope", {"__type__": "Scope"}),
+                        mocks = [(r"GetGlobalVariable\('sol_ls_top_1_(nobles|clergy|burghers|commoners)'\)\.GetCountry",
+                                  lambda m: {"__type__": "Country", "GetName": four_design.ESTATE_BEST[m[1]][0]}),
+                                 (r"Country.IsValid", True), (r"Country.MakeScope", {"__type__": "Scope"}),
                                  (r"Scope.GetCountry", fixtures.country("FOREIGN", country_name, 12, 18.0, .045, 1)),
                                  (r"Scope.GetCountry.GetNameWithNoTooltip", country_name),
                                  (r"Scope.GetCountry.MakeScope.ScriptValue\('sol_substitute_(\w+)_display'\)",
@@ -291,8 +385,25 @@ class LivingStandardHUD(unittest.TestCase):
                         if idx == 4:
                             self.assertEqual(sum(country_name in text for text in texts), 2)  # title + highlighted self row
                         if idx == 3:
-                            self.assertTrue(any("1338" in text for text in texts), texts[-10:])
-                        self.assertLessEqual(width, 524)
+                            cards = [e for e in hud.walk(tip) if e.typename == "sol_group_row"]
+                            self.assertEqual(len(cards), 20)
+                            self.assertEqual({(c.w, c.h) for c in cards}, {(122, 59)})
+                            self.assertFalse(any(e.kind == "progressbar" for c in cards for e in hud.walk(c)))
+                            # The year summary was retired. Verify the actual foreign
+                            # multiplier and the country binding on every displayed cell.
+                            cells = [e for e in hud.walk(tip) if e.tooltipwidget and e.tooltipwidget[0].startswith("sol_l2_map_")]
+                            self.assertEqual(len(cells), 67)
+                            self.assertEqual(texts.count("@price_stable!"), len(cells))
+                            for cell in cells:
+                                self.assertTrue(cell.tooltipwidget[0].startswith("sol_l2_map_"))
+                            self.assertIn("1.50×", goods_hover(eng, cells[0]))
+                            self.assertEqual((width, height), (520, 529))
+                            self.assertEqual([eng.text_of(e) for e in visible_walk(eng, tip)
+                                              if str(e.props.get("text", "")).startswith("SOL_SUBTIER_")],
+                                             ["Required", "Daily", "Luxury"] if language == "english"
+                                             else ["必需", "日用", "奢侈"])
+                        else:
+                            self.assertEqual(width, 540)
                         self.assertLessEqual(height, 1080)
                         self.assertFalse(eng.unresolved_contexts, eng.unresolved_contexts)
                         self.assertEqual(log, [], log[:10])
@@ -328,7 +439,7 @@ class LivingStandardHUD(unittest.TestCase):
                     tracks = [e for e in elements if e.props.get("name") == "sol_balance_track"]
                     self.assertEqual(len(tracks), 5)  # total plus four existing estates
                     for track in tracks:
-                        self.assertEqual((track.x, track.w), (ruler.x, ruler.w))
+                        self.assertEqual((track.x, track.w), (ruler.x + 20, ruler.w - 40))
                     for label, fraction in zip(ruler.children, (0, .25, .5, .75, 1)):
                         self.assertAlmostEqual(label.x + label.w / 2,
                                                tracks[0].x + fraction * tracks[0].w, delta=.5)
@@ -363,6 +474,7 @@ class LivingStandardHUD(unittest.TestCase):
             self.assertIn('37',eng.text_of(value))
             engel=ex.build_lazy(commoner.tooltipwidget)
             ew,eh=eng.measure(engel,None)['hint'];eng.place(engel,12,12,ew,eh)
+            self.assertEqual(ew, 440)
             expected_sum=f"{values['sol_engel_commoners_sum_display']:.2f}"
             visible_els=list(visible_walk(eng,engel))
             self.assertTrue(any(expected_sum in (eng.text_of(e) or '') for e in visible_els))
@@ -378,19 +490,20 @@ class LivingStandardHUD(unittest.TestCase):
         if self.out:
             (self.out/'unified_statistics.json').write_text(json.dumps(snapshot,indent=2)+'\n',encoding='utf-8')
 
-    def test_component_split_local_player_foreign_and_compat_goods(self):
-        from test_sol_substitution import Runtime,Scope,parse
+    def test_combined_multiplier_local_player_foreign_and_compat_goods(self):
+        # The shipped beta chain uses the combined T/B getter for both the
+        # cached HUD selection and all seven visual bands.
+        from test_sol_substitution import Runtime, Scope, parse
         from gen_market_unit_consumption import _load_good_rows
-        runtime=Runtime(_load_good_rows())
-        scopes={}
-        for name,(engel,allocation) in {'Location.GetOwner.MakeScope':(3,.9),'Player.MakeScope':(.5,2),'Scope.GetCountry.MakeScope':(2,.5)}.items():
-            c=Scope('country',variables={'sol_substitute_initialized':1,'sol_sub_components_initialized':1,'sol_substitute_year':1352})
-            for good in runtime.prices:
-                e,s=(engel,allocation) if good=='cloth' else (1,1)
-                c.variables.update({f'sol_sub_multiplier_{good}':e*s,f'sol_sub_engel_multiplier_{good}':e,f'sol_sub_allocation_multiplier_{good}':s})
-            scopes[name]=c
-        player=scopes['Player.MakeScope'];runtime.run('sol_refresh_substitution_hud_goods',player)
-        self.assertEqual(player.variables['sol_sub_hud_good_1'],'SOL_LSHUD_GOOD_ICON_cloth')
+        runtime = Runtime(_load_good_rows())
+        scopes = {}
+        for name, factor in {'Location.GetOwner.MakeScope': .9, 'Player.MakeScope': 2.4,
+                             'Scope.GetCountry.MakeScope': .6}.items():
+            scopes[name] = Scope('country', variables={'sol_substitute_initialized': 1,
+                                                       'sol_sub_multiplier_cloth': factor})
+        player = scopes['Player.MakeScope']
+        runtime.run('sol_refresh_substitution_hud_goods', player)
+        self.assertEqual(player.variables['sol_sub_hud_good_1'], 'SOL_LSHUD_GOOD_ICON_cloth')
         mocks=[(re.escape(scope)+r"\.ScriptValue\('(sol_substitute_\w+)'\)",lambda m,c=c:runtime.value(m[1],c)) for scope,c in scopes.items()]
         mocks += [(r"Player\.MakeScope\.GetVariable\('(sol_sub_hud_good_\d)'\)\.IsSet",lambda m:m[1] in player.variables),
                   (r"Player\.MakeScope\.GetVariable\('(sol_sub_hud_good_\d)'\)\.GetFlagName",lambda m:'@'+player.variables.get(m[1],'').removeprefix('SOL_LSHUD_GOOD_ICON_')+'!'),
@@ -405,11 +518,9 @@ class LivingStandardHUD(unittest.TestCase):
                     match=Loc.LINE_RE.match(line)
                     if match:engine.loc.d[match[1]]=match[2].replace('\\"', '"').replace('\\n', '\n')
         def cell(root,good):
-            return next(e for e in hud.walk(root) if str(e.props.get('tooltip','')).startswith('@'+good+'!'))
-        def preview(engine,expander,element,name,good='cloth'):
-            self.assertNotIn('\\n',engine.process(element.props['tooltip'],raw=True))
-            source='ContextualTooltipType = { blockoverride "title_icon" {} blockoverride "title_text" { text = "'+good+'" } blockoverride "concept_link_obj" {} blockoverride "tooltip_content" { text_multi = { max_width = 408 autoresize = yes fontsize = 14 raw_text = "'+element.props['tooltip']+'" } } }'
-            node=parse(source)[0];tip=expander.build(node.key,node.value,{},'<actual goods hover>',node.line)
+            return next(e for e in hud.walk(root) if e.tooltipwidget and e.tooltipwidget[0].endswith('_'+good))
+        def preview(engine,expander,element,name):
+            tip = expander.build_lazy(element.tooltipwidget)
             w,h=engine.measure(tip,None)['hint'];engine.place(tip,12,12,w,h)
             if self.out:
                 image=Image.new('RGBA',(int(w+24),int(h+24)),(40,52,46,255));engine.render(tip,image);image.save(self.out/(name+'.png'))
@@ -419,7 +530,7 @@ class LivingStandardHUD(unittest.TestCase):
         def find_node(nodes,good):
             for n in nodes:
                 if not isinstance(n.value,list):continue
-                if n.key=='widget' and any(c.key=='tooltip' and isinstance(c.value,str) and c.value.startswith('@'+good+'!') for c in n.value):return n
+                if n.key=='widget' and any(c.key=='tooltipwidget' and c.value[0].key.endswith('_'+good) for c in n.value):return n
                 result=find_node(n.value,good)
                 if result:return result
         for language in ('simp_chinese','english'):
@@ -431,52 +542,114 @@ class LivingStandardHUD(unittest.TestCase):
                 w,h=row.w,row.h;eng.place(row,12,12,w,h)
                 image=Image.new('RGBA',(int(w+24),int(h+24)),(40,52,46,255));eng.render(row,image);image.save(self.out/('components_hud_'+language+'.png'))
             country_tip=ex.build_lazy(section.tooltipwidget)
-            country_cell=cell(country_tip,'cloth');text=eng.process(country_cell.props['tooltip'],raw=True)
-            self.assertIn('0.50',text);self.assertIn('2.00',text);self.assertIn('1.00',text)
-            self.assertIn(eng.loc.get('SOL_SUB_FACTOR_ENGEL')+' 0.50',text)
-            self.assertIn(eng.loc.get('SOL_SUB_FACTOR_ALLOCATION')+' 2.00',text)
-            arrow(eng,country_cell,'arrow_bonus_tier_3')
+            country_cell=cell(country_tip,'cloth');text=goods_hover(eng, country_cell)
+            self.assertIn('2.40', text)
+            self.assertIn(eng.loc.get('SOL_L2_FACTOR'), text)
+            arrow(eng,country_cell,'arrow_bonus_tier_1')
             preview(eng,ex,country_cell,'components_player_'+language)
             location_path=ROOT/'src/stable/in_game/gui/SOL_economy_local.gui'
             local_node=find_node(parse(location_path.read_text(encoding='utf-8-sig')),'cloth')
             local_cell=ex.build(local_node.key,local_node.value,{},str(location_path),local_node.line)
-            text=eng.process(local_cell.props['tooltip'],raw=True)
-            self.assertIn('3.00',text);self.assertIn('0.90',text);self.assertIn('2.70',text)
-            arrow(eng,local_cell,'arrow_malus_tier_1')
+            text=goods_hover(eng, local_cell)
+            self.assertIn('0.90', text)
+            self.assertNotIn('2.40', text)
+            arrow(eng,local_cell,'price_stable')
             preview(eng,ex,local_cell,'components_local_'+language)
             map_path=ROOT/'src/stable/in_game/gui/SOL_map_tooltips.gui'
             map_node=next(n for n in ex.db.roots[str(map_path)] if isinstance(n.value,list) and any(c.key=='name' and c.value=='CountryMapTooltip_sol_substitution' for c in n.value))
             foreign=ex.build(map_node.key,map_node.value,{},str(map_path),map_node.line);foreign_cell=cell(foreign,'cloth')
-            self.assertIn('SOL_SUB_COMPONENT_VALUES_MAP_cloth',foreign_cell.props['tooltip'])
-            text=eng.process(foreign_cell.props['tooltip'],raw=True)
-            self.assertIn('2.00',text);self.assertIn('0.50',text);self.assertNotIn('3.00',text)
-            self.assertIn(eng.loc.get('SOL_SUB_FACTOR_ENGEL')+' 2.00',text)
-            self.assertIn(eng.loc.get('SOL_SUB_FACTOR_ALLOCATION')+' 0.50',text)
-            arrow(eng,foreign_cell,'arrow_malus_tier_2')
+            self.assertTrue(foreign_cell.tooltipwidget[0].startswith('sol_l2_map_'))
+            text = goods_hover(eng, foreign_cell)
+            self.assertIn('0.60', text)
+            self.assertNotIn('2.40', text)
+            arrow(eng,foreign_cell,'price_stable')
             preview(eng,ex,foreign_cell,'components_foreign_map_'+language)
-            for target,good,engel,allocation in [('sol_pp_compatibility_submod','silk',.5,2),('sol_jtg_compatibility_submod','soap',2,.5)]:
+            for target,good,factor in [('sol_pp_compatibility_submod','silk',2.4),('sol_jtg_compatibility_submod','soap',.6)]:
                 for path in (ROOT/'src'/target/'in_game/common/script_values').glob('*.txt'):
                     runtime.script_values.update({n.key.removeprefix('REPLACE:'):n.value for n in parse(path.read_text(encoding='utf-8-sig'))})
-                player.variables.update({f'sol_sub_multiplier_{good}':engel*allocation,f'sol_sub_engel_multiplier_{good}':engel,f'sol_sub_allocation_multiplier_{good}':allocation})
+                player.variables[f'sol_sub_multiplier_{good}'] = factor
                 load_localization(eng,target,language)
-                path=ROOT/'src'/target/'in_game/gui/panels/situation/global_living_standard.gui'
+                path=ROOT/'src'/target/'in_game/gui/SOL_lshud.gui'
                 n=find_node(parse(path.read_text(encoding='utf-8-sig')),good);self.assertIsNotNone(n)
-                element=ex.build(n.key,n.value,{},str(path),n.line);text=eng.process(element.props['tooltip'],raw=True)
-                self.assertIn('0.50',text);self.assertIn('2.00',text)
-                self.assertEqual(runtime.value(f'sol_substitute_{good}_components_ready',player),1)
-                eng.measure(element,None);eng.place(element,0,0,18,34)
-                arrows=[eng.text_of(e) for e in visible_walk(eng,element) if e.kind=='textbox']
-                self.assertIn('@arrow_bonus_tier_3!' if allocation==2 else '@arrow_malus_tier_2!',arrows)
-                preview(eng,ex,element,'components_'+good+'_'+language,good)
-            player.variables.pop('sol_sub_components_initialized')
-            old_eng,old_ex,_old_root,old_row,*_=self.context('stable',language,'',extra_mocks=mocks)
-            old_section=next(e for e in hud.walk(old_row) if e.props.get('name')=='sol_lshud4_section_3')
-            self.assertFalse([e for e in visible_walk(old_eng,old_section) if e.props.get('name','').startswith('sol_lshud4_cheap_')])
-            old_cell=cell(old_ex.build_lazy(old_section.tooltipwidget),'cloth')
-            text=old_eng.process(old_cell.props['tooltip'],raw=True)
-            self.assertIn(old_eng.loc.get('SOL_SUB_COMPONENT_PENDING'),text)
-            self.assertNotIn(old_eng.loc.get('SOL_SUB_FACTOR_ALLOCATION')+' 2.00',text)
-            player.variables['sol_sub_components_initialized']=1
+                from copy import copy
+                overlay = copy(ex.db)
+                overlay.types, overlay.templates = dict(ex.db.types), dict(ex.db.templates)
+                overlay.type_base = dict(ex.db.type_base)
+                for name in ("SOL_l2_headers.gui", "SOL_substitution_tooltips.gui"):
+                    src = path.with_name(name)
+                    overlay._register(parse(src.read_text("utf-8-sig"), str(src), dict(overlay.consts)))
+                eng.ex = Expander(overlay, [])
+                element = eng.ex.build(n.key, n.value, {}, str(path), n.line)
+                text = goods_hover(eng, element)
+                self.assertIn(f'{factor:.2f}', text)
+                arrow(eng, element, 'arrow_bonus_tier_1' if factor > 2 else 'price_stable')
+                preview(eng, element=element, expander=eng.ex, name='multiplier_'+good+'_'+language)
+            player.variables.pop('sol_substitute_initialized')
+            pending, ex, _, row, *_ = self.context('stable', language, '', extra_mocks=mocks)
+            section = next(e for e in hud.walk(row) if e.props.get('name') == 'sol_lshud4_section_3')
+            self.assertFalse([e for e in visible_walk(pending, section) if e.props.get('name','').startswith('sol_lshud4_cheap_')])
+            old_cell = cell(ex.build_lazy(section.tooltipwidget), 'cloth')
+            self.assertIn(pending.loc.get('SOL_L2_WAIT'), goods_hover(pending, old_cell))
+            self.assertFalse(any(c.kind in ('widget', 'textbox') and pending.visible(c) for c in old_cell.children))
+            player.variables['sol_substitute_initialized'] = 1
+
+    @pytest.mark.slow
+    def test_rank_stress_fixed_columns(self):
+        for target in self.databases:
+            for is_map in (False, True):
+                with self.subTest(target=target, is_map=is_map):
+                    eng, ex, _, row, *_ = self.context(target, "simp_chinese", "", extra_mocks=rank_stress_mocks())
+                    if is_map:
+                        mocks = [(rx.pattern.replace("Player", r"Scope\.GetCountry"), value)
+                                 for rx, value in eng.ev.mocks]
+                        mocks.insert(0, (r"Scope\.GetCountry\.GetNameWithNoTooltip", "卡斯蒂利亚"))
+                        eng.ev = Evaluator(mocks, eng.loc, [])
+                        node = next(n for n in ex.db.templates["SOL_MAP_tooltip_4"] if n.is_block())
+                        tip = ex.build(node.key, node.value, {}, "SOL_MAP_tooltip_4", node.line)
+                    else:
+                        section = next(c for c in hud.walk(row) if c.props.get("name") == "sol_lshud4_section_4")
+                        tip = ex.build_lazy(section.tooltipwidget)
+                    w, h = eng.measure(tip, None)["hint"]
+                    eng.place(tip, 12, 12, w, h)
+                    elements = list(visible_walk(eng, tip))
+                    named = {v.props.get("name"): v for v in elements}
+                    shown = [eng.text_of(v) or "" for v in visible_walk(eng, tip) if v.kind == "textbox"]
+                    for sample in ("文多", "帕绍", "卡斯蒂利亚", "彬牙", "404", "405", "406",
+                                   "丽江", "镇雄", "莱格尼察", "东川", "75.2", "0.1", "1401.7", "1171.0", "139.3", "20.6"):
+                        self.assertTrue(any(sample in x for x in shown), (sample, shown))
+
+                    def check(cells, expected):
+                        self.assertEqual([(c.x, c.w) for c in cells], expected)
+                        for c in cells:
+                            self.assertEqual(c.props["layoutpolicy_horizontal"], "fixed")
+                            if c.kind == "textbox":
+                                self.assertEqual(c.props["autoresize"], "no")
+
+                    ladder = [(22, 42), (70, 30), (106, 148), (260, 188), (454, 88)]
+                    estate = [(22, 76), (102, 82), (188, 80), (272, 90), (366, 176)]
+                    self.assertEqual(w, 540)
+                    for key in ("top_1", "above_1", "self", "below_1"):
+                        line = named["sol_lshud4_" + key]
+                        check(eng.layout_children(line), ladder)
+                    for key in ("header", "nobles", "clergy", "burghers", "commoners"):
+                        line = named["sol_lshud4_rank_" + key]
+                        cells = eng.layout_children(line)
+                        check(cells, estate)
+                        if key != "header":
+                            check(eng.layout_children(cells[-1].children[0]), [(366, 22), (391, 82), (476, 66)])
+                            bar = next(c for c in hud.walk(cells[3]) if c.kind == "progressbar")
+                            self.assertEqual((bar.x, bar.w), (276, 82))
+                    dots = named["sol_lshud4_ellipsis"]
+                    self.assertEqual((dots.x, dots.w, dots.props["layoutpolicy_horizontal"]), (22, 520, "expanding"))
+                    check(dots.children[:1], ladder[:1])
+                    self.assertEqual(dots.children[0].props["align"], "right|nobaseline")
+                    self.assertLess(named["sol_lshud4_top_1"].y, dots.y)
+                    self.assertLess(dots.y, named["sol_lshud4_above_1"].y)
+                    for key in ("SOL_LSHUD4_T4_NATION", "SOL_LSHUD4_T4_ESTATES"):
+                        title = next(c for c in elements if c.props.get("text") == key)
+                        wrapper = next(c for c in elements if title in c.children)
+                        self.assertEqual(wrapper.props["layoutpolicy_horizontal"], "expanding")
+                        self.assertEqual((title.x, title.w, title.props["align"]), (22, 520, "left|nobaseline"))
 
     @pytest.mark.slow
     def test_sol_table_fills_content_and_stays_inside_frame(self):
@@ -506,8 +679,10 @@ class LivingStandardHUD(unittest.TestCase):
                                       if e.props.get("name") == "sol_lshud4_sol_header")
                         rows = [e for e in elements if e.kind == 'hbox'
                                 and str(e.props.get("name", "")).startswith("sol_lshud4_sol_")
-                                and e.props.get("name") not in ("sol_lshud4_sol_header", "sol_lshud4_sol_hero")]
-                        self.assertGreaterEqual(len(rows), 2)
+                                and e.props.get("name") in {"sol_lshud4_sol_" + key for key in ["nation", *four_design.ESTATES]}]
+                        self.assertEqual(len(rows), 5)  # nation and four visible estates
+                        title = next(c for c in elements if c.props.get("text") == "SOL_LSHUD4_T1_TABLE")
+                        self.assertEqual((title.x, title.w, title.props["align"]), (22, 460, "left|nobaseline"))
                         header_cells = [c for c in eng.layout_children(header) if c.kind == 'textbox']
                         for table_row in [header, *rows]:
                             # A fixed parent rectangle hid this 418-vs-460 mismatch
@@ -520,7 +695,10 @@ class LivingStandardHUD(unittest.TestCase):
                             self.assertGreaterEqual(table_row.x, tip.x + 10)
                             self.assertLessEqual(table_row.x + table_row.w, tip.x + tip.w - 10)
                             cells = [c for c in children if c.kind == 'textbox']
-                            for cell, label in zip(cells[:4], header_cells[:4]):
+                            self.assertEqual(len(cells), 4)
+                            for cell, label in zip(cells, header_cells):
+                                self.assertEqual(cell.props["layoutpolicy_horizontal"], "fixed")
+                                self.assertEqual(cell.props["autoresize"], "no")
                                 self.assertEqual((cell.x, cell.w), (label.x, label.w))
                             if table_row is not header:
                                 # Large SOL amounts must remain legible with their unit
@@ -564,6 +742,10 @@ class LivingStandardHUD(unittest.TestCase):
                         self.assertEqual(len(sections), 4)
                         for section in sections:
                             self.assertTrue(section.tooltipwidget)
+                        if state == "":
+                            goods = ex.build_lazy(sections[2].tooltipwidget)
+                            w, h = eng.measure(goods, None)["hint"]
+                            self.assertEqual((w + 24, h + 24), (544, 553))
                         image = Image.new("RGBA", (int(width + 24), int(height + 24)), (40, 52, 46, 255))
                         eng.render(tip, image)
                         bar = Image.new("RGBA", (1920, ROW_Y + ROW_H + 8), (29, 35, 42, 255))

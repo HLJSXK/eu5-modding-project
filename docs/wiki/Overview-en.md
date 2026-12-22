@@ -34,7 +34,7 @@ In vanilla EU5, population commodity demand is largely fixed at low baseline lev
 
 - **EU5 1.1 (`SOL 1.1`)**: Shipped with substitute groups and per-estate Engel curves.
 - **EU5 1.2–1.3**: Engine changes broke the original interface used by those curves, so SOL ran on pure income-closed purchasing-power demand. Engel curves, cultural/religious preferences, and market-hub scarcity corrections were retired.
-- **EU5 1.4 (`beta`)**: Restores **goods substitution** on a country-level architecture, splits **Living Standard** from **Purchasing Power**, replaces the legacy situation screen with the **four-section left-panel bar** and **four map modes**, adds **direct location wealth** and **capacity-weighted trade income**, tunes **food-prosperity feedback**, integrates **Glorp UI 1.4** and **Great Projects** in the location window, and eliminates load-time multiplayer OOS triggers.
+- **EU5 1.4 (`beta`)**: Restores **goods substitution** on a country-level architecture, splits **Living Standard** from **Purchasing Power**, replaces the legacy situation screen with the **four-section left-panel bar** and **four map modes**, adds **direct location wealth** and **capacity-weighted trade income**, tunes **food-prosperity feedback**, integrates **Construction Manager 2.2.21** and **Great Projects** in the location window, and eliminates load-time multiplayer OOS triggers.
 
 ## Acknowledgements
 

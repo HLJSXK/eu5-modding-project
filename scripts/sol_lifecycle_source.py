@@ -1,6 +1,7 @@
 """Render SOL-owned lifecycle blocks in the mixed native definition files."""
 import re
 import sys
+from textwrap import indent
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -15,6 +16,44 @@ def replace_block(source, body):
     if count != 1:
         raise ValueError(f"Expected one native block {header!r}, found {count}")
     return updated
+
+
+def global_monthly(standalone):
+    # World scope. Never depend on situation visibility or Obsession startup.
+    body = """		if = {
+			limit = { OR = { current_month = 1 NOT = { has_global_variable = sol_market_pop_demand_maps_initialized } } }
+			sol_refresh_market_pop_demand_maps = yes
+		}
+		every_country = {
+			if = {
+				limit = { total_population > 0 }
+				if = {
+					limit = { is_human = yes }
+					gls_compute_panel_display = yes
+					if = {
+						limit = { OR = { current_month = 1 NOT = { has_variable = gls_country_final_demand_scale_avg } } }
+						gls_accumulate_panel_stats = yes
+					}
+				}
+			}
+		}
+		# Annual HUD ranking reads completed country caches only; no territory scan.
+		if = { limit = { current_month = 1 } sol_ls_recalculate_world_ranking = yes }"""
+    if not standalone:
+        body = """		if = {
+			limit = { sol_sol_is_on = yes }
+""" + indent(body, "\t") + """
+		}
+		else = { sol_migrate_sparse_maps = yes }"""
+    registration = """weather_monthly_pulse = {
+	on_actions = { sol_economy_global_monthly_pulse }
+}"""
+    action = """sol_economy_global_monthly_pulse = {
+	effect = {
+""" + body + """
+	}
+}"""
+    return registration, action
 
 
 def lifecycle_outputs(common, standalone):
@@ -115,54 +154,16 @@ def lifecycle_outputs(common, standalone):
     )
     for body in (monthly, repair, cleanup):
         source = replace_block(source, body)
+    # Both declarations are generated here. Keep the rest of the mixed file intact.
+    for declaration in global_monthly(standalone):
+        header = declaration.splitlines()[0]
+        if header in source:
+            source = replace_block(source, declaration)
+        else:
+            source = source.rstrip() + "\n\n" + declaration + "\n"
     yield actions, source
 
     # These getters belonged to the old building-count representation.
     values = common / "script_values/SOL_pop_values.txt"
     yield values, re.sub(r"(?ms)^local_sol_(?:nobles|clergy|burghers|commoners|tribesmen)_estate_buildings = \{.*?^\}\n\n",
                          "", values.read_text(encoding="utf-8-sig"))
-    if standalone:
-        return
-    for filename, body in (
-        ("resolutions/SOL_economy_resolution.txt", """	effect = {
-		if = {
-			limit = { sol_sol_is_on = yes }
-			scope:recipient = {
-				every_country = {
-					if = {
-						limit = { total_population > 0 }
-						gls_full_refresh_country = yes
-					}
-				}
-				hidden_effect = { sol_ls_recalculate_world_ranking = yes }
-			}
-		}
-	}"""),
-        ("situations/SOL_economy_situation.txt", """	on_monthly = {
-		if = {
-			limit = { sol_sol_is_on = yes }
-			if = {
-				limit = { OR = { current_month = 1 NOT = { has_global_variable = sol_market_pop_demand_maps_initialized } } }
-				sol_refresh_market_pop_demand_maps = yes
-			}
-			every_country = {
-				if = {
-					limit = { total_population > 0 }
-					if = {
-						limit = { is_human = yes }
-						gls_compute_panel_display = yes
-						if = {
-							limit = { OR = { current_month = 1 NOT = { has_variable = gls_country_final_demand_scale_avg } } }
-							gls_accumulate_panel_stats = yes
-						}
-					}
-				}
-			}
-			# Annual HUD ranking reads completed country caches only; no territory scan.
-			if = { limit = { current_month = 1 } sol_ls_recalculate_world_ranking = yes }
-		}
-		else = { sol_migrate_sparse_maps = yes }
-	}"""),
-    ):
-        path = common / filename
-        yield path, replace_block(path.read_text(encoding="utf-8-sig"), body)

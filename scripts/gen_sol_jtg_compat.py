@@ -42,20 +42,19 @@ from tools.sol_demand_simulator.parser import (  # noqa: E402
 from sol_substitution_profile import load_jtg_profile
 from gen_whole_group_baskets import validate_baskets
 from sol_substitution import render_country_runtime, render_modifiers, render_values
-from sol_goods_ui import replace_goods_vbox  # noqa: E402
+from sol_location_detail import render_goods as render_detail_goods
+from sol_goods_ui import COUNTRY_GOODS_MARKER, COUNTRY_SCROLL_HEIGHT, DETAIL_SCROLL_HEIGHT, LOCAL_SCROLL_HEIGHT, replace_goods_vbox  # noqa: E402
 
 TARGET_ROOT = REPO_ROOT / "src" / "sol_jtg_compatibility_submod"
 STABLE_ROOT = REPO_ROOT / "src" / "stable"
 INPUT_CSV = REPO_ROOT / "data" / "jtg_pop_demand.csv"
 STABLE_EFFECTS = STABLE_ROOT / "in_game" / "common" / "scripted_effects" / "A_SOL_economy_effects.txt"
 STABLE_LOCATION_GUI = STABLE_ROOT / "in_game" / "gui" / "SOL_economy_local.gui"
-STABLE_SITUATION_GUI = STABLE_ROOT / "in_game" / "gui" / "panels" / "situation" / "global_living_standard.gui"
 
 GOODS_OUTPUT = TARGET_ROOT / "in_game" / "common" / "goods" / "zz_SOL_JTG_pop_goods.txt"
 VALUES_OUTPUT = TARGET_ROOT / "in_game" / "common" / "script_values" / "zz_SOL_market_unit_consumption_values.txt"
 EFFECTS_OUTPUT = TARGET_ROOT / "in_game" / "common" / "scripted_effects" / "zz_A_SOL_economy_effects.txt"
 LOCATION_GUI_OUTPUT = TARGET_ROOT / "in_game" / "gui" / "zz_SOL_economy_local.gui"
-SITUATION_GUI_OUTPUT = TARGET_ROOT / "in_game" / "gui" / "panels" / "situation" / "global_living_standard.gui"
 
 SUBSTITUTION_OUTPUT = TARGET_ROOT / "in_game/common/scripted_effects/zz_SOL_JTG_substitution.txt"
 SUBSTITUTION_VALUES_OUTPUT = TARGET_ROOT / "in_game/common/script_values/zz_SOL_JTG_substitution_values.txt"
@@ -567,19 +566,21 @@ def _render_gui(
 
     Rebuilds the whole vbox: the block is grouped by demand group now, so an added good
     has to land in its group's row and every row's membership is recomputed. The JTG
-    goods belong to no SOL demand group, so they collect in the trailing ungrouped row.
+    profile supplies all memberships, including overlapping groups.
     """
     text = _read(source)
     goods = [good for good, _price, _quantities in _combined_good_rows(rows)]
     if len(goods) != EXPECTED_GUI_GOODS_COUNT:
         raise ValueError(f"Expected {EXPECTED_GUI_GOODS_COUNT} GUI goods, found {len(goods)}")
-    rendered = replace_goods_vbox(text, section_marker, goods, variable_map, scope, profile=load_jtg_profile())
+    rendered = replace_goods_vbox(
+        text, section_marker, goods, variable_map, scope, profile=load_jtg_profile(),
+        scroll_height=LOCAL_SCROLL_HEIGHT if source == STABLE_LOCATION_GUI else COUNTRY_SCROLL_HEIGHT)
     for good in EXPECTED_DEMAND_GOODS:
         expected = sum(good in members for members in load_jtg_profile().groups.values())
-        if rendered.count(f'tooltip = "@{good}!') != expected:
+        if rendered.count(f'using = sol_l2_header_{good} ') != expected:
             raise ValueError(f"Rebuilt GUI does not contain exactly one {good} cell")
     for good in ("weaponry", "wheat"):
-        if rendered.count(f'tooltip = "@{good}!') != 1:
+        if rendered.count(f'using = sol_l2_header_{good} ') != 1:
             raise ValueError(f"Rebuilt GUI does not contain exactly one {good} cell")
     return GENERATED_HEADER + rendered
 
@@ -807,6 +808,11 @@ def _render_outputs(rows: List[Dict[str, object]]) -> Dict[Path, str]:
         GOODS_OUTPUT: _render_goods(rows),
         VALUES_OUTPUT: _render_values(rows),
         EFFECTS_OUTPUT: _render_effects(rows),
+        TARGET_ROOT / "in_game/gui/SOL_map_tooltips.gui": _render_gui(
+            STABLE_ROOT / "in_game/gui/SOL_map_tooltips.gui", COUNTRY_GOODS_MARKER,
+            "gls_country_consumes", "Scope.GetCountry.MakeScope", rows),
+        TARGET_ROOT / "in_game/gui/SOL_location_detail_goods.gui": render_detail_goods(
+            [good for good, _, _ in _combined_good_rows(rows)], profile=load_jtg_profile(), scroll_height=DETAIL_SCROLL_HEIGHT),
         LOCATION_GUI_OUTPUT: _render_gui(
             STABLE_LOCATION_GUI,
             "SOL_GUI_SECTION_LOCAL_GOODS",
@@ -814,24 +820,17 @@ def _render_outputs(rows: List[Dict[str, object]]) -> Dict[Path, str]:
             "Location.GetMarket.MakeScope",
             rows,
         ),
-        SITUATION_GUI_OUTPUT: _render_gui(
-            STABLE_SITUATION_GUI,
-            "SOL_GUI_SECTION_COUNTRY_GOODS",
-            "gls_country_consumes",
-            "Player.MakeScope",
-            rows,
-        ),
     }
     from gen_sol_goods_tooltip import gui_files, localization_files
     from gen_sol_lshud import jtg_outputs
     from sol_engel_ui import render_tooltips as render_engel_tooltips
     profile = load_jtg_profile()
+    import sol_substitution_tooltips as l2
+    outputs.update(l2.outputs(TARGET_ROOT, profile))
     outputs.update(gui_files((TARGET_ROOT,), profile=profile))
     outputs.update(localization_files((TARGET_ROOT,), profile=profile))
     outputs.update({path: data.decode("utf-8-sig") for path, data in jtg_outputs(TARGET_ROOT, profile).items()})
-    outputs[TARGET_ROOT / "in_game" / "gui" / "SOL_engel_tooltips.gui"] = render_engel_tooltips(profile=profile)
-    from sol_goods_ui import component_localization
-    outputs.update({TARGET_ROOT/f'main_menu/localization/{language}/zz_SOL_JTG_substitution_components_l_{language}.yml':component_localization(language,sorted(EXPECTED_DEMAND_GOODS),include_labels=False) for language in ('english','simp_chinese')})
+    outputs[TARGET_ROOT / "in_game" / "gui" / "SOL_engel_tooltips.gui"] = render_engel_tooltips()
     return outputs
 
 
@@ -873,8 +872,11 @@ def main() -> None:
         raise SystemExit(0 if _check(outputs) else 1)
 
     for path, content in outputs.items():
+        payload = UTF8_BOM + content.encode("utf-8")
+        if path.is_file() and path.read_bytes().replace(b"\r\n", b"\n") == payload:
+            continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(UTF8_BOM + content.encode("utf-8"))
+        path.write_bytes(payload)
         print(f"[gen_sol_jtg_compat] Wrote {path.relative_to(REPO_ROOT)}")
 
 

@@ -64,7 +64,7 @@ By design (to keep multiplayer synchronized and avoid load-time OOS), loading a 
 Yes. Both `stable` and `sol_standalone` mark `multiplayer_synchronized = true`, and legacy GUI load callbacks that caused OOS were removed in November 2026.
 
 **Does SOL work with Glorp UI or Great Projects?**
-Yes. Glorp UI `1.4`'s location window, the HUD position shim, and Great Projects' wonder button/panel hooks are all built into SOL. Load SOL below Glorp UI and Great Projects.
+Load SOL below Glorp UI, Construction Manager and Great Projects when present. SOL uses CM's location window, shifts Glorp's HUD and includes Great Projects' wonder button and panel hooks.
 
 **How do I report a bug or compatibility issue?**
 Please post on [Discord](https://discord.gg/Yy87G2hBHz), QQ group **`1070041687`**, or Steam Workshop comments and include:

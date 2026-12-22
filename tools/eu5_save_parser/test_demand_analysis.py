@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
 from . import demand_analysis as demand
@@ -122,7 +123,8 @@ class DemandAnalysisTests(unittest.TestCase):
             owner_tag="MIS",
             location_count=1,
             baseline=(1.0, 1.0, 0.0, 0.0),
-            target=(2.0, 1.0, 0.0, 0.0),
+            # A common factor of 1.5 worsens the second nonzero error by 300%.
+            target=(1.9, 1.1, 0.0, 0.0),
             pressure=(0.0, 0.0, 0.0, 0.0),
             baseline_total=2.0,
         )
@@ -153,7 +155,7 @@ class DemandAnalysisTests(unittest.TestCase):
             0,
         )
 
-    def test_any_worsened_stratum_rejects_the_whole_gate(self) -> None:
+    def test_negative_mean_ratio_rejects_the_whole_gate(self) -> None:
         matrix = [
             [1.0, 0.0, 0.0, 0.0],
             [1.0, 0.0, 0.0, 0.0],
@@ -272,7 +274,7 @@ class DemandAnalysisTests(unittest.TestCase):
             owner_tag="TST",
             location_count=1,
             baseline=(1.0, 1.0, 0.0, 0.0),
-            target=(2.0, 1.0, 0.0, 0.0),
+            target=(1.9, 1.1, 0.0, 0.0),
             pressure=(0.0, 0.0, 0.0, 0.0),
             baseline_total=2.0,
         )
@@ -324,9 +326,7 @@ class DemandAnalysisTests(unittest.TestCase):
         self.assertTrue(diagnostic_row["approx_accepted"])
         self.assertFalse(diagnostic_row["approx_gate_passed"])
         self.assertEqual(diagnostic_row["approx_worsening_strata"], 1)
-        self.assertEqual(
-            diagnostic_row["approx_max_worsening_percentage"], float("inf")
-        )
+        self.assertAlmostEqual(diagnostic_row["approx_max_worsening_percentage"], 300.0)
         diagnostic_by_stratum = {
             row["stratum"]: row for row in diagnostic_rows
         }
@@ -335,7 +335,27 @@ class DemandAnalysisTests(unittest.TestCase):
             "worsened",
         )
 
-    def test_only_all_strata_improvement_is_accepted(self) -> None:
+        # A zero raw error contributes zero to the wide gate. The stratum
+        # report must still expose its regression and exclude a Pareto gain.
+        mixed, _ = analyze_country(
+            replace(country, target=(2.0, 1.0, 0.0, 0.0)),
+            [location], ClassificationParameters(), use_saved_classes=True,
+        )
+        self.assertTrue(mixed["approx_gate_passed"])
+        self.assertEqual(mixed["approx_strategy"], "balanced_l2")
+        self.assertAlmostEqual(mixed["approx_average_improvement_ratio"], 0.125)
+        self.assertEqual(mixed["approx_max_worsening_percentage"], float("inf"))
+        self.assertFalse(mixed["approx_all_strata_improved"])
+        self.assertFalse(mixed["approx_pareto_improves_raw"])
+
+        partial, _ = analyze_country(
+            replace(country, target=(2.0, 2.0, 0.0, 0.0)),
+            [location], ClassificationParameters(), use_saved_classes=True,
+        )
+        self.assertTrue(partial["approx_pareto_improves_raw"])
+        self.assertFalse(partial["approx_all_strata_improved"])
+
+    def test_exact_first_and_forced_approximation_improve_all_strata(self) -> None:
         country = CountryInput(
             owner_id="2",
             owner_tag="ALL",
@@ -369,6 +389,14 @@ class DemandAnalysisTests(unittest.TestCase):
         self.assertTrue(country_row["approx_accepted"])
         self.assertEqual(country_row["approx_improved_strata"], 4)
         self.assertEqual(country_row["approx_worsened_strata"], 0)
+        self.assertTrue(country_row["approx_all_strata_improved"])
+        self.assertTrue(country_row["approx_pareto_improves_raw"])
+        self.assertEqual(country_row["approx_strategy"], "exact")
+        self.assertEqual(country_row["candidate_balanced_l2_status"], "skipped_exact")
+        country_row, rows = analyze_country(
+            country, locations, ClassificationParameters(),
+            use_saved_classes=True, exact_first=False,
+        )
         self.assertEqual(country_row["approx_strategy"], "balanced_l2")
         self.assertAlmostEqual(
             float(country_row["approx_average_improvement_ratio"]), 1.0

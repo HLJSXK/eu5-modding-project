@@ -75,7 +75,7 @@ class LocalizationAudit(unittest.TestCase):
             for good in expected:
                 self.assertTrue(re.search(rf"raw_text = \"@{good}! \[Localize\('SOL_GOOD_SHORT_{good}'\)\]\" tooltip = \"{good}\"", gui), (relative, good))
         self.assertIn(4, chip_counts)
-        for relative in ("in_game/gui/zz_SOL_economy_local.gui", "in_game/gui/panels/situation/global_living_standard.gui", "in_game/gui/SOL_lshud.gui"):
+        for relative in ("in_game/gui/zz_SOL_economy_local.gui", "in_game/gui/SOL_map_tooltips.gui", "in_game/gui/SOL_lshud.gui"):
             self.assertNotIn("SOL_GOOD_SHORT_", (target / relative).read_text(encoding="utf-8-sig"))
         for language in ("english", "simp_chinese"):
             table = labels(language)
@@ -97,6 +97,7 @@ class LocalizationAudit(unittest.TestCase):
         self.assertEqual(sets["english"], sets["simp_chinese"])
 
     def test_profile_group_names_resolve_consistently_on_three_surfaces(self):
+        gui = (ROOT / "src/sol_jtg_compatibility_submod/in_game/gui/SOL_substitution_tooltips.gui").read_text("utf8")
         for language in ("english", "simp_chinese"):
             table = labels(language)
             for group, members in load_jtg_profile().groups.items():
@@ -105,7 +106,11 @@ class LocalizationAudit(unittest.TestCase):
                 self.assertEqual(resolve("SOL_GOOD_GROUP_NAME_" + group.upper(), table), card)
                 self.assertIn(card, detail)
                 for good in members:
-                    self.assertIn(card, resolve("SOL_GOOD_SUB_" + good, table), (language, group, good))
+                    self.assertNotIn("SOL_GOOD_SUB_" + good, table)
+                    self.assertIn(f"sol_l2_local_{group}_{good} =", gui)
+                caption = "SOL_L2_CAPTION_" + group.upper()
+                self.assertIn(f'text = "{caption}"', gui)
+                self.assertIn(card, resolve(caption, table))
             expected = "知识" if language == "simp_chinese" else "Knowledge"
             self.assertEqual(resolve("SOL_SUBGROUP_KNOWLEDGE", table), expected)
 
@@ -120,11 +125,11 @@ class LocalizationAudit(unittest.TestCase):
                 self.assertIn(table[good], resolve("AUTO_MODIFIER_DESC_sol_substitute_" + good, table))
             for good, first, second in (("plaster", "汉化灰泥甲", "汉化灰泥乙"),
                                         ("precision_instruments", "汉化精密仪器甲", "汉化精密仪器乙")):
-                self.assertRegex(gui, rf"Localize\('{good}'\)")
+                self.assertRegex(gui, rf'text = "{good}"')
                 for external_name in (first, second):
                     table[good] = external_name
-                    # Evaluate the emitted GUI Localize operand with the same merged dictionary.
-                    operand = re.search(rf"Localize\('({good})'\)", gui)[1]
+                    # Evaluate the emitted GUI title key with the same merged dictionary.
+                    operand = re.search(rf'text = "({good})"', gui)[1]
                     self.assertEqual(resolve(operand, table), external_name)
                     self.assertIn(external_name, resolve("AUTO_MODIFIER_NAME_sol_substitute_" + good, table))
 

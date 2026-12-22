@@ -40,7 +40,7 @@ situation_panel (type, common.gui)  -> lateralview (shared/windows.gui:1155), �
 
 ## 图 2：地点窗口（人口页签）
 
-文件：`src/stable/in_game/gui/location_window.gui`（9197 行，**自动生成**：Glorp UI 04.10.26 快照 + 1.4 迁移 + SOL 按钮）；`gui/vanilla/cmfg_location_window_vanilla_types.gui`（Glorp 提取的原版类型）；`SOL_glorp_location_support.gui`（`zoom_to_button` 类型）。
+文件：`src/stable/in_game/gui/location_window.gui`（基于 Construction Manager 2.2.21，内联两种卡片），`gui/vanilla/cmfg_location_window_vanilla_types.gui`（从 1.4.10 原版提取的其余定义）。CM 的 `cm_glorp_synced_types.gui` 提供可选 `zoom_to_button`。
 
 ```
 lateralview name=location_window
@@ -48,7 +48,7 @@ lateralview name=location_window
 ├─ panel_header: window_header_alt [rank icon][GetRankAndName][pin] + zoom_to_button
 └─ panel_content vbox
    ├─ 45px: [省份 subheader_unified_icon / 省会 uber 按钮][所有者旗帜][省份食物 mirror]
-   ├─ 73px location_card (bg_market_card)  ~70 个 blockoverride
+   ├─ 73px location_card (bg_market_card)  底栏 [市场][SOL 82×30][人口][建造]
    ├─ 220px 场景: ecs_scene_viewer_widget + IO/Periphora + 队列按钮列 + 40px 底部条件栏
    ├─ header_secondary_tabs: 基础设施 | 商品 | 军事 | 人口   (LocationView.Vars 'tab')
    └─ vbox (bg_foreign_country 背景)
@@ -57,17 +57,21 @@ lateralview name=location_window
       ├─ military
       └─ DEMOGRAPHY vbox (visible = HasValue('tab','demography'))
          ├─ 45px hbox: [人口增长] expand [满意度饼 navigational_button_alt]
-         │              [SOL navigational_button_alt -> tooltipwidget StandardofLiving_tooltip] expand [迁徙吸引力]
+         │              expand [迁徙吸引力]
          ├─ demography_chart 人口  (左: 晋升/类型饼/政治饼/降级; 右: LocationView.GetPops)
          ├─ demography_chart 文化
          └─ demography_chart 宗教
 ```
 
-- SOL 的唯一改动是插入这个按钮，以及把 `Location.GetTotalIncome` 换成 `local_sol_total_income`。按钮没有 `visible` 条件，也没有点击动作。
+- 主卡的 `sol_location_living_standard_button` 继承 `Location`，仅在有主地点显示。四个页签都能悬停查看 `sol_compact_hover`，左键切换根节点下的 `sol_location_detail_panel`。
 - 这份文件同时引用了 Construction Manager 的 `cm_*` 类型。只启用 SOL 时，这些类型缺失会在 error.log 报 `is not a valid widget/type/property`，属于预期内的“可选依赖”报错。
-- Standalone 版用原版窗口生成，按钮同样插在人口页签（`src/sol_standalone/.../location_window.gui:9568`）。
+- Standalone 同样基于 Glorp UI，PP 与 M&T 保留各自窗口。Standalone 和 M&T 单独替换 `local_sol_total_income` 收入显示。
 
-## 图 3：地点 SOL tooltip
+## 图 3：地点悬停与详情
+
+`SOL_location_widgets.gui` 的 `sol_compact_hover` 使用原版 `ContextualTooltipType`、两个 `TooltipListBase` 及六个 `TooltipManualTableField`。底部左键提示来自按钮动作。右侧 `SOL_location_detail.gui` 提供生活水平、购买力、商品替代三页。购买力各行悬停可查看三档预算。PP 和 JTG 以同路径覆盖 `SOL_location_detail_goods.gui`。
+
+## 购买力地图的地点悬停（以下为历史布局）
 
 文件：`src/stable/in_game/gui/SOL_economy_local.gui`（`template StandardofLiving_tooltip`）。
 

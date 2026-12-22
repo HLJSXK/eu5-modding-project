@@ -1,3 +1,4 @@
+import re
 import sys
 import shutil
 import tempfile
@@ -24,6 +25,28 @@ class JtgAuditTests(unittest.TestCase):
         g._audit_workshop(self.root, self.rows)
         self.assertEqual(len(self.rows), 30)
         self.assertEqual(g.EXPECTED_GUI_GOODS_COUNT, 86)
+    def test_all_goods_surfaces_wrap_the_complete_profile(self):
+        gui = g.TARGET_ROOT / "in_game/gui"
+        cards = (gui / "SOL_substitution_tooltips.gui").read_text("utf-8-sig")
+        self.assertIn('minimumsize = { 380 -1 }', cards)
+        self.assertIn('size = { 130 22 }', cards)
+        self.assertIn('size = { 18 23 }', (gui / "SOL_engel_tooltips.gui").read_text("utf-8-sig"))
+        for path in (g.LOCATION_GUI_OUTPUT,
+                     g.TARGET_ROOT / "in_game/gui/SOL_location_detail_goods.gui",
+                     g.TARGET_ROOT / "in_game/gui/SOL_lshud.gui", g.TARGET_ROOT / "in_game/gui/SOL_map_tooltips.gui"):
+            text = path.read_text(encoding="utf-8-sig")
+            self.assertEqual(len(set(re.findall(r'using = sol_l2_header_(\w+)', text))), 86)
+            self.assertNotRegex(text, r'tooltip = "(@|SOL_SUBGROUP_)')
+            self.assertEqual(text.count("tooltipwidget = { sol_l2_"), 105)
+            if path.stem == "SOL_location_detail_goods":
+                self.assertIn("sol_l2_local_knowledge_precision_instruments", text)
+                self.assertIn("position = { 2 0 } size = { 516 540 }", text)
+                self.assertIn("size = { 520 540 }", text)
+            self.assertEqual(text.count("size = { 122 133 }"), 4)
+            height = 529 if path == g.LOCATION_GUI_OUTPUT else 540
+            self.assertIn(f"size = {{ 516 {height} }}", text)
+            self.assertEqual(text.count('blockoverride "scrollbox_content"'), 1)
+
     def reject(self, text):
         (self.goods / 'unexpected.txt').write_text(text, encoding='utf-8')
         with self.assertRaises(ValueError):

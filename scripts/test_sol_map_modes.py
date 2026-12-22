@@ -1,5 +1,6 @@
 """Exercise the shipped map values, living-standard provenance and map registration."""
 from pathlib import Path
+import re
 import struct
 import sys
 import unittest
@@ -45,6 +46,24 @@ class MapRuntime(RankingRuntime):
 
 
 class MapModeTests(unittest.TestCase):
+    def test_country_titles_and_percentiles(self):
+        for target in ("stable", "sol_standalone"):
+            for lang in ("english", "simp_chinese"):
+                root = ROOT / "src" / target / "main_menu/localization" / lang
+                labels = {}
+                for name in ("map_modes", "lshud"):
+                    text = (root / f"SOL_{name}_l_{lang}.yml").read_text("utf-8-sig")
+                    labels.update(re.findall(r'^ (SOL_\w+): "(.*)"$', text, re.M))
+                zh = lang == "simp_chinese"
+                for section in ("T3", "T4"):
+                    title = "[Scope.GetCountry.GetNameWithNoTooltip]" + ("的" if zh else " ")
+                    self.assertEqual(labels[f"SOL_MAP_COUNTRY_{section}_TITLE"],
+                                     title + f"$SOL_LSHUD4_{section}_TITLE$")
+                hud = labels["SOL_LSHUD_PERCENTILE"]
+                self.assertEqual(labels["SOL_LSHUD_PERCENTILE_MAP"], hud.replace("Player.", "Scope.GetCountry."))
+                self.assertEqual(re.sub(r"\[[^\]]+\]", "X", hud),
+                                 "第 #high X#! / X（高于 X 的国家）" if zh else "#high X#! / X (Above X of countries)")
+
     @pytest.mark.slow
     def test_sol_tooltip_tiers_include_zero_baseline_populations_at_exact_boundaries(self):
         for target in ("stable", "sol_standalone"):
@@ -88,16 +107,14 @@ class MapModeTests(unittest.TestCase):
                                                min(amount / reference, 1))
                         self.assertAlmostEqual(runtime.value("sol_map_living_standard_above_factor", location),
                                                min(max((amount / reference - 1) / 2, 0), 1))
-            situation = (ROOT / "src" / target / "in_game/common/situations/SOL_economy_situation.txt").read_text(encoding="utf-8-sig")
             modes = (ROOT / "src" / target / "in_game/gfx/map/map_modes/SOL_map_modes.txt").read_text(encoding="utf-8-sig")
-            for text in (situation, modes):
-                self.assertIn("sol_map_living_standard_below_factor", text)
-                self.assertIn("sol_map_living_standard_above_factor", text)
-                self.assertIn("sol_map_living_standard_relative_value < 1", text)
-                for threshold in (2, 1, .5):
-                    self.assertIn(f"sol_map_living_standard_relative_value >= {threshold}", text)
-            self.assertNotIn("per_capita", situation)
-            self.assertNotIn("base_total_spending", situation)
+            self.assertIn("sol_map_living_standard_below_factor", modes)
+            self.assertIn("sol_map_living_standard_above_factor", modes)
+            self.assertIn("sol_map_living_standard_relative_value < 1", modes)
+            for threshold in (2, 1, .5):
+                self.assertIn(f"sol_map_living_standard_relative_value >= {threshold}", modes)
+            self.assertNotIn("per_capita", modes)
+            self.assertNotIn("base_total_spending", modes)
 
     @pytest.mark.slow
     def test_power_raw_percentage_and_neutral_missing_baseline(self):
@@ -146,6 +163,36 @@ class MapModeTests(unittest.TestCase):
         runtime.refresh()
         self.assertEqual(runtime.value("sol_map_rank_color_factor", runtime.countries[0]), 1)
         self.assertEqual(runtime.value("sol_map_rank_color_factor", country(999)), 0)
+
+    def test_compatibility_tables_match_the_shipped_base(self):
+        for file in ("SOL_lshud.gui", "SOL_map_tooltips.gui"):
+            base = (ROOT / "src/stable/in_game/gui" / file).read_text(encoding="utf-8-sig")
+            start = 'name = "sol_lshud4_rank_body"'
+            for target in ("sol_standalone", "sol_pp_compatibility_submod", "sol_jtg_compatibility_submod"):
+                with self.subTest(target=target, file=file):
+                    source = (ROOT / "src" / target / "in_game/gui" / file).read_text(encoding="utf-8-sig")
+                    self.assertEqual(source[source.index(start):], base[base.index(start):])
+                    if file == "SOL_lshud.gui":
+                        def sol_table(gui):
+                            return gui[gui.index('name = "sol_lshud4_sol_body"'):gui.index("template SOL_LSHUD4_tooltip_2")]
+                        self.assertEqual(sol_table(source), sol_table(base))
+
+    def test_goods_tooltips_preserve_country_and_location_contexts(self):
+        for target in ("stable", "sol_standalone", "sol_pp_compatibility_submod", "sol_jtg_compatibility_submod"):
+            source = (ROOT / "src" / target / "in_game/gui/SOL_map_tooltips.gui").read_text(encoding="utf-8-sig")
+            self.assertIn("using = StandardofLiving_tooltip", source)
+            self.assertIn("Scope.GetCountry.MakeScope.ScriptValue('sol_substitute_cloth_display')", source)
+            self.assertNotIn("Player.MakeScope.ScriptValue('sol_substitute_", source)
+            self.assertEqual(source.count('blockoverride "sol_group_label" { size = { 114 18 }'), 20)
+            self.assertNotIn("Add_int32(", source)
+            self.assertNotRegex(source, r'tooltip = "(@|SOL_SUBGROUP_)')
+            count = source.count('tooltipwidget = { sol_l2_map_')
+            self.assertGreater(count, 0)
+            cells = re.findall(r'widget = \{\s+size = \{ 18 36 \}\s+tooltipwidget = \{ sol_l2_map_', source)
+            self.assertEqual(len(cells), count)
+            for color in ("light_green", "red"):
+                self.assertEqual(source.count(f'using = color_{color}_texture alpha = 0.18'), count)
+            self.assertNotIn(".Execute", source)
 
     def test_both_targets_register_contexts_and_complete_mip_icons(self):
         for target in ("stable", "sol_standalone"):

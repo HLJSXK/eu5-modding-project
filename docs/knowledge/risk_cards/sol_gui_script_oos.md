@@ -2,6 +2,12 @@
 
 证据日期：2026-11-01。适用范围：SOL 的 GUI → scripted GUI → 游戏状态写入链，以及从旧 CMF 复制的启动／读档回调。
 
+## 全局月度调度与局势可见性（2026-12-20）
+
+用户实机确认，当所有国家都不满足局势的 `visible` 条件时，引擎不会触发 `on_monthly`。禁止用全隐藏局势做后台调度。按 `hidden_situation_skips_on_monthly`，向原生 `weather_monthly_pulse` 的 `on_actions` 追加独立子动作，保留原版天气效果和痴迷调度。作用域见共享库 `reference_official_defines/docs/on_actions.log:1367–1369`。
+
+两包的 `sol_economy_global_monthly_pulse` 由 `scripts/sol_lifecycle_source.py` 生成。先刷新市场，再处理有人口的玩家国家显示和统计，最后在一月重排世界排名。stable 关闭 SOL 时仅迁移稀疏映射。禁止依赖 `sol_obs_initialized`。运行 `test_sol_economy_cadence.py` 检查注册、顺序及开关分支。
+
 ## 已确认的风险
 
 **用户已通过实机排查明确确认：GUI 执行 script 是本次 SOL 联机 OOS 的原因。该结论不是待验证的猜测。**

@@ -29,6 +29,17 @@ import workshop_manager as launcher  # noqa: E402
 
 
 class WorkspaceWorkshopManagerTests(unittest.TestCase):
+    def test_shared_import_isolated_from_cached_workspace_launchers(self) -> None:
+        cached = {name: object() for name in ("fetch_workshop_item", "update_workshop_tags")}
+        original_path = sys.path.copy()
+        with mock.patch.dict(sys.modules, cached):
+            manager = launcher._load_shared_module(launcher.DEFAULT_SHARED_SCRIPT)
+            for name, module in cached.items():
+                self.assertIs(sys.modules[name], module)
+            for module in (manager.fwi, manager.uwt):
+                self.assertEqual(Path(module.__file__).resolve().parent, SHARED_TESTS.resolve().parent)
+            self.assertEqual(sys.path, original_path)
+
     def test_all_five_manifest_targets_load_with_descriptions(self) -> None:
         default_name, records = launcher.load_workspace_targets(ROOT)
         self.assertEqual(default_name, "sol")

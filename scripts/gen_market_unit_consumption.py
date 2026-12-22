@@ -163,7 +163,7 @@ def _load_compatibility_good_rows() -> List[Tuple[str, float, Dict[str, float]]]
 
 def render_country_goods(goods):
     # Accumulate across markets, then reconcile each country key once.
-    lines = ["\tevery_market_present_in_country = {"]
+    lines = ["\tevery_market_present_in_country = { limit = { exists = this }"]
     for g in goods:
         name = f"sol_market_consumes_{g}"
         lines += [f"\t\tif = {{ limit = {{ has_global_variable_map = {name}",
@@ -199,6 +199,7 @@ def _generate_refresh_block(
     local_names = [f"sol_market_{pop}_unit_spending" for pop in spending_pops]
     lines = [
         "\tevery_market_in_world = {",
+        "\t\tlimit = { exists = this }",
         "\t\tsave_scope_as = sol_market_cache",
     ]
     for pop_type in spending_pops:

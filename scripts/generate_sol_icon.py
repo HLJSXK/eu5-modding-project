@@ -8,8 +8,7 @@ Usage:
      or put api.api_key in generate_sol_icon.local.json.
   3. Run: $env:PYTHONUTF8='1'; & $env:EU5_PYTHON scripts/generate_sol_icon.py
 
-The output DDS files are intended to be reused by the SOL situation, the SOL
-mapmode, and the location-window SOL button.
+The output DDS files are intended to be reused by the SOL map mode, modifiers, and the location-window SOL button.
 """
 
 from __future__ import annotations
@@ -572,7 +571,7 @@ def build_final_prompt(prompt_config: dict[str, Any], image_config: dict[str, An
         "Create a Europa Universalis V UI icon for the Standard of Living mod.",
         f"Subject: {subject}",
         "Use a compact painterly strategy-game icon style with a readable centered silhouette.",
-        "It must work as one shared icon for a situation entry, a map mode, and a small location-window button.",
+        "It must work as one shared icon for a modifier, a map mode, and a small location-window button.",
         "Do not include text, letters, numbers, watermarks, logos, UI frames, or a large narrative scene.",
         f"Final DDS target: {target.width}x{target.height}, {target.dds_format}, <= {format_bytes(target.max_file_size_bytes)}.",
     ]
@@ -812,7 +811,6 @@ def write_metadata(
         "usage_textures": [
             "gfx/interface/icons/sol/sol_living_standard.dds",
             "gfx/interface/icons/map_modes/sol_living_standard.dds",
-            "gfx/interface/icons/situations/global_living_standard.dds",
             "gfx/interface/icons/modifier_types/sol_living_standard.dds",
         ],
     }

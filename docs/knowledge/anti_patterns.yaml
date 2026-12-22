@@ -1,4 +1,39 @@
 # eu5-modding-project project-specific anti-patterns; reusable entries are loaded from .eu5-base/docs/knowledge/anti_patterns.yaml.
+- id: sol_cm_window_incomplete_vanilla_types
+  pattern: null
+  detectability: advisory
+  category: gui
+  scope: location
+  bad: Carrying Glorp's partial location types into the CM 2.2.21 window drops the horizontal town-rights template and retains a stale background.
+  correction: Keep both CM card definitions inline and derive every other location declaration from vanilla. Compare complete parsed bodies and test both dependency sets.
+  source: EU5 1.4.10 location_window.gui lines 2897 and 3377, CM 3736668860 location_window.gui lines 7667 and 8361, scripts/test_sol_location_window.py
+- id: sol_location_panel_tint_and_sizing
+  pattern: null
+  detectability: advisory
+  category: gui
+  scope: location
+  bad: Mounting contextual tooltip backgrounds with empty tint overrides on the location panel, sizing the container or setting set_parent_size_to_minimum on a plain widget.
+  correction: Keep the neutral texture layers without ExtraTooltipInfo. Let the content vbox size its host widget inside an unsized container. Keep the frame beside the vbox.
+  source: User error.log 2026-12-22 02:04:40, location_window.gui line 6 and SOL_location_detail.gui lines 8, 19 and 21. Vanilla backgrounds.gui lines 4015, 4076 and 4200.
+  notes: The offline renderer accepted the old empty overrides. Compare the expanded layers with vanilla and check the docked render.
+- id: sol_cmf_log_empty_key
+  pattern: null
+  detectability: advisory
+  category: scope
+  scope: country
+  bad: Assuming the external CMF selector always provides a key because the log count is below 200.
+  correction: After _cmf_log_select_key, guard all five map pairs and the count increment together with exists = scope:_cmf_log_key.
+  source: User error.log 2026-12-22 02:04:40, A_SOL_economy_effects.txt lines 4192–4200. CMF 3692202776 cmf_log_effects.txt lines 628–909.
+  notes: The selector has fallback slots. The log proves the key was empty at insertion but does not identify why selection failed.
+- id: sol_auto_box_percent_child_stack_overflow
+  pattern: null
+  detectability: advisory
+  category: gui
+  scope: any
+  bad: A percentage-sized child of an auto-height vbox can cause Jomini STACK_OVERFLOW at startup even with ignore_layout = yes. The bg_tooltip_frame template sets both host dimensions to 100%.
+  correction: For SOL, reject percentage sizes on either child axis whenever either vbox or hbox axis lacks a fixed pixel size. Expand using, inherited types and block overrides first. Put background layers on a container and keep the frame beside the content box.
+  source: docs/guides/EU5_GUI_SOL_Notes.md, 2026-12-22, two local minidumps and vanilla backgrounds.gui lines 4015 and 4076–4079
+  notes: Both dumps show 3904 cycles with the same parent and a 1 px edge tracking the full panel height. The cross-axis and hbox rule is preventive.
 - id: sol_obs_static_medallion_outcomes
   pattern: null
   detectability: advisory
@@ -185,11 +220,11 @@
 - id: sol_substitution_level_icons_need_a_separate_row
   pattern: null
   bad: Overlaying tiny +/- text on the goods image, or replacing actual country substitution direction with the seven market price weights.
-  correction: Keep each goods image at 18 by 18 and put one native level icon in an independent 18-unit row underneath. Use three malus arrows, price_stable, and three bonus arrows for the actual country multiplier; reserve no neutral dead band. Require an initialized country calculation before showing a level. Keep unavailable goods dim while their initialized country level remains visible. Increase card and wrapped-row heights together and preserve supply counts and hover data.
+  correction: Put the arrow below the goods image in each 18 by 36 cell. Use the same country multiplier for the L1 grid, L2 summary and L2 comparison rows. Below 0.5 use red and above 2 use green, with L1 tint alpha 0.18. Throughout [0.5, 2] show price_stable at alpha 0.28 without an L1 tint and use `#high` in L2. Require an initialized country calculation before showing a level. Keep unavailable goods dim while their initialized country level remains visible. Match card heights within each row. Keep contextual hovers and use icon brightness alone for supply. Omit the group count, progress bar and their aggregate expressions.
   category: gui
   scope: any
-  source: User screenshot and icon-only request 2026-10-23; scripts/sol_goods_ui.py; reference_game_files/game/main_menu/gui/shared/font_icons.gui:947,2084-2134; reference_official_defines/docs/data_types_common.txt:414,571,742.
-  notes: The seven display bands are m<0.5; 0.5<=m<0.75; 0.75<=m<1; m=1; 1<m<=1.25; 1.25<m<=1.5; m>1.5. Exact 25%/50% changes stay in the lower-magnitude band. This is a display classification, not a change to country multipliers or seven-tier price preference weights. CORE grouped goods show one icon after initialization; compatibility-only goods outside substitution groups keep no level. Offline tests cover all levels and boundaries, readiness, visible pixels, row alignment and compatibility tooltip bounds; corrected runtime acceptance is pending.
+  source: User layout specifications 2026-12-19 and 2026-12-20, arrow thresholds 2026-12-22. See scripts/sol_goods_ui.py, scripts/sol_substitution_tooltips.py, reference_game_files/game/main_menu/gui/shared/font_icons.gui:947,2084-2134 and reference_official_defines/docs/data_types_common.txt:92,571,607,742,778.
+  notes: The seven display bands are m<0.125, 0.125<=m<0.25, 0.25<=m<0.5, 0.5<=m<=2, 2<m<=4, 4<m<=8, m>8. Exact boundaries stay in the lower-magnitude band. Classify before rounding. Keep country multipliers and seven-tier market price weights unchanged. CORE grouped goods show one icon after initialization. Compatibility-only goods outside substitution groups keep no level. See test_seven_substitution_levels_in_grid_and_hover for all 15 boundary samples plus 0.75, 1.35 and 1.5 on local, HUD and map views.
 - id: sol_country_map_tooltip_keeps_player_localization
   pattern: null
   bad: Reusing SOL HUD sections three/four for another country's map tooltip while leaving player-bound GUI or localization, or letting nested ranking rows replace the primary country.
@@ -198,6 +233,15 @@
   scope: country
   source: scripts/sol_map_modes_source.py; scripts/test_sol_lshud_ui.py; .eu5-base/reference_game_files/game/in_game/gui/cooltip.gui:4622; .eu5-base/reference_official_defines/docs/data_types_script.txt:438,1776.
   notes: SOL-specific integration rule. Offline regression initially caught the external SOL_SUB_SUMMARY key still reading Player even after direct GUI adaptation. Source and offline rendering confirm the correction; native map tooltip dispatch remains pending in-game acceptance.
+- id: sol_ranking_auto_width_leader
+  pattern: null
+  category: gui
+  scope: country
+  detectability: advisory
+  bad: Sizing only the leader hbox while its combined name and amount autoresize, or relying on a trailing spacer in a heading row that can shrink.
+  correction: Reserve a fixed leader widget even when hidden data leaves it empty. Fix each text width and disable autoresize. Make heading and ellipsis rows expand across the table and verify the actual x and width of all visible cells.
+  source: User screenshot report 2026-12-20, loading_screen/gui/textformatting.gui:633-639, in_game/gui/shared/coat_of_arms.gui:211,248, scripts/test_sol_lshud_ui.py.
+  notes: Offline stress coverage includes national ranks 404 to 406 and estate SOL from 0.1 to 75.2 on HUD and map. Native confirmation pending.
 - id: sol_income_table_columns_shorter_than_row_decorations
   pattern: null
   bad: Giving the SOL income table 460-unit row decorations while its visible columns and padding only occupy 418 units, and verifying only the declared row rectangle.
@@ -450,20 +494,20 @@
     behavior is established by saves; do not reverse persistent-variable or script-value clamp rules globally.
 - id: monthly_savings_pressure_recomputed_for_ai
   pattern: null
-  bad: Calling gls_compute_savings_pressure unconditionally for every country (including AI) from the global situation's on_monthly,
+  bad: Calling gls_compute_savings_pressure unconditionally for every country (including AI) in the global monthly pulse,
     and again calling gls_compute_panel_display (which itself just re-runs gls_compute_savings_pressure) from gls_full_refresh_country
     right after sol_update_local_pop_demand_modifiers already refreshed it
-  correction: Gate gls_compute_savings_pressure in the situation on_monthly behind is_human = yes (AI never reads gls_savings_pressure_adjustment
+  correction: Gate gls_compute_panel_display in sol_economy_global_monthly_pulse behind is_human = yes (AI never reads gls_savings_pressure_adjustment
     for panel display; the value that actually affects gameplay is recomputed monthly per-country by sol_update_local_pop_demand_modifiers
     via monthly_country_pulse). Drop the gls_compute_panel_display call from gls_full_refresh_country since sol_update_local_pop_demand_modifiers
     in the same effect chain already refreshed the identical cache.
   category: scope
   scope: country
-  source: src/stable/in_game/common/situations/SOL_economy_situation.txt:22-27; src/stable/in_game/common/scripted_effects/A_SOL_economy_effects.txt:2762-2779,2787-2790,3525-3532
+  source: src/stable/in_game/common/on_action/SOL_economy_on_actions.txt:259-270; src/stable/in_game/common/scripted_effects/A_SOL_economy_effects.txt:2762-2779,2787-2790,3525-3532
     (mirrored in src/sol_standalone)
   notes: Documentation-only (no regex lint). gls_compute_savings_pressure only writes owner.var:gls_savings_pressure_adjustment,
     which sol_compute_location_pop_demand reads for the applied SOL modifier. For AI countries that cache is overwritten every
-    month anyway by their own monthly_country_pulse tick before it can be consumed for display, so the situation's every-country
+    month anyway by their own monthly_country_pulse tick before it can be consumed for display, so the global every-country
     every-month call was pure O(N_countries) waste. Same redundancy pattern as yearly_january_pulse_spike but on the monthly
     cadence; found during a 2026-07-28 review of monthly-tick computation cost.
 - id: pop_demand_development_controls_left_active
@@ -537,9 +581,7 @@
 - id: resolution_message_database_uses_fixed_path
   pattern: null
   bad: Generating the obsolete full-copy main_menu/gui/messagetypes.txt for SOL after the EU5 1.4.3 directory migration
-  correction: Run scripts/gen_sol_messages.py to generate only the SOL recalculation message in
-    main_menu/gui/messagetypes/SOL_messages.txt for stable and sol_standalone. Remove the obsolete generated file;
-    compatibility submods inherit the base target's registration and must not duplicate it.
+  correction: Register current actions only in the owning mod's additive main_menu/gui/messagetypes/ files. Retire a resolution's message and its localization with that resolution.
   category: gui
   scope: any
   source: EU5 1.4.3 changelog supplied by user, 2026-10-23;
@@ -547,7 +589,7 @@
     .eu5-base/docs/technical/EU5_Modding_Knowledge_Base.md (Generic Action Message Types)
   notes: The id is retained for continuity; its fixed-path correction applied to older game versions. In 1.4.3
     all files in gui/messagetypes/ are read and duplicate ids log both file paths. The shared rule owns engine behavior;
-    this entry records SOL's generator and target ownership. Native registration still needs an in-game check.
+    the former SOL recalculation resolution and its message have been retired.
 - id: retired_solver_strategy_described_from_stale_docs
   bad: Describing or reasoning about the country demand solver's approximation strategy from BRIEF.md / PROJECT_OVERVIEW.md
     prose (e.g. 'player four-strategy L2 path', 'AI proportional_fast', 'minimax vertices', 'active-set candidates') without
@@ -681,11 +723,11 @@
     block — fires on every January 1 for every country at once
   correction: Use vanilla 'yearly_country_pulse' on_action instead — it fires once per country per year on each country's
     own anniversary date, naturally distributing load across the whole year. For globally-scoped yearly work (e.g. every_market_in_world
-    scans), keep the situation-month-1 gate but split the work into market-hub-cached or quarterly passes. Anything that iterates
+    scans), use the January gate in sol_economy_global_monthly_pulse but split the work into market-hub-cached or quarterly passes. Anything that iterates
     every_owned_location per country per year MUST go through yearly_country_pulse, not the global situation.
   category: scope
   scope: global
-  source: src/stable/in_game/common/situations/SOL_economy_situation.txt:23-71; src/stable/in_game/common/on_action/SOL_economy_on_actions.txt:6-10
+  source: src/stable/in_game/common/on_action/SOL_economy_on_actions.txt:6-10
   notes: Documentation-only (no regex lint). The situation's on_monthly with current_month=1 gate causes ALL countries to
     recompute simultaneously on Jan 1, producing a yearly frame-time spike. Vanilla yearly_country_pulse staggers per-country
     work because each country's pulse fires on its own creation-date anniversary, not all on Jan 1. The performance impact
@@ -827,9 +869,9 @@
   category: script
   scope: country
   bad: Treating every landless country as outside SOL panel admission or clearing asynchronously published country and spending maps along with annual market outputs.
-  correction: Preserve every populated country admitted by the manual recalculation resolution. Compact from real live keys. Only the tables rebuilt inside the annual market loop may unconditionally drop their previous contents.
+  correction: Preserve populated countries including landless ones. Compact from real live keys. Only the tables rebuilt inside the annual market loop may unconditionally drop their previous contents.
   source: docs/knowledge/risk_cards/sol_market_cache_scope.md
-  notes: The manual resolution checks only population, the monthly situation panel checks population and human control, and native every_country_including_inactive covers historical country objects. The 2237.4.1 save also contains orphan keys with no country object.
+  notes: The world pulse checks population and human control, and native every_country_including_inactive covers historical country objects. The 2237.4.1 save also contains orphan keys with no country object.
 
 - id: sol_sparse_map_key_probe_before_creation
   pattern: null
@@ -870,3 +912,33 @@
   correction: Give each predicate its own custom_tooltip with bilingual text. Keep NOT inside the wrapper and describe the requirement. Follow shared scripted triggers through to their leaves.
   source: User-reported EU5 1.4 Tea Ignore Conditions screenshot (2026-12-17), triggers.log:3774-3781, vanilla generic_actions/italian_wars.txt:217-221 and situations/black_death.txt:12-18.
   notes: 'sol_obs_tea_ignore showed 没有变量: sol_obs_outcome_tea and country_named_script_value_equal has no localization for the negated sol_obs_display_policy_tea = 0 test. Offline tests cover both packages.'
+
+- id: sol_invalid_present_market
+  pattern: null
+  detectability: advisory
+  category: scope
+  scope: country
+  bad: Assuming every_market_present_in_country supplies only valid map keys.
+  correction: Filter with limit = { exists = this } before counting, saving or using the market. Guard location.market and the saved single market separately.
+  source: c441e32e game.log lines 116747–117429, triggers.log 4261–4264, effects.log 2824–2828, vanilla events/situations/black_death.txt 2085.
+  notes: All 85 invalid-market diagnostics were in a rotation gap. Inspect game.log and protect SOL and GLS markers before applying broad vanilla rules.
+
+- id: hidden_situation_skips_on_monthly
+  pattern: null
+  detectability: advisory
+  category: script
+  scope: global
+  bad: Assuming a situation runs on_monthly when visible is false for every country, including visible = { always = no }.
+  correction: Append an independent child in the native weather_monthly_pulse on_actions list for world-level monthly work. Keep its effect separate from vanilla weather and sol_obs_monthly_pulse.
+  source: User live verification (2026-12-20), .eu5-base/reference_official_defines/docs/on_actions.log:1367-1369, .eu5-base/reference_game_files/game/in_game/common/on_action/location_pulses.txt:38-52.
+  notes: The user confirmed the visibility gate in game. The references establish the native hook and scope. See scripts/sol_lifecycle_source.py and scripts/test_sol_economy_cadence.py for both SOL packages.
+
+- id: sol_location_hover_action
+  pattern: null
+  detectability: advisory
+  category: gui
+  scope: location
+  bad: Drawing a left-click label inside the compact location tooltip or overriding away its native action block.
+  correction: Supply a localized action_tooltip title on the button and inherit TooltipUIActionBlock. Keep the purchasing-power map template independent.
+  source: Vanilla main_menu_cooltip_types.gui lines 1110–1425 and 1734–1769, location_tooltips.gui lines 1555–1593 and 4911–4939.
+  notes: Offline 2026-12-20. The Vienna fixture resolves both action titles from the generated button. Native click testing is separate.

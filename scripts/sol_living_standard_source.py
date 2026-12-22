@@ -190,6 +190,56 @@ def population(estate: str) -> str:
     return "local_commoner_population" if estate == "commoners" else f"num_pop_type:{estate}"
 
 
+def _estate_amount(estate: str) -> str:
+    """Same fixed-point order for the scheduled total and the read-only local mean."""
+    return (
+        f"value = sol_location_{estate}_local_sol_modifier_value multiply = {population(estate)} "
+        f"add = {{ value = var:sol_location_{estate}_liquid_funds multiply = sol_ls_annualization_factor "
+        f"multiply = {{ value = 1 add = sol_location_{estate}_local_sol_percent_value min = 0 }} }} min = 0"
+    )
+
+
+def _detail_values() -> list[str]:
+    migration, low, high = FEEDBACK_MODIFIERS
+    lines = ["", "# Location scope. Display only. The GUI distinguishes missing inputs from zero."]
+    for estate in ESTATES:
+        count = population(estate)
+        lines.extend([
+            f"sol_detail_{estate}_sol = {{",
+            "\tvalue = 0",
+            "\tif = {",
+            f"\t\tlimit = {{ has_variable = sol_location_{estate}_liquid_funds {count} > 0 }}",
+            f"\t\t{_estate_amount(estate)}",
+            f"\t\tdivide = {count}",
+            "\t}",
+            "}",
+        ])
+    lines.extend(f"""sol_detail_tier = {{
+    value = 1
+    if = {{
+        limit = {{ has_variable = sol_location_sol has_global_variable = sol_ls_world_sol }}
+        if = {{ limit = {{ var:sol_location_sol < sol_ls_low_tier_cutoff }} value = 0 }}
+        else_if = {{ limit = {{ var:sol_location_sol > sol_ls_high_tier_cutoff }} value = 2 }}
+    }}
+}}
+sol_detail_migration = {{
+    value = 0
+    if = {{
+        limit = {{ has_variable = sol_location_sol has_location_modifier = {migration} }}
+        value = var:sol_location_sol
+        multiply = 0.02
+        min = 0
+        max = 0.5
+    }}
+}}
+sol_detail_growth = {{
+    value = 0
+    if = {{ limit = {{ has_location_modifier = {high} }} value = 1 }}
+    else_if = {{ limit = {{ has_location_modifier = {low} }} value = -1 }}
+}}""".replace("    ", "\t").splitlines())
+    return lines
+
+
 def render_values(target: str = "stable") -> str:
     reduced = "is_ai = yes" if target == "sol_standalone" else "is_ai = yes sol_ai_reduced_freq_is_on = yes"
     lines = [
@@ -211,7 +261,7 @@ def render_values(target: str = "stable") -> str:
         lines.append(f"sol_location_{estate}_local_sol_percent_value = {{ {LOCAL_PERCENT_BY_ESTATE[estate]} }}")
     lines += ["", "# Country SOL amount; 0 while unset. No ratio-to-percent conversion.",
               "sol_ls_sol_display = { value = 0 if = { limit = { has_variable = sol_ls_sol } value = var:sol_ls_sol } }"]
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines + _detail_values()) + "\n"
 
 
 def render_effects() -> str:
@@ -224,9 +274,7 @@ def render_effects() -> str:
     for estate in ESTATES:
         lines.append(
             f"\tset_variable = {{ name = {location_total(estate)} value = {{ "
-            f"value = sol_location_{estate}_local_sol_modifier_value multiply = {population(estate)} "
-            f"add = {{ value = var:sol_location_{estate}_liquid_funds multiply = sol_ls_annualization_factor "
-            f"multiply = {{ value = 1 add = sol_location_{estate}_local_sol_percent_value min = 0 }} }} min = 0 }} }}")
+            f"{_estate_amount(estate)} }} }}")
     lines.append(f"\tset_variable = {{ name = {location_total()} value = {{ "
                  + " ".join(f"add = var:{location_total(e)}" for e in ESTATES) + " } }")
     lines += [

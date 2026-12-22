@@ -6,8 +6,8 @@ This deployment target contains only the Standard of Living income and demand pi
 - market unit-spending cache
 - location income and liquid-funds calculation
 - monthly `local_pop_demand` location modifier
-- Global Living Standard situation panel
-- SOL map mode and location tooltip
+- Four-section Living Standard HUD and four map modes
+- Location purchasing-power and goods tooltip
 
 It intentionally excludes the broader stable mod systems such as war balance, migration compatibility events, CMM toggles, age escalation, GDP-to-development, diplomacy costs, difficulty rebalance, and other non-SOL economy tweaks.
 
@@ -26,7 +26,8 @@ Generated standalone files:
 - `in_game/common/script_values/SOL_market_unit_consumption_values.txt`
 - `in_game/gui/location_window.gui`
 
-`location_window.gui` is generated from the vanilla reference file. The generator
-copies `reference_game_files/game/in_game/gui/location_window.gui` and injects
-only the SOL income display and living-standard tooltip button.
+The standalone generator uses Construction Manager 2.2.21 (`3736668860`) and
+the EU5 1.4.10 location definitions. It adds local SOL income, the living
+standard button, the docked panel and optional Great Projects controls.
+Load SOL after CM to use CM automation. Without CM, the automation widgets are absent.
 `build.bat sol_standalone` and `build.bat all` run the chain automatically.

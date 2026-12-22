@@ -726,6 +726,7 @@ sol_refresh_market_pop_demand_maps = {
 	set_local_variable = { name = sol_gc_live_soldiers value = 0 }
 	set_local_variable = { name = sol_gc_live_tribesmen value = 0 }
 	every_market_in_world = {
+		limit = { exists = this }
 		save_scope_as = sol_market_cache
 		remove_from_global_variable_map = { name = sol_country_market_spending_owner key = scope:sol_market_cache }
 		if = { limit = { has_global_variable_map = sol_country_market_spending_nobles is_key_in_global_variable_map = { name = sol_country_market_spending_nobles target = this } } change_local_variable = { name = sol_gc_live_nobles add = 1 } }
@@ -4188,17 +4189,20 @@ sol_country_demand_cmf_log = {
 	if = {
 		limit = { is_human = yes global_var:cmf_log_count < 200 }
 		_cmf_log_select_key = yes
-		remove_from_global_variable_map = { name = cmf_log_action key = scope:_cmf_log_key }
-		add_to_global_variable_map = { name = cmf_log_action key = scope:_cmf_log_key value = flag:$action$ }
-		remove_from_global_variable_map = { name = cmf_log_actor key = scope:_cmf_log_key }
-		add_to_global_variable_map = { name = cmf_log_actor key = scope:_cmf_log_key value = scope:_cmf_log_actor }
-		remove_from_global_variable_map = { name = cmf_log_arg_mode key = scope:_cmf_log_key }
-		add_to_global_variable_map = { name = cmf_log_arg_mode key = scope:_cmf_log_key value = 0 }
-		remove_from_global_variable_map = { name = cmf_log_arg1 key = scope:_cmf_log_key }
-		add_to_global_variable_map = { name = cmf_log_arg1 key = scope:_cmf_log_key value = flag:_cmf_log_no_arg }
-		remove_from_global_variable_map = { name = cmf_log_arg2 key = scope:_cmf_log_key }
-		add_to_global_variable_map = { name = cmf_log_arg2 key = scope:_cmf_log_key value = flag:_cmf_log_no_arg }
-		change_global_variable = { name = cmf_log_count add = 1 }
+		if = {
+			limit = { exists = scope:_cmf_log_key }
+			remove_from_global_variable_map = { name = cmf_log_action key = scope:_cmf_log_key }
+			add_to_global_variable_map = { name = cmf_log_action key = scope:_cmf_log_key value = flag:$action$ }
+			remove_from_global_variable_map = { name = cmf_log_actor key = scope:_cmf_log_key }
+			add_to_global_variable_map = { name = cmf_log_actor key = scope:_cmf_log_key value = scope:_cmf_log_actor }
+			remove_from_global_variable_map = { name = cmf_log_arg_mode key = scope:_cmf_log_key }
+			add_to_global_variable_map = { name = cmf_log_arg_mode key = scope:_cmf_log_key value = 0 }
+			remove_from_global_variable_map = { name = cmf_log_arg1 key = scope:_cmf_log_key }
+			add_to_global_variable_map = { name = cmf_log_arg1 key = scope:_cmf_log_key value = flag:_cmf_log_no_arg }
+			remove_from_global_variable_map = { name = cmf_log_arg2 key = scope:_cmf_log_key }
+			add_to_global_variable_map = { name = cmf_log_arg2 key = scope:_cmf_log_key value = flag:_cmf_log_no_arg }
+			change_global_variable = { name = cmf_log_count add = 1 }
+		}
 	}
 	if = {
 		limit = { always = no }
@@ -4362,7 +4366,7 @@ sol_solve_country_pop_demand = {
 
 sol_prepare_microstate_market_spending = {
 	set_local_variable = { name = sol_ctx_ai_microstate value = 1 }
-	if = { limit = { local_var:sol_sub_market_count = 1 any_owned_location = { is_land = yes exists = market } }
+	if = { limit = { local_var:sol_sub_market_count = 1 exists = scope:sol_sub_single_market any_owned_location = { is_land = yes exists = market } }
 		set_local_variable = { name = sol_ctx_unit_spending_nobles value = "global_variable_map(sol_market_base_spending_nobles|scope:sol_sub_single_market)" }
 		set_local_variable = { name = sol_ctx_unit_spending_clergy value = "global_variable_map(sol_market_base_spending_clergy|scope:sol_sub_single_market)" }
 		set_local_variable = { name = sol_ctx_unit_spending_burghers value = "global_variable_map(sol_market_base_spending_burghers|scope:sol_sub_single_market)" }
@@ -4790,7 +4794,7 @@ gls_update_location_map = {
 }
 
 gls_compute_panel_display = {
-	# root = country. Kept as the situation GUI entry point.
+	# root = country. Refresh the human display cache from the world pulse.
 	if = { limit = { NOT = { has_variable = sol_country_demand_solve_status } } sol_solve_country_pop_demand = yes }
 	else = { gls_compute_savings_pressure = yes }
 }
@@ -4832,7 +4836,7 @@ gls_accumulate_panel_stats = {
 	}
 	else = { sol_clear_ai_panel_stats = yes }
 	save_scope_as = gls_panel_country
-	every_market_present_in_country = {
+	every_market_present_in_country = { limit = { exists = this }
 		if = { limit = { has_global_variable_map = sol_market_consumes_amber
 			is_key_in_global_variable_map = { name = sol_market_consumes_amber target = this }
 			"global_variable_map(sol_market_consumes_amber|this)" > 0 }

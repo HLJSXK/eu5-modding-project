@@ -127,12 +127,8 @@ class MntCompatibilityTests(unittest.TestCase):
         gui = outputs[mnt.LOCATION_GUI_OUTPUT]
         self.assertEqual(gui.count("using = tv_location_wonders_close_on_queue"), 6)
         self.assertEqual(gui.count("OpenConstructionQueue("), 6)
-        self.assertEqual(gui.count("sol_location_living_standard_button = {}"), 1)
-        button_at = gui.index("sol_location_living_standard_button = {}")
-        average_at = gui.rfind("using = AverageSatisfaction_tooltip", 0, button_at)
-        migration_at = gui.find("using = MigrationAttraction_tooltip", button_at)
-        self.assertGreaterEqual(average_at, 0)
-        self.assertGreater(migration_at, button_at)
+        from test_sol_location_window import assert_core_bar
+        assert_core_bar(self, gui)
         self.assertIn("[Location.MakeScope.ScriptValue('local_sol_total_income')|g2]", gui)
 
     @pytest.mark.slow

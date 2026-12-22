@@ -1,87 +1,66 @@
 # SOL / Construction Manager / Glorp UI Compatibility Check
 
-Audit date: 2026-10-06
+Audited offline on 2026-12-22 against EU5 1.4.10, Construction Manager
+2.2.21 (`3736668860`) and CMF 2.5.0 (`3692202776`).
 
-## Scope
+## Which file wins
 
-- Standard of Living `260726` (`hades.sol`)
-- Workshop `3736668860`: Construction Manager `2.2.11`
-- Workshop `3601047146`: Glorp UI `30.10.26` (`glorp.ui`), snapshot supports EU5 `1.4.*`
+EU5 takes one complete `in_game/gui/location_window.gui`. Load CMF before
+CM and SOL after CM. If Glorp UI is enabled, place it before CM and SOL.
+Glorp's older location window lacks the current CM automation controls.
+The independent `SOL_lshud_glorp_compat.gui` still shifts Glorp's top-left
+statistics bar and toggle down 36 px. Neither Glorp nor CM is a new SOL dependency.
 
-## Conflict audit
-
-SOL overlaps the UI mods on this whole-file path:
-
-```text
-in_game/gui/location_window.gui
-```
-
-EU5 replaces that GUI file as a whole. Stable and standalone now use the
-vendored Glorp UI 1.4 window as their source, then inject SOL's controls.
-Loading Glorp UI after SOL still replaces the generated window and hides those
-additions; configure load order so SOL wins this path when its controls are
-wanted. PP compatibility continues to use PP's own complete window.
-
-## Built-in integration
-
-The full `src/stable/` and `src/sol_standalone/` targets use the Glorp UI 1.4
-`location_window.gui` snapshot as their merge base. Stable extracts Glorp's
-`LocationWindowTypes` block into `gui/Glorp_location_window_types.gui`; both
-targets inject the SOL Living Standard button and optional Great Projects
-references. Standalone also replaces the native income display with SOL's
-income value. Construction Manager references already integrated into Glorp's
-window remain part of that source; CM definitions are available when the
-optional Construction Manager mod is enabled.
-
-`scripts/sync_location_window.py` produces the result by:
-
-1. extracting Glorp's `LocationWindowTypes` block into SOL's companion GUI
-   file;
-2. checking that the source uses the current 1.4 action-button API;
-3. inserting the SOL Living Standard tooltip button into Glorp's demography
-   row;
-4. inserting the optional Great Projects button, panel and queue-close hooks.
-
-## Runtime requirements
-
-Only Community Mod Framework remains a formal dependency of full SOL. Neither
-Workshop `3601047146` nor `3736668860` is declared as a SOL metadata
-dependency. The Glorp source is vendored into SOL; optional Construction
-Manager definitions resolve Glorp's integrated `cm_*` references when enabled.
-
-The Living Standard row below the left-panel buttons adds one GUI type-load
-condition: when Glorp UI is enabled, load SOL after Glorp UI so the generated
-`SOL_lshud_glorp_compat.gui` definitions of `left_panel_info_bar` and
-`left_panel_info_toggle` take effect. The generator preserves both Glorp type
-bodies and adds a 36px offset. These definitions are unused without Glorp UI;
-the compatibility shim does not replace a vanilla or Glorp GUI file path.
-
-The effective combinations are:
-
-| Enabled mods | Winning `location_window.gui` | Expected result |
+| Target | Window source | SOL integration |
 |---|---|---|
-| SOL only | SOL's Glorp-based file | Glorp UI 1.4 layout with SOL and optional Great Projects controls; unresolved optional `cm_*` definitions may be logged without Construction Manager. |
-| SOL + Glorp UI | SOL's file (configure load order so SOL wins this exact path) | Vendored Glorp UI layout with SOL controls; the independent Glorp HUD shim moves its stats bar/toggle below the SOL row. |
-| SOL + Glorp UI + Construction Manager | SOL's file | Vendored Glorp UI layout with SOL controls and Construction Manager definitions available. The Glorp HUD shim remains active. |
-| SOL + PP compatibility | PP compatibility's file | PP's complete location window with the SOL button injected into `pp_location_card`. |
+| Stable and JTG | CM through `sync_location_window.py` | JTG inherits stable without another override |
+| Standalone | Same CM generator | Also replaces the income readout with `local_sol_total_income` |
+| PP | PP | Uses the main `pp_location_card` |
+| M&T | M&T | Keeps its own migration and local income |
 
-For Glorp UI + Construction Manager without SOL, keep Construction Manager
-above Glorp UI so Glorp's integrated `location_window.gui` wins while
-Construction Manager's definitions remain available. This is an exact-path
-load-order rule, not a metadata dependency declaration.
+All four owners place the 82×30 button before population and dock the 520 px
+detail panel at the root. Great Projects supplies its own scene button and
+panel. Six queue actions close both panels before opening the queue.
 
-## Target notes
+## Definitions and actions
 
-- `src/stable/`: Glorp UI 1.4-based window with SOL and optional Great Projects controls is an integrated feature.
-- `src/sol_standalone/`: Glorp UI 1.4-based window with SOL income and tooltip controls.
-- SOL-PP generates a complete PP-based `location_window.gui` and injects the
-  shared SOL button into PP's `pp_location_card`; SOL-JTG retains the stable
-  built-in window.
-- SOL-M&T supplies its own M&T-based final location window.
+CM's two cards remain inline. The historical Glorp split has no same-path
+file to shadow in either upstream. The separate `vanilla/cmfg_location_window_vanilla_types.gui`
+still shadows Glorp's incomplete copy. The generator takes 14 types and 16
+templates from vanilla and uses the registered `TooltipStringPairList` spelling.
+See [the GUI notes](../guides/EU5_GUI_SOL_Notes.md#construction-manager-2221-2026-12-22).
 
-## Error log classification
+Stable and standalone each preserve all seven CM 2.2.21 `.Execute` calls in
+source order. Four `cm_set_auto_expand_*` actions handle Alt-click toggles.
+Three `cm_check_for_auto_expand_when_upgrading_building` callbacks carry the
+auto-expand setting to the new building tier. The regression test compares
+every call with CM and checks that each callback immediately follows its
+normal, Ctrl-click or Shift-click upgrade action. SOL adds no `.Execute` calls.
 
-The current `docs/error_log/error.log` contains both real 1.4/API problems and
+## Offline evidence
+
+`test_sol_location_window.py` resolves relative paths before registering
+declarations in layer order. The test normalizes CMF's `types = CMMGenericTypes`
+header in memory for the parser. Both SOL editions pass both combinations.
+
+| Layers | Result |
+|---|---|
+| Vanilla + SOL | All vanilla references resolve. The food and RGO widgets, building badge and zoom button have no provider and occupy no space in the Expander. |
+| Vanilla + CMF + CM + SOL | All four CM widgets expand. CMF restores the two production-view types used by the location window. Both cards come from SOL's CM-derived file. |
+
+Without GP the two GP widgets are absent and the Expander logs six missing
+`tv_location_wonders_close_on_queue` uses. No other template is missing.
+The renderer does not execute scripted GUIs. Native click behavior and log
+noise without CM remain unverified.
+
+The [offline preview](../../tmp/cm_location_window_20261222/01_cm_location_window_verify.png)
+uses sample Vienna data and the Chinese roads label. The city scene is a
+placeholder. The panel starts at (570, 85). The two 18 px RGO controls have
+a 3 px gap and clear the sampled text. The SOL button has 1 px on each side.
+
+## Historical error log classification (2026-10-06)
+
+The October `docs/error_log/error.log` contained both real 1.4/API problems and
 expected optional-definition failures. The distinction is based on the
 enabled-mod combination, not on the presence of a `cm_` prefix alone.
 

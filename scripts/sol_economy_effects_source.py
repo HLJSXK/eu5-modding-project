@@ -8,7 +8,7 @@ text files are read at runtime.
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, List, Sequence
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -27,10 +27,8 @@ from sol_substitution import global_map_key_guard
 class ScriptWriter:
     """Small line-oriented writer for deterministic Clausewitz/Jomini output."""
 
-    lines: List[str]
-
-    def __init__(self) -> None:
-        self.lines = []
+    cmf_enabled: bool = True
+    lines: List[str] = field(default_factory=list, init=False)
 
     def extend(self, lines: Sequence[str]) -> None:
         self.lines.extend(lines)
@@ -54,7 +52,7 @@ def _market_base_spending(pop, market):
     return f'"global_variable_map(sol_market_base_spending_{pop}|scope:{market})"'
 
 
-def _emit_country_approximation_runtime_lines() -> list[str]:
+def _emit_country_approximation_runtime_lines(cmf_enabled: bool) -> list[str]:
     """Generate the raw-error prefilter and the exact/vertex dispatch."""
     lines = [
         "sol_country_demand_approx_prepare_country = {",
@@ -78,16 +76,18 @@ def _emit_country_approximation_runtime_lines() -> list[str]:
         "\tif = { limit = { var:sol_country_demand_exact_status != 1 } sol_country_demand_approx_prepare_country = yes }",
         "\tif = {",
         "\t\tlimit = { var:sol_country_demand_exact_status != 1 var:sol_country_demand_gate_possible = 1 var:sol_country_demand_anchor_count > 0 }",
-        "\t\tif = {",
-        "\t\t\tlimit = {",
-        "\t\t\t\tOR = {",
-        "\t\t\t\t\tNOT = { has_global_variable_map = cmm }",
-        "\t\t\t\t\tAND = { is_human = yes has_global_variable = sol_solver_human_approx_enabled }",
-        "\t\t\t\t\tAND = { is_ai = yes has_global_variable = sol_solver_ai_approx_enabled }",
-        "\t\t\t\t}",
-        "\t\t\t}",
-        "\t\t\tsol_country_demand_run_vertex_selector = yes",
-        "\t\t}",
+        *([
+            "\t\tif = {",
+            "\t\t\tlimit = {",
+            "\t\t\t\tOR = {",
+            "\t\t\t\t\tNOT = { has_global_variable_map = cmm }",
+            "\t\t\t\t\tAND = { is_human = yes has_global_variable = sol_solver_human_approx_enabled }",
+            "\t\t\t\t\tAND = { is_ai = yes has_global_variable = sol_solver_ai_approx_enabled }",
+            "\t\t\t\t}",
+            "\t\t\t}",
+            "\t\t\tsol_country_demand_run_vertex_selector = yes",
+            "\t\t}",
+        ] if cmf_enabled else ["\t\tsol_country_demand_run_vertex_selector = yes"]),
         "\t}",
         "\tif = {",
         "\t\tlimit = { var:sol_country_demand_exact_status = 1 }",
@@ -777,7 +777,7 @@ def emit_section_30_country_demand_math(writer: ScriptWriter) -> None:
         "\t}",
         "}",
     ])
-    writer.extend(_emit_country_approximation_runtime_lines())
+    writer.extend(_emit_country_approximation_runtime_lines(writer.cmf_enabled))
     from sol_vertex_selector_source import emit_vertex_selector
 
     writer.extend(emit_vertex_selector())
@@ -822,6 +822,10 @@ def emit_section_31_country_demand_diagnostics(writer: ScriptWriter) -> None:
         "\tset_variable = { name = sol_demand_eq_tmp value = { value = var:sol_original_m_4_4 multiply = var:sol_country_class_coefficient_4 } }",
         "\tchange_variable = { name = sol_country_demand_lhs_4 add = var:sol_demand_eq_tmp }",
         "}",
+    ])
+    if not writer.cmf_enabled:
+        return
+    writer.extend([
         "",
         "sol_country_demand_cmf_log = {",
         "\t# Minimal CMF entry: actor plus one localized action, no dynamic values.",
@@ -833,17 +837,20 @@ def emit_section_31_country_demand_diagnostics(writer: ScriptWriter) -> None:
         "\tif = {",
         "\t\tlimit = { is_human = yes global_var:cmf_log_count < 200 }",
         "\t\t_cmf_log_select_key = yes",
-        "\t\tremove_from_global_variable_map = { name = cmf_log_action key = scope:_cmf_log_key }",
-        "\t\tadd_to_global_variable_map = { name = cmf_log_action key = scope:_cmf_log_key value = flag:$action$ }",
-        "\t\tremove_from_global_variable_map = { name = cmf_log_actor key = scope:_cmf_log_key }",
-        "\t\tadd_to_global_variable_map = { name = cmf_log_actor key = scope:_cmf_log_key value = scope:_cmf_log_actor }",
-        "\t\tremove_from_global_variable_map = { name = cmf_log_arg_mode key = scope:_cmf_log_key }",
-        "\t\tadd_to_global_variable_map = { name = cmf_log_arg_mode key = scope:_cmf_log_key value = 0 }",
-        "\t\tremove_from_global_variable_map = { name = cmf_log_arg1 key = scope:_cmf_log_key }",
-        "\t\tadd_to_global_variable_map = { name = cmf_log_arg1 key = scope:_cmf_log_key value = flag:_cmf_log_no_arg }",
-        "\t\tremove_from_global_variable_map = { name = cmf_log_arg2 key = scope:_cmf_log_key }",
-        "\t\tadd_to_global_variable_map = { name = cmf_log_arg2 key = scope:_cmf_log_key value = flag:_cmf_log_no_arg }",
-        "\t\tchange_global_variable = { name = cmf_log_count add = 1 }",
+        "\t\tif = {",
+        "\t\t\tlimit = { exists = scope:_cmf_log_key }",
+        "\t\t\tremove_from_global_variable_map = { name = cmf_log_action key = scope:_cmf_log_key }",
+        "\t\t\tadd_to_global_variable_map = { name = cmf_log_action key = scope:_cmf_log_key value = flag:$action$ }",
+        "\t\t\tremove_from_global_variable_map = { name = cmf_log_actor key = scope:_cmf_log_key }",
+        "\t\t\tadd_to_global_variable_map = { name = cmf_log_actor key = scope:_cmf_log_key value = scope:_cmf_log_actor }",
+        "\t\t\tremove_from_global_variable_map = { name = cmf_log_arg_mode key = scope:_cmf_log_key }",
+        "\t\t\tadd_to_global_variable_map = { name = cmf_log_arg_mode key = scope:_cmf_log_key value = 0 }",
+        "\t\t\tremove_from_global_variable_map = { name = cmf_log_arg1 key = scope:_cmf_log_key }",
+        "\t\t\tadd_to_global_variable_map = { name = cmf_log_arg1 key = scope:_cmf_log_key value = flag:_cmf_log_no_arg }",
+        "\t\t\tremove_from_global_variable_map = { name = cmf_log_arg2 key = scope:_cmf_log_key }",
+        "\t\t\tadd_to_global_variable_map = { name = cmf_log_arg2 key = scope:_cmf_log_key value = flag:_cmf_log_no_arg }",
+        "\t\t\tchange_global_variable = { name = cmf_log_count add = 1 }",
+        "\t\t}",
         "\t}",
         "\tif = {",
         "\t\tlimit = { always = no }",
@@ -944,31 +951,33 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "\t\tlimit = { num_locations < " + str(SOLVER_MIN_LOCATIONS) + " }",
         "\t\tsol_solve_country_pop_demand_raw_only = yes",
         "\t}",
-        "\t# A side enters the solver body when either of its two toggles is on;",
-        "\t# with both off it uses the raw-only baseline and skips all preparation.",
-        "\telse_if = {",
-        "\t\tlimit = {",
-        "\t\t\tOR = {",
-        "\t\t\t\tNOT = { has_global_variable_map = cmm }",
-        "\t\t\t\tAND = {",
-        "\t\t\t\t\tis_human = yes",
-        "\t\t\t\t\tOR = {",
-        "\t\t\t\t\t\thas_global_variable = sol_solver_human_exact_enabled",
-        "\t\t\t\t\t\thas_global_variable = sol_solver_human_approx_enabled",
-        "\t\t\t\t\t}",
-        "\t\t\t\t}",
-        "\t\t\t\tAND = {",
-        "\t\t\t\t\tis_ai = yes",
-        "\t\t\t\t\tOR = {",
-        "\t\t\t\t\t\thas_global_variable = sol_solver_ai_exact_enabled",
-        "\t\t\t\t\t\thas_global_variable = sol_solver_ai_approx_enabled",
-        "\t\t\t\t\t}",
-        "\t\t\t\t}",
-        "\t\t\t}",
-        "\t\t}",
-        "\t\tsol_solve_country_pop_demand_solver = yes",
-        "\t}",
-        "\telse = { sol_solve_country_pop_demand_raw_only = yes }",
+        *([
+            "\t# A side enters the solver body when either of its two toggles is on;",
+            "\t# with both off it uses the raw-only baseline and skips all preparation.",
+            "\telse_if = {",
+            "\t\tlimit = {",
+            "\t\t\tOR = {",
+            "\t\t\t\tNOT = { has_global_variable_map = cmm }",
+            "\t\t\t\tAND = {",
+            "\t\t\t\t\tis_human = yes",
+            "\t\t\t\t\tOR = {",
+            "\t\t\t\t\t\thas_global_variable = sol_solver_human_exact_enabled",
+            "\t\t\t\t\t\thas_global_variable = sol_solver_human_approx_enabled",
+            "\t\t\t\t\t}",
+            "\t\t\t\t}",
+            "\t\t\t\tAND = {",
+            "\t\t\t\t\tis_ai = yes",
+            "\t\t\t\t\tOR = {",
+            "\t\t\t\t\t\thas_global_variable = sol_solver_ai_exact_enabled",
+            "\t\t\t\t\t\thas_global_variable = sol_solver_ai_approx_enabled",
+            "\t\t\t\t\t}",
+            "\t\t\t\t}",
+            "\t\t\t}",
+            "\t\t}",
+            "\t\tsol_solve_country_pop_demand_solver = yes",
+            "\t}",
+            "\telse = { sol_solve_country_pop_demand_raw_only = yes }",
+        ] if writer.cmf_enabled else ["\telse = { sol_solve_country_pop_demand_solver = yes }"]),
         "\tremove_local_variable = sol_trade_weights_pending",
         "\tif = { limit = { is_human = yes } sol_pp_finalize_display = yes sol_engel_finalize_country = yes }",
         "\telse_if = { limit = { OR = { has_variable = sol_engel_ui_schema has_variable = sol_engel_budget_v2_ready has_variable = sol_engel_country_budget_prepared num_locations <= 0 } } sol_engel_finalize_country = yes }",
@@ -986,7 +995,7 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "",
         "sol_prepare_microstate_market_spending = {",
         "\tset_local_variable = { name = sol_ctx_ai_microstate value = 1 }",
-        "\tif = { limit = { local_var:sol_sub_market_count = 1 any_owned_location = { is_land = yes exists = market } }",
+        "\tif = { limit = { local_var:sol_sub_market_count = 1 exists = scope:sol_sub_single_market any_owned_location = { is_land = yes exists = market } }",
         *(f"\t\tset_local_variable = {{ name = sol_ctx_unit_spending_{pop} value = {_market_base_spending(pop, 'sol_sub_single_market')} }}" for pop in POPS),
         "\t\tset_local_variable = { name = sol_ctx_single_market_spending_ready value = 1 }",
         "\t}",
@@ -1246,27 +1255,29 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "\t}",
         "\telse_if = {",
         "\t\tlimit = { num_locations > 0 var:sol_country_base_spending_total > 0.00001 }",
-        "\t\tif = {",
-        "\t\t\tlimit = {",
-        "\t\t\t\tOR = {",
-        "\t\t\t\t\tNOT = { has_global_variable_map = cmm }",
-        "\t\t\t\t\tAND = { is_human = yes has_global_variable = sol_solver_human_exact_enabled }",
-        "\t\t\t\t\tAND = { is_ai = yes has_global_variable = sol_solver_ai_exact_enabled }",
-        "\t\t\t\t}",
-        "\t\t\t}",
-        "\t\t\tsol_country_demand_solve_classes = yes",
-        "\t\t}",
-        "\t\telse = {",
-        "\t\t\t# Keep approximation inputs available even when exact is disabled in CMF.",
-        "\t\t\tset_variable = { name = sol_country_demand_target_lower value = { value = var:sol_country_demand_target_commoners add = var:sol_country_demand_target_tribesmen } }",
-        "\t\t\tset_variable = { name = sol_country_baseline_lower value = { value = var:sol_country_baseline_spending_commoners add = var:sol_country_baseline_spending_tribesmen } }",
-        "\t\t\tset_variable = { name = sol_b_1 value = { value = var:sol_country_demand_target_nobles subtract = var:sol_country_baseline_spending_nobles } }",
-        "\t\t\tset_variable = { name = sol_b_2 value = { value = var:sol_country_demand_target_clergy subtract = var:sol_country_baseline_spending_clergy } }",
-        "\t\t\tset_variable = { name = sol_b_3 value = { value = var:sol_country_demand_target_burghers subtract = var:sol_country_baseline_spending_burghers } }",
-        "\t\t\tset_variable = { name = sol_b_4 value = { value = var:sol_country_demand_target_commoners subtract = var:sol_country_baseline_spending_commoners } }",
-        "\t\t\tsol_country_demand_fill_class_matrix = yes",
-        "\t\t\tset_variable = { name = sol_country_demand_solve_status value = -9 }",
-        "\t\t}",
+        *([
+            "\t\tif = {",
+            "\t\t\tlimit = {",
+            "\t\t\t\tOR = {",
+            "\t\t\t\t\tNOT = { has_global_variable_map = cmm }",
+            "\t\t\t\t\tAND = { is_human = yes has_global_variable = sol_solver_human_exact_enabled }",
+            "\t\t\t\t\tAND = { is_ai = yes has_global_variable = sol_solver_ai_exact_enabled }",
+            "\t\t\t\t}",
+            "\t\t\t}",
+            "\t\t\tsol_country_demand_solve_classes = yes",
+            "\t\t}",
+            "\t\telse = {",
+            "\t\t\t# Keep approximation inputs available even when exact is disabled in CMF.",
+            "\t\t\tset_variable = { name = sol_country_demand_target_lower value = { value = var:sol_country_demand_target_commoners add = var:sol_country_demand_target_tribesmen } }",
+            "\t\t\tset_variable = { name = sol_country_baseline_lower value = { value = var:sol_country_baseline_spending_commoners add = var:sol_country_baseline_spending_tribesmen } }",
+            "\t\t\tset_variable = { name = sol_b_1 value = { value = var:sol_country_demand_target_nobles subtract = var:sol_country_baseline_spending_nobles } }",
+            "\t\t\tset_variable = { name = sol_b_2 value = { value = var:sol_country_demand_target_clergy subtract = var:sol_country_baseline_spending_clergy } }",
+            "\t\t\tset_variable = { name = sol_b_3 value = { value = var:sol_country_demand_target_burghers subtract = var:sol_country_baseline_spending_burghers } }",
+            "\t\t\tset_variable = { name = sol_b_4 value = { value = var:sol_country_demand_target_commoners subtract = var:sol_country_baseline_spending_commoners } }",
+            "\t\t\tsol_country_demand_fill_class_matrix = yes",
+            "\t\t\tset_variable = { name = sol_country_demand_solve_status value = -9 }",
+            "\t\t}",
+        ] if writer.cmf_enabled else ["\t\tsol_country_demand_solve_classes = yes"]),
         "\t\tset_variable = { name = sol_country_demand_exact_status value = var:sol_country_demand_solve_status }",
         "\t\tsol_country_demand_solve_approximation = yes",
         "\t}",
@@ -1283,8 +1294,7 @@ def emit_section_32_country_demand_driver(writer: ScriptWriter) -> None:
         "\t\t}",
         "\t}",
         "\tclear_local_variable_map = sol_assigned_demand_classes",
-
-        "\tsol_country_demand_log_refresh = yes",
+        *(["\tsol_country_demand_log_refresh = yes"] if writer.cmf_enabled else []),
         "\tremove_variable = sol_country_trade_pool",
         "\tremove_variable = sol_country_trade_weight",
         "\tsol_clear_country_solver_scratch = yes",
@@ -1390,7 +1400,7 @@ def emit_section_40_country_update_and_map(writer: ScriptWriter) -> None:
         "}",
         "",
         "gls_compute_panel_display = {",
-        "\t# root = country. Kept as the situation GUI entry point.",
+        "\t# root = country. Refresh the human display cache from the world pulse.",
         "\tif = { limit = { NOT = { has_variable = sol_country_demand_solve_status } } sol_solve_country_pop_demand = yes }",
         "\telse = { gls_compute_savings_pressure = yes }",
         "}",
@@ -1556,7 +1566,7 @@ def render_static_sections(
         if name == "30_country_demand_math":
             sections.append(country_demand_aggregation.strip())
             continue
-        section_writer = ScriptWriter()
+        section_writer = ScriptWriter(cmf_enabled=target == "stable")
         emitter(section_writer)
         sections.append(section_writer.render().rstrip())
         if name == "10_standard_of_living_prelude":

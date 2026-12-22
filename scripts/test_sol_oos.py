@@ -16,7 +16,7 @@ import pytest
 from sol_oos import ROOT, build, compare, file_manifest, parse_trace, read_report
 from sol_oos_trace_source import BOUNDARIES, instrument, render_effects
 from gen_sol_economy_effects import (_render_target, GENERATED_HEADER, _load_good_rows,
-                                   _generate_refresh_block, render_country_demand_aggregation,
+                                   _generate_refresh_block, render_country_demand_sections,
                                    render_static_sections)
 from test_sol_substitution import parse
 
@@ -39,7 +39,7 @@ class TraceTests(unittest.TestCase):
             # Independent uninstrumented rendering remains valid after commits;
             # never assume HEAD is permanently the pre-diagnostics revision.
             before = GENERATED_HEADER + render_static_sections(
-                target, _generate_refresh_block(_load_good_rows()), render_country_demand_aggregation())
+                target, _generate_refresh_block(_load_good_rows()), render_country_demand_sections(target)[0])
             self.assertEqual(original, before)
         effects = render_effects()
         for forbidden in ("set_variable", "set_global_variable", "change_variable", "random_", "cmf_log"):

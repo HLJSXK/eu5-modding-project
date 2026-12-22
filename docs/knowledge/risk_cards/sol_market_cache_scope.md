@@ -2,6 +2,28 @@
 
 Evidence date: 2026-11-15. This card applies the existing shared rule `market_scope_set_variable_unsupported`; it does not define a duplicate anti-pattern ID or claim in-game repair acceptance.
 
+## Standalone solver isolation (2026-12-23)
+
+Only stable emits the demand strategy log, its caller and CMF settings gates.
+PP, M&T and JTG inherit stable. Standalone uses the no-framework defaults
+even when a save contains a `cmm` map from another mod. Generate both A and B
+with the same target. Check the packaged text in `test_sol_economy_cadence.py`
+and replay exact and singular matrices in `test_sol_solver_replay.py`.
+Regenerate the nine fallback languages after changing the English source.
+
+## CMF entry keys (2026-12-22)
+
+The 02:04:40 live log reported five empty scope keys in one demand log entry.
+Check the selected key after `_cmf_log_select_key` even below the counter cap.
+Guard all map operations and the increment together. See `sol_cmf_log_empty_key`
+and the packaged effect checks in `test_sol_economy_cadence.py`.
+
+## Invalid market and inactive country evidence (2026-12-20)
+
+Run c441e32e, game.log:116747–117429 recorded 85 failures on market 4294967295. Filter each present-market iterator with `limit = { exists = this }` before saving, counting or accessing maps. Check `exists = market` from a location and validate the saved single-market scope before use. Verify mixed valid and null markets in all five stacks. Include game.log when error.log rotates. Test project protected markers against a copy of the vanilla rules because the loader canonicalizes its input. Exact rules still apply.
+
+GEN had zero owners in the 1802 location database, last_stat_year 1492 and last_months_population 53.55456. Check `country_exists = this` independently of population. Sweep ranks including inactive records. Live populated banks retain their economics only. Use the actual location owner field, since 883, 5300 and 14726 belonged to BRA, RUS and KHM. Check missed callbacks every ten years through annual GC. The migration starts that clock.
+
 ## Active market cache (2026-11-30)
 
 Annual refresh stores supply, spending and substitution factors under actual market keys. It writes zero for unsupplied goods and stamps completion after publishing all factors and unit costs. Stable and standalone share schema 4201. PP uses 4202, M&T 4203 and JTG 4204. Country refresh probes every present market and rebuilds the world tables if any marker is absent or stale. Spending misses on a current market read base costs and nonzero effective-demand adjustments directly. Legacy misses guard individual keys.
@@ -14,9 +36,9 @@ The EU5 1.4.9 playtest of this cleanup logged “This scope does not have the ma
 
 The world publisher clears each unconditional table and then inserts once per live market. Incremental writers replace existing keys with remove and add. The seven lazy spending payloads preserve live entries, including zero, while a size mismatch triggers orphan compaction.
 
-The first refresh or master-off situation pulse migrates unowned locations and countries including inactive records. It retires obsolete market maps across all targets and foreign published tables before certifying the active schema. A change of compatibility stack triggers migration again. Country goods compaction preserves positive entries for live scopes across the base, PP and JTG goods union. Normal panel publication covers the active basket, changes only differing keys and removes historical explicit zeroes. The annual directory comparison admits countries with either land or population.
+The first refresh or master-off `sol_economy_global_monthly_pulse` migrates unowned locations and countries including inactive records. It retires obsolete market maps across all targets and foreign published tables before certifying the active schema. A change of compatibility stack triggers migration again. Country goods compaction preserves positive entries for live scopes across the base, PP and JTG goods union. Normal panel publication covers the active basket, changes only differing keys and removes historical explicit zeroes. The annual directory comparison admits existing countries with either land or population.
 
-The owner-change action supplies a location root and former owner via `scope:loser`. Post-annexation supplies the former country via `scope:target` (vanilla `on_action/_hardcoded.txt:4895,934`). Populated landless countries retain their substitution cache after a manual resolution. A pending resolution checks the master switch again when it finishes.
+The owner-change action supplies a location root and former owner via `scope:loser`. Post-annexation supplies the former country via `scope:target` (vanilla `on_action/_hardcoded.txt:4895,934`). Active populated landless countries retain their substitution cache during cleanup. The global monthly display pass includes populated landless human countries.
 
 **B + A2 (2026-12-16)** replaces the Round 5.5 transfer request with [local initialization for warm owners](sol_performance_analysis.md). The acquisition helper reads the seven spending entries only when the market's cached owner matches and every payload key exists. Default AI microstates, other owners and incomplete entries use guarded market base spending. Missing keys and tribesmen contribute zero on this fallback. Never rebuild or overwrite shared maps or read per-good multipliers during acquisition. The next scheduled solve reconciles trade and substitution.
 

@@ -15,7 +15,6 @@ Usage:
 """
 
 import argparse
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -42,12 +41,9 @@ def _resolve_targets(target: str) -> list[str]:
 
 
 def _run(args: list[str]) -> None:
-    env = os.environ.copy()
-    env["PYTHONUTF8"] = "1"
     result = subprocess.run(
-        [sys.executable, *args],
+        [sys.executable, "-B", "-X", "utf8", *args],
         cwd=REPO_ROOT,
-        env=env,
     )
     if result.returncode != 0:
         raise SystemExit(result.returncode)
@@ -86,7 +82,7 @@ def main() -> None:
         _run(["scripts/gen_market_unit_consumption.py", "--target", target_arg, *mode_args])
         _run(["scripts/gen_sol_substitution.py", "--target", target_arg, *mode_args])
         _run(["scripts/gen_sol_economy_effects.py", "--target", target_arg, *mode_args])
-        # The two economy-UI surfaces and the goods tooltip override. They build from
+        # The local economy UI (including L2 goods tables), HUD and goods tooltip override. They build from
         # SOL_living_standard_kit.gui and data/goods_weights.csv, and must run before
         # the compatibility generators, which rebuild the goods block inside their output.
         _run(["scripts/gen_sol_ls_gui.py", "--target", target_arg, *mode_args])
@@ -98,7 +94,6 @@ def main() -> None:
         if "stable" in base_targets:
             _run(["scripts/export_obsession_events_site.py", *mode_args])
         _run(["scripts/gen_sol_goods_tooltip.py", "--target", target_arg, *mode_args])
-        _run(["scripts/gen_sol_messages.py", "--target", target_arg, *mode_args])
 
     if "sol_standalone" in base_targets:
         location_args = ["--check"] if args.check else []
@@ -118,6 +113,8 @@ def main() -> None:
         _run(["scripts/gen_sol_jtg_compat.py", *mode_args])
 
     _run(["scripts/gen_sol_state_gc.py", "--target", args.target, *mode_args])
+    # Mirror English only after every target has finished generating its localization.
+    _run(["scripts/gen_sol_loc_fallbacks.py", "--target", args.target, *mode_args])
 
 
 if __name__ == "__main__":

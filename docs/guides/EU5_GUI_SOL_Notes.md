@@ -4,7 +4,41 @@ Read the [shared EU5 GUI guide](../../.eu5-base/docs/guides/EU5_GUI_Modding_Guid
 
 
 
-The country goods rows additionally show their cached allocated target amount after the percentage, using independent fixed-width numeric cells so percentage alignment does not move with amount length. No new economic calculation is performed; the screenshot-directed subtitle/subtotal/note removals remain in force.
+## Location panel startup stack overflow (2026-12-22)
+
+**Native crash evidence.** Both dumps in `tmp/crash_diag_20261222/proof.txt` show
+`0xC00000FD STACK_OVERFLOW` after 3,904 layout cycles. The 570 px panel and
+its 1 px edge reached the same height of 5,740,352.5 px. Under an auto-height
+`vbox`, `size = { 1 100% }` can feed the parent's height back into measurement
+even with `ignore_layout = yes`. The offline renderer skips those children
+during measurement and cannot establish startup safety.
+
+**Source and offline regression.** Vanilla `backgrounds.gui:4015` supplies
+three backgrounds. At line 4076, `bg_tooltip_frame` also sizes its host to
+`{ 100% 100% }`. Follow `ContextualTooltipType` and `tv_location_wonders_frame`.
+Use an unsized `container`. Inside its free-positioned widget only the content
+`vbox` sizes the parent. The frame is its sibling. The 02:04:40 runtime log
+rejected size on the container and `set_parent_size_to_minimum` on the widget.
+It also reported missing tint context at the panel mount. Keep the neutral
+body, header and frame layers in `sol_location_detail.py`. Compare them with
+vanilla after removing its five tooltip tints. Real hover cards keep their own
+tooltip context.
+Inset gold backgrounds on the header, footer and frame draw the four 1 px rules.
+As a precaution, check both axes of every auto-sized SOL `hbox` and `vbox`
+after template expansion, including hidden and ignored children. See
+`scripts/test_sol_location_window.py` and `tmp/crash_fix_verify_20261222/01_panel_after_fix.png`.
+
+## Read-only formula hovers (2026-12-21)
+
+**Evidence from generated sources and caller-driven offline rendering.** Use the live row's single-child tooltip binding and a matching instance header derived from `sol_l2_nested`. The vanilla title icon is 42×42. All three SOL L2 families use a 36×36 icon beside a 16 pt title and a 12 pt subtitle in an 18 px box. L1 keeps its existing sizing. Vanilla `main_menu_cooltip_types.gui` defines the icon at line 6, the list at 1573, the contextual frame at 1734 and alternating manual fields at 1921. No click action or script execution is involved.
+
+- The HUD, purchasing-power map and detail tab 2 expose one whole-row budget target. Both label and funds pair pass mouse input through. Keep the 12 budget types and their named elements. The 440 px frame holds a 68 px chart beside three 23 px tier rows with 18 px icons and the F/B reconciliation. Missing baskets suppress ratios. Independent PP, budget and target readiness gates still apply. The four local factor rows read the saved class factors. Commoners use separate population snapshots for laborers, peasants and soldiers.
+- The national goods header stays above a 207 px viewport with nine 23 px rows. Each 88×8 bar is relative to the largest allocated item. The inline goods icon occupies a separate 18 px cell at font size 10, rounded from 32 × 10 / 18 per vanilla `loading_screen/common/defines/jomini/icons.txt` lines 4–6. This leaves 128 px for the full 13 pt name, including JTG Precision Instruments. The share denominator is the allocated reference value. The amount cell is transparent. The six lists in the offline test yield 238 rows in total, a fixture count that can vary by save.
+- The national total and yearly change use the same 420 px calculation. All formula and reconciliation rows override the native 30 px minimum and maximum (`main_menu_cooltip_types.gui` lines 1901–1903) to 22 px. Use 13 pt for headings and operands, 12 pt for notes and the math line. Local Engel factors have three 128 px columns. Divide saved estate numerators by national population even for a nonzero numerator without a mean. Check the stored total numerator separately. Missing previous-year data and a nonpositive base have distinct messages.
+- The detail hero, total and estate numbers show funds and local effects. Current population and modifiers can differ from the last monthly record. Maintenance is negative, trade uses the matching cache owner and the national savings snapshot can refresh independently. Historical tax bills are unavailable. Keep native estate hover on the leftmost 146 px label.
+- Rank numbers use the relevant list's country count. Use Player in the HUD and Scope.GetCountry on the map. A single entrant has a recorded percentile of zero. Keep flags and names native. The local goods summary maps the cached market weight back to its price band. In ascending price order the intervals are r < 0.4, [0.4, 0.65), [0.65, 0.85), [0.85, 1.3], (1.3, 1.7], (1.7, 2.3] and r > 2.3. The comparison rows remain numeric.
+
+Only the GUI reads the 14 new scalar projections in `SOL_formula_values.txt`. They use guarded divisions and fixed five-term sums. No simulation pass, cache field or persistent variable is added. See `test_sol_engel_ui.py`, `test_sol_substitution_ui.py` and `test_sol_location_window.py`. Offline layout checks do not measure native input handling or refresh frequency.
 
 ## Native visibility restored after redeployment (2026-11-16)
 
@@ -20,7 +54,7 @@ A target/goods/tier-specific v3 schema protects cached typed goods across compat
 
 ## Engel funds budgets and country allocation targets (2026-11-16)
 
-**[Source and offline caller-driven rendering; native behavior beyond user-confirmed stable visibility remains pending.]** The existing Engel tooltip types now show funds-budget tiers at locations and countries. Only countries show goods rows with independent target schema readiness. The user subsequently removed the visible allocated-budget subtotal and grey explanation, plus the shared subtitle above the pie; do not restore these elsewhere. The funds-budget total remains visible and allocated_sum stays internal for percentages. Goods retain the existing allocated T contributions; shares divide by allocated T, not by the funds-budget total. Zero funds with a positive basket remain numeric zero; absent baskets show dashes and an explicit explanation.
+**[Source and offline caller-driven rendering; native behavior beyond user-confirmed stable visibility remains pending.]** The existing Engel tooltip types now show funds-budget tiers at locations and countries. Only countries show goods rows with independent target schema readiness. The scope subtitle and calculation notes follow the December design above. The allocated subtotal stays internal. The funds-budget total remains visible and allocated_sum stays internal for percentages. Goods retain the existing allocated T contributions; shares divide by allocated T, not by the funds-budget total. Zero funds with a positive basket remain numeric zero; absent baskets show dashes and an explicit explanation.
 
 The country goods container is visible when either schema is ready, so a standalone substitution refresh can expose valid target data while the funds budget remains pending. Layout retains the existing pie, tier colors, scroll area and goods bars. `test_sol_engel_ui.py` checks the interface separation and generated consumers; actual HUD row lazy-tooltip expansion is exercised by `test_unified_power_and_engel_actual_hud_attachments` in `test_sol_lshud_ui.py`. The UI performs no script execution or economic cache writes. See the current contract in `docs/knowledge/risk_cards/sol_engel_frontend.md` for schema and sum semantics.
 
@@ -50,39 +84,111 @@ acceptance remains pending. `on_game_start` is not a save-load callback.
 
 ## SOL scenario adapter
 
-### Public location-button integration (2026-10-30)
+### Public location-button integration (2026-12-20)
 
-**[Source and offline checks; native integration acceptance pending.]** SOL exposes
-`sol_location_living_standard_button` in `in_game/gui/SOL_location_widgets.gui`.
-`scripts/gen_sol_ls_gui.py` generates the same definition for stable and standalone;
-M&T, PP and JTG inherit it from their required SOL base. The type owns the existing
-38×38 button, icon, `Location.HasOwner` visibility and `StandardofLiving_tooltip`.
-The tooltip remains separately generated in `SOL_economy_local.gui`, including
-the PP/JTG template overrides.
+**[Source and offline layout. Native hover and missing-provider behavior remain unverified.]**
+`gen_sol_ls_gui.py` exports the same `sol_location_living_standard_button` in
+stable and standalone `in_game/gui/SOL_location_widgets.gui`. PP, M&T and JTG
+inherit the base button and panel. The button opens `sol_compact_hover`. The
+purchasing-power map still uses `StandardofLiving_tooltip` in `SOL_economy_local.gui`
+and its PP/JTG overrides. These two consumers have independent layout budgets.
 
-Other location-window owners (including GP) can insert this single line at the
-desired position in a row that already has the selected `Location` context:
+With the selected `Location` already in scope, insert this line directly before
+the population `header_button_left` inside the main card's
+`blockoverride "location_card_population_button"` in the winning window.
 
 ```text
 sol_location_living_standard_button = {}
 ```
 
-The type does not rebind `Location` to `LocationView` or to the player. Preserve
-the caller's ancestor context (normally `[LocationView.GetLocation]`); do not add
-an enclosing fixed-size placeholder. SOL's stable, standalone and M&T generators
-use this reference in the original demography-row position. The PP generator
-uses the same reference in PP's `pp_location_card` top-content row. Stable also
-adds the optional GP references described below. Standalone and M&T retain
-their separate `local_sol_total_income` display change; the reusable button does
-not implement that income replacement.
+All four generators use `location_window_integrations.add_living_standard`.
+Keep the reusable `location_card` and `pp_location_card` types and the demography
+tab free of this reference. Keep the call bare and inherit `Location`. Place `sol_location_detail_panel = {}`
+beside the wonder panel at the `location_window` root. The panel binds
+`LocationView.GetLocation` and checks ownership. Its three tabs use `sol_detail_tab`
+in `LocationView.Vars`. Only `sol_detail_open` clears on X, queue entry or the
+wonder button's visibility transition. The SOL action closes the queue, clears
+the wonder flag and toggles the detail flag in that order. Leave `location_card_market_size` expanding
+at `{ -1 30 }`. On an unowned location the button disappears and the market
+reclaims the 82 px button and 1 px gap.
 
-SOL still ships a complete `in_game/gui/location_window.gui`, generated from
-vanilla with SOL and optional GP controls injected. Both SOL and GP's current
-windows carry each other's public references, so either can supply the
-effective window; its base layout still follows whole-file load order. When
-Glorp UI is enabled, SOL's HUD shim requires SOL to load after Glorp UI. Other
-window owners must also carry both integrations. No GP file is changed by SOL's
-generator.
+The SOL button uses the same `button_tab_toggle_properties_template` as the
+construction hammer in `location_window.gui`. Keep the native blue background
+in both states and leave out the gold overlay when the panel opens.
+
+The fixed 82×30 `header_button_left` has a 22×22 icon and a centered 48×24
+value. Read `sol_location_sol` to one decimal when set, including zero.
+Otherwise show a weak em dash. Disable autoresizing and allow the font to
+shrink from 14 to 8, with right elision for longer values. Vanilla examples
+include `location_window.gui:4323–4342`, `declare_war_lateralview.gui:1354`
+and `cooltip_types.gui:888` under `in_game/gui`.
+
+### Construction Manager 2.2.21 (2026-12-22)
+
+**[Source and offline expansion.]** Load CMF, then CM (`3736668860`), then SOL.
+The whole-file winner must be SOL. Commit `a3ca9fa` reused a split generator
+during the Glorp switch. Commit `78b6715` restored separate vanilla support.
+Neither current upstream supplies a separate `Glorp_location_window_types.gui`.
+Both SOL targets now keep CM's `row_building_card` and `location_card` inline.
+The generated `vanilla/cmfg_location_window_vanilla_types.gui` still replaces
+Glorp's same-path support file. Extract all 14 other types and 16 templates
+from EU5 1.4.10. The old copy lacked `location_card_town_rights` and changed
+`location_background`. Use the registered `TooltipStringPairList` spelling
+from `cooltip_types.gui:417` for the two inherited lowercase-L calls.
+
+The 1.4 migration returns CM unchanged. Stable and standalone preserve all
+seven CM `.Execute` calls verbatim. Four `cm_set_auto_expand_for_*` actions
+toggle auto-expand. The three `cm_check_for_auto_expand_when_upgrading_building`
+callbacks follow the normal, Ctrl-click and Shift-click upgrade actions
+(CM lines 8214, 8226 and 8239) to carry the setting to the new building tier.
+SOL adds no `.Execute` calls.
+
+CMF restores `market_card` and `flag_estate_building_card` when CM replaces
+`production_lateralview.gui`. With vanilla and SOL alone the game provides both.
+The Expander omits CM's food and RGO widgets, building badge and zoom button
+when undefined, just as it omits GP's button and panel. With GP absent the
+six queue templates each log one missing optional reference. Offline expansion
+cannot establish native behavior of missing scripted GUIs or CM click actions.
+See `test_sol_location_window.py` and `tmp/cm_location_window_20261222/01_cm_location_window_verify.png`.
+
+Stable and standalone start from CM. PP and M&T keep their own
+windows. Standalone and M&T retain their separate `local_sol_total_income`
+substitution. The winning complete file determines the button's position.
+External windows, including GP, must move any older invocation themselves.
+SOL generators never read or write GP. At 1:1 the market measured 181/264 px
+with/without SOL on Glorp and the temporary GP copy, and 163/246 px on the
+vanilla-based control, PP and M&T. See `test_sol_location_window.py` and
+`test_sol_substitution_ui.py`.
+
+### Location detail layout (2026-12-20)
+
+**[Vanilla source and offline 1:1 samples.]** `sol_location_detail.py` emits two
+`TooltipListBase` groups with six `TooltipManualTableField` rows. The title
+uses the registered SOL map mode. The button supplies a localized action title.
+The native `TooltipUIActionBlock` consumes it and draws the left mouse glyph.
+With the Vienna fixture the hover measures 445×343 including the 425×62 action
+area. Check the inherited action with the clicked widget’s title in both states.
+
+The 520 px panel starts at (570, 85) on a 570 px host. Its 500 px body has
+10 px side margins. The tab widths are 165, 182 and 151 px with two 1 px rules.
+Center each icon and its natural-width label together in both languages.
+Four/five estates yield heights of 459/487 for living standard and 396/441
+for purchasing power. Tab 2 matches the national 64 px total, 42 px estate
+rows and 244 px track. National comparisons use the corresponding
+estate. Eight read-only Location values in `SOL_living_standard_values.txt`
+supply five estate means, the world-relative tier, migration and growth.
+The row hover on each purchasing power total or estate holds the three Engel budgets.
+
+Only `SOL_location_detail_goods.gui` changes for PP and JTG. Offline on 2026-12-22,
+the base and PP grids fit without scrolling at panel heights of 568 and 591 px.
+PP matches its national 1 px vertical spacing. JTG uses a 516×540 scrollbox
+at x=2 in a 520 px wrapper, giving a 654 px panel. The 16 px gutter leaves
+500 px for cards and banners and the first five rows fit above the fold.
+Putting the viewport directly in a 500 px layout would reduce the grid to 484 px.
+
+The preview uses sample bindings, including UIAction and map-mode state. It cannot
+establish click order, native scrolling, live economics or multiplayer behavior.
+See `tmp/unify_detail_width_520_20261222/` for both languages and all five targets.
 
 ### Optional Great Projects integration (2026-10-30)
 
@@ -96,8 +202,8 @@ empty fallback type, copied GP implementation, metadata dependency or GP checkou
 is required. This follows Glorp's bare `cm_is_auto_expand_on_icon = {}` reference
 (`reference_mods/3812518640/in_game/gui/location_window.gui:8262`).
 
-Stable, standalone, M&T, and PP also use `tv_location_wonders_close_on_queue` immediately
-before all six existing `LocationView.OpenConstructionQueue` actions, preserving
+Stable, standalone, M&T, and PP compose `tv_location_wonders_close_on_queue` and
+`sol_location_detail_close_on_queue` in that order before all six existing `LocationView.OpenConstructionQueue` actions, preserving
 their queue ids and arguments. GP's button closes the queue in the other direction.
 PP keeps its own location-window layout and also uses the public SOL button
 integration; JTG inherits its chosen SOL base window.
@@ -134,9 +240,7 @@ See the shared `gui_template_inside_types_group` rule for reusable evidence.
 
 **[Vanilla source + offline binding/layout tests; no in-game hot test, as requested.]**
 `gen_sol_ls_gui.py` owns the cache/display-name to estate-key map and shared
-`estate_context`, `estate_visible`, and `estate_tooltip` helpers. Estate labels
-bind the country government's estate object and use native `Estate_tooltip`;
-only the total balance row keeps `SOL_C_BALANCE_TOOLTIP` and its bilingual text.
+`estate_context`, `estate_visible`, and `estate_tooltip` helpers. Living-standard and rank labels bind the government estate object and use the native estate tooltip. Purchasing-power rows have a single budget hover.
 Whole estate rows use `ExistsForCountry`, as vanilla `shared/cards.gui:3908`
 does, so existing zero-population estates remain visible. This applies to
 stable/standalone location and country panels, PP/JTG overrides, HUD SOL/power/
@@ -169,8 +273,7 @@ overall percentile (best green, worst red; a sole ranked country is green).
 `CountryMapTooltip_sol_ranking`, reusing the third/fourth tooltip builders.
 A parent `[Country.MakeScope]` retains a primary `Scope`; adapting primary
 `Player` references to `Scope.GetCountry` keeps them stable when ladder rows bind
-peer `Country` objects. Localization also needs adaptation, including the panel
-generator's `SOL_SUB_SUMMARY`; changing direct GUI bindings alone is incomplete.
+peer `Country` objects. The country map builds section 3 with the map scope before adapting the remaining player bindings and localized title.
 
 Each HUD section keeps its existing tooltip, previews its map with
 `onmousehierarchyenter = "[PdxGuiWidget.PushMapModeOverride('...')]"`, and selects
@@ -195,7 +298,7 @@ The current first-section contract is SOL and its same-month annual change, supe
 
 When Glorp UI is installed, the generated `SOL_lshud_glorp_compat.gui` wraps its current `left_panel_info_bar` and `left_panel_info_toggle` source type bodies and shifts them down 36px. SOL must load after Glorp UI so its duplicate type names win; no vanilla or Glorp path is replaced, and the shim is unused without Glorp. **[实机错误日志 + 源, 2026-10-23]** Current vanilla comments out `legislative_efficiency_tooltip`, so the generator restores its still-supported modifier/localization content as `SOL_lshud_legislative_efficiency_tooltip` and rewrites that one copied reference. The old reference produced an empty tooltipwidget in our shim. The offline UI regression renders the actual Glorp composition, checks the shifted bar/toggle, and requires the legislative tooltip and its modifier-source textcontext without the missing-template warning. Native hover, UI scaling, scripted-widget hit testing, hide/show animation, and actual Workshop load order still require in-game confirmation.
 
-`ai_gui_assessment/renderer/run.py` retains the SOL presets `situation`, `location`, `tooltip`, `goods_tooltip`, `event`, `market`, `government`, `battle`, `ui_library`, and `proto`. It loads the reusable renderer from `.eu5-base`, reads the installed game's textures, fonts, and localization, and overlays `src/stable` GUI files. Render output and element trees go to `ai_gui_assessment/images/` by default; set `EU5_RENDER_OUTPUT_ROOT` to choose another directory. Set `RENDER_EXTRA_ROOTS` for compatibility DDS assets outside the selected mod root. At 1080p and UI scale 100%, some SOL situation-panel and location-window regions match in-game screenshots, and the SOL location tooltip frame is approximately 550px wide; no screen-wide pixel-accuracy claim applies. For new SOL screens, add mock data to `renderer/scenarios.py` or `renderer/scen_location.py`.
+`ai_gui_assessment/renderer/run.py` retains the SOL presets `situation`, `location`, `tooltip`, `goods_tooltip`, `event`, `market`, `government`, `battle`, `ui_library`, and `proto`. It loads the reusable renderer from `.eu5-base`, reads the installed game's textures, fonts, and localization, and overlays `src/stable` GUI files. Render output and element trees go to `ai_gui_assessment/images/` by default; set `EU5_RENDER_OUTPUT_ROOT` to choose another directory. Set `RENDER_EXTRA_ROOTS` for compatibility DDS assets outside the selected mod root. At 1080p and UI scale 100%, the situation preset previews coffee, tea or tobacco and parts of the location window match in-game screenshots, and the SOL location tooltip frame is approximately 550px wide; no screen-wide pixel-accuracy claim applies. For new SOL screens, add mock data to `renderer/scenarios.py` or `renderer/scen_location.py`.
 
 ### Four-section HUD migration (2026-10-18)
 
@@ -205,7 +308,7 @@ Section 3 shows the first six goods with country substitution multiplier > 1. Se
 
 ```powershell
 $env:PYTHONUTF8='1'
-& $env:EU5_PYTHON ai_gui_assessment/renderer/run.py situation
+& $env:EU5_PYTHON ai_gui_assessment/renderer/run.py situation coffee
 & $env:EU5_PYTHON ai_gui_assessment/renderer/run.py ui_library windows windows=tooltips
 & $env:EU5_PYTHON ai_gui_assessment/renderer/run.py proto <file.gui> <template_or_type> <mocks.json> [out]
 ```
@@ -236,20 +339,35 @@ descendants including decorative borders. Review images are saved under
 ### Separate substitution-level icon row (2026-10-23)
 
 **[User screenshot + native icon definitions; offline rendering, runtime acceptance pending.]**
-The tiny +/- corner overlay has been replaced by a separate 18-unit indicator row
-below each 18-unit goods image. Cells are 18x36 and cards are 122x66; wrapped goods
-rows advance by 37 units. This keeps the native 16-unit glyph clear of the artwork.
+The HUD, map and local tooltips use 18×36 cells in 122×59 cards with a 37-unit pitch between goods lines. See the [current grid dimensions](EU5_GUI_Modding_Guide.md#substitution-grid-source-and-offline-layout-2026-12-20).
 The seven icons are `arrow_malus_tier_3/2/1`, `price_stable`, and
 `arrow_bonus_tier_1/2/3`, registered in vanilla `font_icons.gui:947,2084-2134`.
 The row contains icons only. Parent hover still exposes the existing country multiplier.
 
-These are seven visual bands of the actual country substitution multiplier `m`,
-not the separate market-price weights: `m<0.5`, `0.5<=m<0.75`, `0.75<=m<1`, `m=1`,
-`1<m<=1.25`, `1.25<m<=1.5`, `m>1.5`. Small changes retain their direction rather than
-being rounded to neutral. Every CORE grouped good gets its country indicator after
+The L1 grid and both L2 tables use the unrounded country demand multiplier
+`m = sol_substitute_<good>_display`. Market price weights have their own scale.
+The 2026-12-22 scale uses powers of two. Each boundary belongs to the milder tier.
+
+| Country multiplier | Icon | L1 and L2 regression values |
+| --- | --- | --- |
+| `m < 0.125` | `arrow_malus_tier_3` | 0, 0.12499 |
+| `0.125 <= m < 0.25` | `arrow_malus_tier_2` | 0.125, 0.24999 |
+| `0.25 <= m < 0.5` | `arrow_malus_tier_1` | 0.25, 0.49999 |
+| `0.5 <= m <= 2` | `price_stable` | 0.5, 0.75, 1, 1.35, 1.5, 2 |
+| `2 < m <= 4` | `arrow_bonus_tier_1` | 2.00001, 4 |
+| `4 < m <= 8` | `arrow_bonus_tier_2` | 4.00001, 8 |
+| `m > 8` | `arrow_bonus_tier_3` | 8.00001, 10 |
+
+Below 0.5× the L1 cell has a red tint and L2 uses `#color_red`. Above 2×
+the tint is light green and L2 uses `#color_green`. Both tints use alpha 0.18.
+Throughout [0.5, 2], L1 shows a dim equal sign at alpha 0.28 on an untinted
+cell. The L2 summary and peer row both use `#high` with `@price_stable!`.
+The local market price weight keeps its own color comparison against 1.
+
+Every CORE grouped good gets its country indicator after
 initialization, including unavailable local goods, whose image remains dim. Disabled
 and pending calculations show no level; compatibility-only ungrouped goods have no
-substitution indicator. Supply counts, bars, memberships and contextual data are unchanged.
+substitution indicator. Icon brightness alone indicates supply. Memberships and contextual hovers remain intact.
 
 The shared renderer feeds stable, standalone, PP/JTG, the HUD and country-map tooltips;
 M&T inherits the base UI. Regressions cover all seven icons and exact boundaries,
@@ -264,8 +382,8 @@ The existing approved house DDS is registered in `SOL_font_icons.gui` (20×20, o
 
 ## SOL examples behind shared rules
 
-- The bare `widget` has no `sol_good_tooltip` block. SOL goods cells assign `tooltip` directly; a location hover uses `Location.GetOwner.MakeScope`, whereas country goods use the panel country. Only the location surface has a market price weight, so the generic goods tooltip keeps static membership.
-- Final-row spacer widgets in SOL goods grids keep fixed children aligned when an `hbox` distributes extra space. A six-icon SOL group row budgets 216px for icons; check descendant positions as well as its measured width. Estate mini-cards set `autoresize = no` and separate funds from baseline to preserve large figures.
+- Each grouped cell owns one `tooltipwidget` child. See the [second-level goods cards](#second-level-goods-cards-2026-12-21).
+- Final-row spacer widgets in SOL goods grids keep fixed children aligned when an `hbox` distributes extra space. A six-icon SOL group row uses 154 px including gaps; check descendant positions as well as its measured width. Estate mini-cards set `autoresize = no` and separate funds from baseline to preserve large figures.
 - An inherited `blockoverride` cannot carry five different values into five siblings: each retains its own default. SOL uses a per-row `block "sol_cells" {}` so each emitted child carries its own override. An earlier attempt appended five cells beside five defaults and silently rendered ten.
 
 2026-10-13 SOL dashboard corrections:
@@ -286,12 +404,10 @@ The existing approved house DDS is registered in `SOL_font_icons.gui` (20×20, o
 2026-10-13 substitution integration:
 
 - **[源 + 渲染像素检查] Full and dim icons must be mutually exclusive.** Drawing an alpha-0.3 copy over an opaque icon leaves the original bright. Bind the full copy to the cached supply condition and the dim copy to its inverse; verify the pixels as well as the properties. SOL's `sol_market_consumes_*` maps record supply, so dimming means no cached supply, not a shortage or zero demand.
-- **[数据源 + 渲染检查] Labelled groups show every membership.** `goods_weights.csv` contains 56 unique goods and 67 memberships across 20 groups. `ordered()` uses the primary group to order a unique list; `group_rows()` shows an overlapping good in each of its groups. Repeated icons do not repeat spending. PP/JTG extras stay in the ungrouped tail.
-- **[官方 API + 原版源 + 离线检查] Missing market weights are pending data, not neutral prices.** Check `GetVariableFromGlobalVariableMap(...).IsSet` (data_types_script.txt:34,3427), then use `SelectLocalization` (goods_details.gui:135) to choose the location price snippet or pending text. Only the location hover has a market; country goods use `Player.MakeScope` for the multiplier and the generic goods tooltip keeps static memberships.
-- **[模组源 + 离线检查，实机悬停待验收] Show substitution lifecycle explicitly.** The guarded display value distinguishes disabled, enabled awaiting a snapshot, and initialized. Country goods show a compact refresh-year / eligible-count / largest-absolute-modifier summary; the last metric includes external demand offsets and differs from the substitution multiplier. Each grouped good now has a native seven-level icon beneath it after country initialization, including locally unavailable goods; the goods image itself retains its supply dimming. Hover text explains the country scope and annual/full-refresh market cache.
+- **[数据源 + 渲染检查] Labelled groups show every membership.** `goods_weights.csv` contains 56 unique goods and 67 memberships across 20 groups. `ordered()` uses the primary group to order a unique list; `group_rows()` shows an overlapping good in each of its groups. Repeated icons do not repeat spending. PP and JTG supply their own group memberships. PP adds silk and excludes lumber.
 
 `scripts/test_sol_substitution_ui.py` reads the shipped templates and installed game assets. It checks
-all memberships, supply pixels, localized hover content, missing-cache text, lifecycle summaries, and
+all memberships, supply pixels, localized hover content, missing-cache text, pending and disabled states, and
 Chinese/English framed tooltip bounds for stable, standalone, PP and JTG. M&T inherits the base goods UI.
 It uses mock values and does not execute engine hover or demand updates. To save review images:
 
@@ -313,7 +429,7 @@ $env:SOL_UI_PREVIEW_OUT='../../ai_gui_assessment/images/substitution_integration
 ### 2026-10-14 F runtime screenshot corrections
 
 - **[Runtime screenshot + official API]** Fractional float stretch weights made all estate markers coincide. Vanilla `SocietalValueItem.GetInertiaCapWeight` returns int32. Use scaled integer weights and hide zero-weight spacers; give population/income markers independent full tracks. Renderer rejects float weights; boundary positions are regression tested. New in-game confirmation is pending.
-- **[Runtime screenshot; cause inferred from layout/source]** A fixed label in an unconstrained `size = { -1 17 }` header collapsed to ellipsis. Set positive widths for header, label and count. Fixed card policy prevents a lone card expanding to full row width. Width/height checks alone do not prove visible labels or non-overlapping descendants.
+- **[Runtime screenshot; cause inferred from layout/source]** A fixed label in an unconstrained `size = { -1 17 }` header collapsed to ellipsis. Set the header and its single label to the same positive inner width. Fixed card policy prevents a lone card expanding to full row width. Width/height checks alone do not prove visible labels or non-overlapping descendants.
 - **[Mod source]** Funds/baseline minus one is distinct from the final country-solver demand coefficient. By explicit user decision, all SOL GUI consumption balances use raw location alpha (displayed as alpha minus one); the country panel aggregates raw funds and baseline. Do not display country-solver beta or final/applied demand in panels or their tooltips. The location modifier retains the actual applied result. Goods count/gold line reflect cached supply, not consumption.
 
 
@@ -345,10 +461,28 @@ regressions compare all labels and ticks with the linear fill, cover its endpoin
 no-consumption state, and save review images under
 `../../ai_gui_assessment/images/purchasing_power_fix_20261022/linear/`.
 
+### Second-level goods cards (2026-12-21)
+
+**Evidence from vanilla GUI and offline rendering.** The HUD and country map open the country version. Location detail page 3 and the purchasing-power map share the local version. Each 24×45 cell passes its own group and good into a single child such as `sol_l2_hud_heating_lumber`. The same lumber cell under crude goods uses that group's comparison table. Keep each of the 20 headings mouse-transparent with its original label and no tooltip.
+
+| Entry | Country display values | Consumption map key |
+| --- | --- | --- |
+| HUD section 3 | `Player.MakeScope` | Player |
+| Substitution map | `Scope.GetCountry.MakeScope` | Hovered country |
+| Both location grids | `Location.GetOwner.MakeScope` | `Location.GetMarket.MakeScope` |
+
+`SOL_substitution_tooltips.gui` uses a 380 px `ContextualTooltipType` (360 px list, 338 px usable cells) with two `TooltipListBase` tables. See vanilla `production_tooltips.gui` line 406 and `main_menu_cooltip_types.gui` lines 1016 and 1899–1931. Apply `SOL_l2_headers.gui` templates **inside** the child instance to restore the icon, title, tier/group subtitle and 10 px margins under inherited overrides. Per-scope rows are shared across groups. Each group owns an ordered table with one focus slot per member. The leaf fills only the hovered member's slot with a gold Current marker, including when greyed out.
+
+The first table reads the existing supply-based consumption flags. They do not measure trades. Show the country multiplier and seven-level arrow only for initialized substitution. Pending and disabled states show a short note and dashes in the comparison rows. Locations also read each market weight independently. A missing entry yields pending in the summary and a dash in the row. The market label uses `Location.GetMarket.GetNameWithNoTooltip` from vanilla `context_menu.gui` line 1040. The comparison columns end at x=276 and x=359. Body labels and weights use 13 pt, multipliers 14 pt and secondary headings, states and price hints 12 pt. JTG's Precision Instruments keeps its full title and uses its localized short chip label in the 130 px row name slot.
+
+Keep the explicit consumption status in the summary. In a 22 px comparison row, an unconsumed good uses an 18 px icon at 0.33 opacity. Draw `sol_l2_unused` after the values so its 0.58 opacity dark layer dims the name, price, multiplier and inline arrow together. The 346 × 1 px strike crosses the icon and both numeric columns. Draw the 48×16 backing and 11 pt `sol_l2_current` label last so the gold text stays clear of the line. Both layers ignore layout and pointer input.
+
+Stable and standalone ship both GUI files. PP and JTG replace both at identical relative paths using their own group memberships. M&T inherits the base pair. Verify with `test_sol_substitution_ui.py`, `test_sol_lshud_ui.py` and both renderer languages. Native tooltip locking, pointer handling and hidden binding cost require in-game observation.
+
 ### Sheet C goods tooltips (2026-10-15)
 
 **[Vanilla/official source; offline bilingual previews; in-game confirmation pending.]**
-The actual goods tooltip is separate from the SOL basket cells' string hover.
+The vanilla goods sheet and the SOL grid cards have distinct data contexts.
 `goods_details` is shared by `Goods_tooltip`, `Goods_Cards_tooltip` and
 `SpecificGoodsMarket_tooltip` (production_tooltips.gui:458/495; market_tooltips.gui:1515).
 It shows tier/group labels and all member icon/name chips, including the hovered good,
@@ -356,12 +490,8 @@ plus the seven static price preferences. Goods outside the membership table hide
 the complete substitution section: heading, dividers, membership rows, price
 preferences and the substitution market-price ratio. Gate on static membership,
 not a market's current supply or cached consumption, so grouped goods still show
-their alternatives when locally unavailable. The separate basket-cell hover keeps
-its ungrouped string for compatibility goods.
-Visibility uses an explicit allowlist from `goods_weights.csv`: extra goods from
-other mods and unknown/default/empty keys hide the section even when no
-`SOL_GOOD_SUB_<key>` localization exists. No fallback text or substitute data is
-evaluated for those goods. Bilingual regressions cover all three tooltip types.
+their alternatives when locally unavailable. The static membership allowlist also hides
+the section for unknown, default and empty goods keys. Bilingual regressions cover all three tooltip types.
 
 `block "sol_goods_price_context"` defaults to the static legend. Only the market
 use site supplies its override: vanilla already binds `Market.GetMarketEntry(Goods.Self)`.

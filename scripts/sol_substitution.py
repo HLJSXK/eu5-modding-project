@@ -186,7 +186,7 @@ def render_location_spending(rows, replace: bool = False, extra_goods=(), remove
     prefix = "REPLACE:" if replace else ""
     lines = [f"{prefix}sol_compute_substitute_unit_spending = {{",
              "\towner ?= { save_scope_as = sol_spending_country }",
-             "\tmarket = { sol_compute_market_substitute_unit_spending = yes }",
+             "\tif = { limit = { exists = market exists = owner } market = { sol_compute_market_substitute_unit_spending = yes } }",
              "}", "", f"{prefix}sol_compute_market_substitute_unit_spending = {{",
              "\t# Market scope. The caller supplies sol_spending_country.",
              "\tsave_scope_as = sol_location_market",
@@ -472,7 +472,7 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
         lines.append(f"\tremove_variable = sol_substitute_{name}")
     for name in ("refresh_count", "human"):
         lines.append(f"\tremove_variable = sol_sub_perf_{name}")
-    lines += ["\tevery_market_present_in_country = { save_scope_as = sol_spending_clear_market " + " ".join(f"remove_from_global_variable_map = {{ name = sol_country_market_spending_{field} key = scope:sol_spending_clear_market }}" for field in ("owner", *POPS)) + " }",
+    lines += ["\tevery_market_present_in_country = { limit = { exists = this } save_scope_as = sol_spending_clear_market " + " ".join(f"remove_from_global_variable_map = {{ name = sol_country_market_spending_{field} key = scope:sol_spending_clear_market }}" for field in ("owner", *POPS)) + " }",
               "\t}", "\tsol_engel_clear_country = yes", "}", "", "sol_refresh_country_substitution = {",
               "\t# @validate_local_variable_cleanup",
               "\tsol_retire_country_scratch = yes",
@@ -489,7 +489,7 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
               "\tif = { limit = { NOT = { has_global_variable = sol_market_substitution_initialized } } sol_refresh_market_pop_demand_maps = yes }",
               "\tset_local_variable = { name = sol_sub_market_missing value = 0 }",
               "\tset_local_variable = { name = sol_sub_market_count value = 0 }",
-              "\tevery_market_present_in_country = {",
+              "\tevery_market_present_in_country = { limit = { exists = this }",
               "\t\tsave_scope_as = sol_sub_market_probe",
               "\t\tchange_local_variable = { name = sol_sub_market_count add = 1 }",
               "\t\tif = { limit = { local_var:sol_sub_market_count = 1 } save_scope_as = sol_sub_single_market }",
@@ -535,12 +535,12 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
     fields = [field for entries in buckets.values() for field in entries]
     for single in (True, False):
         if single:
-            lines.append("\t\tif = { limit = { local_var:sol_sub_market_count = 1 }")
+            lines.append("\t\tif = { limit = { local_var:sol_sub_market_count = 1 exists = scope:sol_sub_single_market }")
             for _, local, _ in fields:
                 lines.append(f"\t\t\tset_local_variable = {{ name = {local} value = 0 }}")
         else:
             lines += ["\t\telse_if = { limit = { local_var:sol_sub_market_count > 1 }",
-                      "\t\t\tevery_market_present_in_country = {",
+                      "\t\t\tevery_market_present_in_country = { limit = { exists = this }",
                       "\t\t\t\tsave_scope_as = sol_sub_population_market"]
             for name, _, _ in fields:
                 lines += [f"\t\t\t\tremove_from_global_variable_map = {{ name = {name} key = {key} }}",
@@ -566,7 +566,7 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
             lines.append("\t\t\tscope:sol_sub_single_market = { sol_sub_allocate_market = yes }")
         else:
             lines += ["\t\t\tremove_local_variable = sol_sub_population_amount",
-                      "\t\t\tevery_market_present_in_country = {",
+                      "\t\t\tevery_market_present_in_country = { limit = { exists = this }",
                       "\t\t\t\tsave_scope_as = sol_sub_population_market"]
             for name, local, _ in fields:
                 lines += [f'\t\t\t\tset_local_variable = {{ name = {local} value = "global_variable_map({name}|{key})" }}',
@@ -613,8 +613,8 @@ def render_country_runtime(rows, *, removed_goods=(), extra_goods=(), group_over
         lines.append(f"\t\tset_variable = {{ name = sol_good_effective_{good} value = {{ value = 1 add = modifier:global_{good}_pop_demand min = 0 }} }}")
     lines.append("\t}")
     lines += ["\t# Invalidate country-specific unit totals before the following location solve.",
-              "\tevery_market_present_in_country = { save_scope_as = sol_spending_clear_market remove_from_global_variable_map = { name = sol_country_market_spending_owner key = scope:sol_spending_clear_market } }",
-              "\tif = { limit = { has_local_variable = sol_ctx_funds_ready local_var:sol_sub_market_count = 1 any_owned_location = { is_land = yes exists = market } }",
+              "\tevery_market_present_in_country = { limit = { exists = this } save_scope_as = sol_spending_clear_market remove_from_global_variable_map = { name = sol_country_market_spending_owner key = scope:sol_spending_clear_market } }",
+              "\tif = { limit = { has_local_variable = sol_ctx_funds_ready local_var:sol_sub_market_count = 1 exists = scope:sol_sub_single_market any_owned_location = { is_land = yes exists = market } }",
               "\t\tsol_prepare_single_market_spending = yes",
               "\t}", "}"]
     if profile is not None:

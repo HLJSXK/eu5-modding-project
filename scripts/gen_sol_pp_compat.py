@@ -42,9 +42,10 @@ from tools.sol_demand_simulator.parser import (  # noqa: E402
     _parse_vanilla_goods_file,
     load_vanilla_goods,
 )
-from sol_goods_ui import replace_goods_vbox  # noqa: E402
+from sol_location_detail import render_goods as render_detail_goods
+from sol_goods_ui import COUNTRY_GOODS_MARKER, replace_goods_vbox  # noqa: E402
 from sol_goods_order import GROUP_MEMBERS, PRIMARY_GROUP  # noqa: E402
-from location_window_integrations import add_great_projects  # noqa: E402
+from location_window_integrations import add_great_projects, add_living_standard  # noqa: E402
 import sol_substitution as _sol_substitution  # noqa: E402
 
 TARGET_ROOT = REPO_ROOT / "src" / "sol_pp_compatibility_submod"
@@ -101,7 +102,6 @@ STABLE_STATIC_MODIFIERS = STABLE_ROOT / "main_menu" / "common" / "static_modifie
 STABLE_WAR_STATIC_MODIFIERS = STABLE_ROOT / "main_menu" / "common" / "static_modifiers" / "A_SOL_war_modifiers.txt"
 STABLE_PRICES = STABLE_ROOT / "in_game" / "common" / "prices" / "A_SOL_economy_prices.txt"
 STABLE_LOCATION_GUI = STABLE_ROOT / "in_game" / "gui" / "SOL_economy_local.gui"
-STABLE_SITUATION_GUI = STABLE_ROOT / "in_game" / "gui" / "panels" / "situation" / "global_living_standard.gui"
 PP_LOCATION_GUI = PP_ROOT / "in_game" / "gui" / "location_window.gui"
 
 VALUES_OUTPUT = TARGET_ROOT / "in_game" / "common" / "script_values" / "zz_SOL_market_unit_consumption_values.txt"
@@ -109,7 +109,6 @@ EFFECTS_OUTPUT = TARGET_ROOT / "in_game" / "common" / "scripted_effects" / "zz_A
 LUMBER_OUTPUT = TARGET_ROOT / "in_game" / "common" / "goods" / "zz_SOL_PP_lumber_demand.txt"
 LOCATION_GUI_OUTPUT = TARGET_ROOT / "in_game" / "gui" / "zz_SOL_economy_local.gui"
 LOCATION_WINDOW_OUTPUT = TARGET_ROOT / "in_game" / "gui" / "location_window.gui"
-SITUATION_GUI_OUTPUT = TARGET_ROOT / "in_game" / "gui" / "panels" / "situation" / "global_living_standard.gui"
 AUTO_MODIFIERS_OUTPUT = TARGET_ROOT / "in_game" / "common" / "auto_modifiers" / "zz_SOL_PP_compact_economy_auto_modifiers.txt"
 CMM_EFFECTS_OUTPUT = TARGET_ROOT / "in_game" / "common" / "scripted_effects" / "zz_SOL_PP_compact_cmm_effects.txt"
 CMM_TRIGGERS_OUTPUT = TARGET_ROOT / "in_game" / "common" / "scripted_triggers" / "zz_SOL_PP_compact_disabled_triggers.txt"
@@ -708,6 +707,13 @@ def _render_effects(rows: List[Tuple[str, float, Dict[str, float]]]) -> str:
     )
 
 
+def _gui_goods() -> list[str]:
+    goods = [good for good, _price, _quantities in _compat_good_rows() if good != "lumber"]
+    if "silk" not in goods or "victuals" in goods:
+        raise ValueError("PP goods rows must contain silk and exclude victuals")
+    return goods
+
+
 def _render_gui(source: Path, section_marker: str, variable_map: str, scope: str) -> str:
     """Rebuild the goods block with PP's silk added.
 
@@ -717,49 +723,27 @@ def _render_gui(source: Path, section_marker: str, variable_map: str, scope: str
     recomputed - hence a whole-block rebuild via the shared renderer.
     """
     text = _read(source)
-    goods = [good for good, _price, _quantities in _compat_good_rows() if good != "lumber"]
-    if "silk" not in goods or "victuals" in goods:
-        raise ValueError("PP goods rows must contain silk and exclude victuals")
-    rendered = replace_goods_vbox(text, section_marker, goods, variable_map, scope)
-    # SOL already owns the generic silk localization keys. The PP target needs
-    # a distinct caption because its silk membership differs from SOL's base
-    # data, and localization keys are global across the loaded mod stack.
-    rendered = rendered.replace("SOL_GOOD_SUB_silk", "SOL_PP_GOOD_SUB_silk")
-    rendered = rendered.replace("SOL_SUB_PRICE_silk", "SOL_PP_SUB_PRICE_silk")
-    if rendered.count('tooltip = "@silk!') != 1:
+    goods = _gui_goods()
+    # Silk adds one line of goods. All three tooltips fit without a scrollbar.
+    rendered = replace_goods_vbox(text, section_marker, goods, variable_map, scope,
+                                  tight=source != STABLE_LOCATION_GUI)
+    if rendered.count('using = sol_l2_header_silk ') != 1:
         raise ValueError(f"Rebuilt GUI does not contain exactly one silk cell in {source}")
     for good in ("weaponry", "lumber"):
         # Lumber is intentionally excluded from the PP goods list above.
         expected = 0 if good == "lumber" else sum(good in members for members in GROUP_MEMBERS.values())
-        if rendered.count(f'tooltip = "@{good}!') != expected:
+        if rendered.count(f'using = sol_l2_header_{good} ') != expected:
             raise ValueError(f"Rebuilt GUI does not contain all {expected} {good} memberships in {source}")
     return GENERATED_HEADER + rendered
 
 
-PP_LOCATION_BUTTON_ANCHOR_RE = re.compile(
-    r"(?m)^(?P<indent>[ \t]*)expand = \{\}[ \t]*\r?\n"
-    r"(?:[ \t]*\r?\n)*(?P=indent)subheader_unified_icon = \{[ \t]*\r?\n"
-    r'[ \t]+visible = "\[HasPopBreakdownIntelOn\(Location\.Self\)\]"'
-)
 def _render_location_window() -> str:
     """Inject the shared SOL button into PP's complete location-window owner."""
     text = _read(PP_LOCATION_GUI)
-    anchor_matches = list(PP_LOCATION_BUTTON_ANCHOR_RE.finditer(text))
-    if len(anchor_matches) != 1:
-        raise ValueError(
-            "Expected one PP location-window anchor after average satisfaction, "
-            f"found {len(anchor_matches)}"
-        )
-    if "sol_location_living_standard_button = {}" in text:
-        raise ValueError("PP location window already contains the SOL button")
-    match = anchor_matches[0]
-    indent = match.group("indent")
-    button = (
-        f"{indent}# SOL-PP compatibility insertion: shared location living-standard button.\n"
-        f"{indent}sol_location_living_standard_button = {{}}\n\n"
-    )
-    insert_at = match.start()
-    text = text[:insert_at] + button + text[insert_at:]
+    # Keep PP's population figures together without the upstream separator.
+    text = text.replace("[Location.GetPopulationCapacity] \u00b7 [Location.GetCapacityPercentage|0]%",
+                        "[Location.GetPopulationCapacity]  ([Location.GetCapacityPercentage|0]%)")
+    text = add_living_standard(text)
     return GENERATED_HEADER + add_great_projects(text, expected_queue_actions=6)
 
 
@@ -1083,16 +1067,12 @@ def _render_substitution_localization(language: str) -> str:
     if language == "english":
         return (
             "l_english:\n"
-            ' SOL_PP_GOOD_SUB_silk: "Luxury goods @fine_cloth! @fur! @porcelain! @lacquerware! @marble! @glass!"\n'
-            ' SOL_PP_SUB_PRICE_silk: "$SOL_SUB_PRICE_WEIGHT$ [GetVariableFromGlobalVariableMap(\'sol_market_substitute_weight_silk\', Location.GetMarket.MakeScope).GetValue|2]"\n'
             ' AUTO_MODIFIER_NAME_sol_substitute_silk: "Goods substitution ($silk$)"\n'
             ' AUTO_MODIFIER_DESC_sol_substitute_silk: "Adjusts population demand for $silk$ through goods substitution."\n'
             ' SOL_LSHUD_GOOD_ICON_silk: "@silk!"\n'
         )
     return (
         "l_simp_chinese:\n"
-        ' SOL_PP_GOOD_SUB_silk: "奢侈品 @fine_cloth! @fur! @porcelain! @lacquerware! @marble! @glass!"\n'
-        ' SOL_PP_SUB_PRICE_silk: "$SOL_SUB_PRICE_WEIGHT$ [GetVariableFromGlobalVariableMap(\'sol_market_substitute_weight_silk\', Location.GetMarket.MakeScope).GetValue|2]"\n'
         ' AUTO_MODIFIER_NAME_sol_substitute_silk: "商品替代（$silk$）"\n'
         ' AUTO_MODIFIER_DESC_sol_substitute_silk: "通过商品替代调整$silk$的人口需求。"\n'
         ' SOL_LSHUD_GOOD_ICON_silk: "@silk!"\n'
@@ -1111,8 +1091,7 @@ def _render_outputs() -> Dict[Path, str]:
 
 
 def _render_outputs_active() -> Dict[Path, str]:
-    from sol_goods_ui import component_localization
-    from sol_goods_order import ordered
+    import sol_substitution_tooltips as l2
     from sol_engel_ui import render_tooltips as render_engel_tooltips
     # Repeated price scalar fields replace earlier values rather than adding.
     # PP therefore owns roads through same-operation filename order; no compact
@@ -1122,6 +1101,14 @@ def _render_outputs_active() -> Dict[Path, str]:
         VALUES_OUTPUT: _render_values(rows),
         EFFECTS_OUTPUT: _render_effects(rows),
         LUMBER_OUTPUT: _render_goods_injections(rows),
+        **l2.outputs(TARGET_ROOT),
+        TARGET_ROOT / "in_game/gui/SOL_map_tooltips.gui": _render_gui(
+            STABLE_ROOT / "in_game/gui/SOL_map_tooltips.gui", COUNTRY_GOODS_MARKER,
+            "gls_country_consumes", "Scope.GetCountry.MakeScope"),
+        TARGET_ROOT / "in_game/gui/SOL_lshud.gui": _render_gui(
+            STABLE_ROOT / "in_game/gui/SOL_lshud.gui", COUNTRY_GOODS_MARKER,
+            "gls_country_consumes", "Player.MakeScope"),
+        TARGET_ROOT / "in_game/gui/SOL_location_detail_goods.gui": render_detail_goods(_gui_goods(), tight=True),
         LOCATION_GUI_OUTPUT: _render_gui(
             STABLE_LOCATION_GUI,
             "SOL_GUI_SECTION_LOCAL_GOODS",
@@ -1129,13 +1116,7 @@ def _render_outputs_active() -> Dict[Path, str]:
             "Location.GetMarket.MakeScope",
         ),
         LOCATION_WINDOW_OUTPUT: _render_location_window(),
-        SITUATION_GUI_OUTPUT: _render_gui(
-            STABLE_SITUATION_GUI,
-            "SOL_GUI_SECTION_COUNTRY_GOODS",
-            "gls_country_consumes",
-            "Player.MakeScope",
-        ),
-        TARGET_ROOT / "in_game" / "gui" / "SOL_engel_tooltips.gui": render_engel_tooltips(ordered(list(PRIMARY_GROUP))),
+        TARGET_ROOT / "in_game" / "gui" / "SOL_engel_tooltips.gui": render_engel_tooltips(),
         AUTO_MODIFIERS_OUTPUT: _render_auto_modifiers(),
         CMM_EFFECTS_OUTPUT: _render_cmm_effects(),
         CMM_TRIGGERS_OUTPUT: _render_disabled_triggers(),
@@ -1144,7 +1125,6 @@ def _render_outputs_active() -> Dict[Path, str]:
         CHINESE_CMM_LOC_OUTPUT: _render_cmm_localization("simp_chinese"),
         ENGLISH_SUB_LOC_OUTPUT: _render_substitution_localization("english"),
         CHINESE_SUB_LOC_OUTPUT: _render_substitution_localization("simp_chinese"),
-        **{TARGET_ROOT/f'main_menu/localization/{language}/zz_SOL_PP_substitution_components_l_{language}.yml':component_localization(language,('silk',),include_labels=False) for language in ('english','simp_chinese')},
         STATIC_CLEANUP_OUTPUT: _render_static_cleanup(),
         FOOD_DEFINES_OUTPUT: GENERATED_HEADER
         + "# Shadow stable's same-path food defines; PP retains its native subsistence coefficient.\n",
@@ -1194,8 +1174,11 @@ def main() -> None:
         raise SystemExit(0 if _check(outputs) else 1)
 
     for path, content in outputs.items():
+        payload = UTF8_BOM + content.encode("utf-8")
+        if path.is_file() and path.read_bytes().replace(b"\r\n", b"\n") == payload:
+            continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(UTF8_BOM + content.encode("utf-8"))
+        path.write_bytes(payload)
         print(f"[gen_sol_pp_compat] Wrote {path.relative_to(REPO_ROOT)}")
 
 

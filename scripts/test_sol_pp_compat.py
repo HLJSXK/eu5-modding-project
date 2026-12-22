@@ -218,7 +218,12 @@ class PPCompatibilityTests(unittest.TestCase):
     @pytest.mark.slow
     def test_lumber_never_enters_compat_solver_or_ui(self) -> None:
         outputs = pp._render_outputs()
-        for path in (pp.EFFECTS_OUTPUT, pp.LOCATION_GUI_OUTPUT, pp.SITUATION_GUI_OUTPUT):
+        detail = pp.TARGET_ROOT / "in_game/gui/SOL_location_detail_goods.gui"
+        self.assertIn("margin = { 10 0 }", outputs[detail])
+        self.assertNotIn("scrollbox =", outputs[detail])
+        self.assertEqual(outputs[detail].count("size = { 122 96 }"), 4)
+        for path in (pp.EFFECTS_OUTPUT, pp.LOCATION_GUI_OUTPUT, detail,
+                     pp.TARGET_ROOT / "in_game/gui/SOL_lshud.gui", pp.TARGET_ROOT / "in_game/gui/SOL_map_tooltips.gui"):
             text = outputs[path]
             if path == pp.EFFECTS_OUTPUT:
                 # The retired good is referenced once to clear old save data.
@@ -229,20 +234,15 @@ class PPCompatibilityTests(unittest.TestCase):
             self.assertNotIn("sol_substitute_lumber", text)
             self.assertNotIn("sol_good_effective_lumber", text)
         self.assertNotIn("@lumber!", outputs[pp.LOCATION_GUI_OUTPUT])
-        self.assertNotIn("@lumber!", outputs[pp.SITUATION_GUI_OUTPUT])
 
     @pytest.mark.slow
     def test_location_window_is_based_on_pp_and_injects_sol_button(self) -> None:
         outputs = pp._render_outputs()
         window = outputs[pp.LOCATION_WINDOW_OUTPUT]
+        self.assertIn("[Location.GetPopulationCapacity]  ([Location.GetCapacityPercentage|0]%)", window)
         self.assertIn("size = { 600 100% } # PP: wider than the vanilla left panel", window)
-        self.assertEqual(window.count("sol_location_living_standard_button = {}"), 1)
-        self.assertIn("# SOL-PP compatibility insertion: shared location living-standard button.", window)
-        button_at = window.index("sol_location_living_standard_button = {}")
-        average_at = window.rfind("using = AverageSatisfaction_tooltip", 0, button_at)
-        migration_at = window.find("using = MigrationAttraction_tooltip", button_at)
-        self.assertGreaterEqual(average_at, 0)
-        self.assertGreater(migration_at, button_at)
+        from test_sol_location_window import assert_core_bar
+        assert_core_bar(self, window)
 
     def test_performance_settings_inherit_stable_gui(self):
         from test_sol_substitution import assert_performance_registration
@@ -279,18 +279,26 @@ class PPCompatibilityTests(unittest.TestCase):
             self.assertNotIn(f"sol__{setting_id}_on_changed =", scripted_gui)
 
     @pytest.mark.slow
-    def test_pp_silk_localization_uses_unique_keys(self) -> None:
+    def test_pp_silk_hover_and_unique_localization(self) -> None:
         outputs = pp._render_outputs()
-        for path in (pp.LOCATION_GUI_OUTPUT, pp.SITUATION_GUI_OUTPUT):
+        for path in (pp.LOCATION_GUI_OUTPUT,
+                     pp.TARGET_ROOT / "in_game/gui/SOL_lshud.gui", pp.TARGET_ROOT / "in_game/gui/SOL_map_tooltips.gui"):
             text = outputs[path]
-            self.assertIn("SOL_PP_GOOD_SUB_silk", text)
-            self.assertNotIn("SOL_GOOD_SUB_silk", text)
-            self.assertNotIn("SOL_SUB_PRICE_silk", text)
-        self.assertIn("SOL_PP_SUB_PRICE_silk", outputs[pp.LOCATION_GUI_OUTPUT])
+            self.assertEqual(text.count("size = { 122 96 }"), 4)
+            self.assertNotIn("scrollbox =", text)
+            self.assertNotRegex(text, r'tooltip = "(@|SOL_SUBGROUP_)')
+            self.assertNotIn("sol_l2_header_lumber", text)
+            self.assertEqual(text.count("using = sol_l2_header_silk "), 1)
+            self.assertIn("_luxury_goods_silk =", text)
+        cards = outputs[pp.TARGET_ROOT / "in_game/gui/SOL_substitution_tooltips.gui"]
+        self.assertIn("sol_l2_local_row_silk = {}", cards)
+        self.assertIn('size = { 18 18 }', cards)
+        self.assertIn('minimumsize = { 380 -1 }', cards)
+        self.assertIn('maximumsize = { -1 207 }', outputs[pp.TARGET_ROOT / "in_game/gui/SOL_engel_tooltips.gui"])
+        self.assertNotIn("_lumber", cards)
         for language in ("english", "simp_chinese"):
             text = outputs[pp.ENGLISH_SUB_LOC_OUTPUT if language == "english" else pp.CHINESE_SUB_LOC_OUTPUT]
-            self.assertIn(f"SOL_PP_GOOD_SUB_silk:", text)
-            self.assertIn(f"SOL_PP_SUB_PRICE_silk:", text)
+            self.assertNotRegex(text, "SOL_PP_(GOOD_SUB|SUB_PRICE)_")
             pp_keys = set(re.findall(r"(?m)^\s+([A-Za-z0-9_.-]+):", text))
             upstream_keys = set()
             upstream_roots = (

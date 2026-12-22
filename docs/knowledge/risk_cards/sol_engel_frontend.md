@@ -2,6 +2,86 @@
 
 > **Verified 2026-11-18:** the no-profile baseline restored complete location/country Engel tooltips, sorted goods details, purchasing power, the HUD and dynamic maps. The user confirmed smoothness in the final EU5 1.4.9 sample. See the [current handoff](../SOL_Religion_Culture_Replan_Handoff_20261119.md).
 
+## L2 tooltip scale (2026-12-22)
+
+The 1:1 offline comparison uses the 520 px location panel as the reference. Keep the 380 px substitution, 440 px Engel and 420 px formula cards at 13 pt body, 12 pt notes and 18 px goods and tier icons. Override both dimensions of the native row height constraint to avoid 30 px rows. Keep the 36 px title icon and 18 px subtitle slot in the instance header. Use [the GUI notes](../../guides/EU5_GUI_SOL_Notes.md#read-only-formula-hovers-2026-12-21), `data/sol_ui_f_spec.yaml` and `test_l2_bilingual_geometry` in `scripts/test_sol_substitution_ui.py`. Check both language catalogs including JTG goods, the Vienna market bands, each visible and scrollable row, and the current badge over the unused veil.
+
+## Location window source (2026-12-22)
+
+Use Construction Manager 2.2.21 for stable and standalone. Preserve all seven
+CM `.Execute` calls. Four toggle auto-expand and three preserve it on normal,
+Ctrl-click and Shift-click upgrades (CM lines 8214, 8226 and 8239). SOL adds none.
+Audit both inline cards and every vanilla declaration against the game snapshot.
+Verify CMF + CM + SOL and vanilla + SOL with `test_sol_location_window.py`. Keep the Glorp HUD
+independent. See [CM integration](../../guides/EU5_GUI_SOL_Notes.md#construction-manager-2221-2026-12-22).
+
+## Location panel startup crash (2026-12-22)
+
+The later 02:04:40 log rejected sizing on the container and parent sizing on
+a widget. Only the vbox drives height. Compare the neutral panel layers to
+vanilla without the five ExtraTooltipInfo tints. Empty overrides alone passed
+offline expansion before the live error. Keep actual hover contexts separate.
+
+Two minidumps showed 3,904 layout cycles. Keep percentage decorations outside
+auto-sized boxes even with `ignore_layout = yes`. Only content drives height.
+Run the five-target AST regression in `test_sol_location_window.py` and compare
+the three rendered tabs. A clean preview alone missed the crash. See the
+[dump evidence and frame layout](../../guides/EU5_GUI_SOL_Notes.md#location-panel-startup-stack-overflow-2026-12-22).
+
+## Bilingual UI showcase (2026-12-22)
+
+The user's fourth poster review requires the Engel Curve tooltip on the left, Age of Coffeehouses in the centre and the new local Living Standard detail tab on the right. Check `git diff main` alongside `git ls-files -o --exclude-standard` before identifying new interfaces. The main branch already displayed grouped goods and multipliers. Keep the inactive native tabs intact and describe the active tab in the caption.
+
+The follow-up review requires the native location window above its detail tab. Expand stable `location_window.gui` with the shared renderer at 2×. Locate `sol_location_living_standard_button` within the main `location_card` and cut the continuous header just below the card bevel, before the 3D viewer. Use the window's own `sol_location_detail_panel` with the toggle open for the second view. Preserve the SOL icon and value inside the gold rim and point one thin gold arrow from the button to the detail header. Keep the caption baseline common to all three columns.
+
+Use the same Vienna estate data in both states. The default location preset has 31.6K people and Chinese city, market and province names. Override those fields and the rank title for the poster. Verify 64.0K, 11.8 and the high tier against the rendered table and its weighted mean. The [audit](../../analysis/SOL_ui_poster_audit_20261222.md) records the crop, footprint and SOL-only optional queue hook.
+
+Composite all six shadows before placing any panel. The initial offline comparison found shadow bleed across the neighbouring situation panel's right edge. Verify every panel after drawing captions, rules and arrows. Allow changes only along the protected rims and clear paths below them.
+
+Keep the entire button face untouched beyond the 3 px rim. In the [poster generator](../../../scripts/gen_sol_ui_infographic.py), Pillow's 5 px corner radius intruded by one pixel at each inner corner. A 4 px radius passes the same mask check. Keep the arrow continuous from the bottom centre of the button and leave both ends free of dots and diamonds.
+
+The left column follows two hovers. In [SOL_lshud.gui](../../../src/stable/in_game/gui/SOL_lshud.gui), hover `sol_lshud4_section_2` to show `SOL_LSHUD4_tooltip_2`. Clicking selects the map mode. Hover the whole `sol_balance_total_row` to show `sol_engel_country_total_tooltip` with `sol_budget_header_country_total` and `sol_l2_nested`. Render the entire HUD row and primary tooltip, then take the 500×64 total row from its measured bounds. The [audit](../../analysis/SOL_ui_poster_audit_20261222.md) compares the two crops. On the poster only, scale the 500 px primary row and 440 px Engel card to the same display width. Use the same 3 px gold rim and open arrow for all three links.
+
+Drive every purchasing-power value and the asymmetric bar from the same national and estate snapshots. Compare the actual HUD and row percentages with the nested formula, funds and basket. Use the same national standard, world average and substitution weights for Vienna. Check the national and local tiers separately. Divide goods shares by allocated funds and scale their bars to the largest target. Keep all eight rows inside the native viewport.
+
+Run `scripts/gen_sol_ui_infographic.py --lang all --audit` to rebuild the [fourth poster](../../analysis/SOL_ui_poster_audit_20261222.md). Read the current stable panels with the workspace renderer. Use a fresh process per language because the renderer binds language at import. Override the Chinese-only Vienna name from `scen_location.location()` for English and supply the detail view's estate populations in people, with the total in thousands. Keep the full renders proportional, use only five external labels and check the rendered UI text as well as the captions for decorative marks. Never paint replacement UI, dots or diamond patterns.
+
+The [situation generator](../../../scripts/gen_sol_obsession_situations.py) and all three packages' heat maps share `SITUATION_TITLES` in [gen_sol_obsession_trial.py](../../../scripts/gen_sol_obsession_trial.py). Keep the middle caption identical to the localized situation title, including the English article when present. The poster checks the rendered title against its caption. [Title and map regression](../../../scripts/test_sol_obsession_situations.py) covers both languages.
+
+## Bilingual UI labels (2026-12-21)
+
+The user wants concise labels without middle dots or bullets. Omit the estate on total rankings. Use localized parentheses around goods groups and three equal centered cells for local Engel factors. The PP population line comes from its upstream window and needs the same treatment in the compatibility generator. Scan all five generated packages with test_no_dot_separators_in_deployed_ui in scripts/test_sol_engel_ui.py. Preserve transliterated names in historical event prose.
+
+## Calculation hovers (2026-12-21)
+
+Keep all formula work in read-only GUI scalar projections. No monthly or yearly logic, new persisted state, loops or Execute calls. The HUD, purchasing-power map and detail page use the whole row. Make both child labels transparent. On SOL and ranking pages keep native estate and flag targets separate from numeric hovers. Route headers through sol_l2_nested. Use the retained SOL numerators and rank-specific counts. Never recompute historical taxes from current values. Derive price bands only from the cached market weight, respecting the closed middle interval. The 238 removed amount targets are a fixture count. Verify the generated caller trees in both languages and the five effective packages with test_sol_engel_ui.py and test_sol_substitution_ui.py. See the 2026-12-21 formula section in EU5_GUI_SOL_Notes.md.
+
+## Location card living standard (2026-12-20)
+
+Keep one bare `sol_location_living_standard_button` before population in the main card override. Preserve inherited `Location`, the native compact hover and a fixed 82×30 frame. Distinguish unset `sol_location_sol` (—) from zero (0.0). Hidden or absent widgets must leave no spacer. At 1:1 the expanding market recovers 83 px. Its full width depends on the card's left group (82 px on Glorp, 100 px on vanilla). Verify with `test_sol_location_window.py`, `test_sol_substitution_ui.py` and the offline renderer. See the public integration section of `docs/guides/EU5_GUI_SOL_Notes.md`.
+
+The main card action owns the localized open/close title. Leave `tooltip_ui_action_block` inherited in `sol_compact_hover`. Vanilla `location_tooltips.gui:1555–1593` supplies the manual row pattern and `main_menu_cooltip_types.gui:1734–1769` binds the action. Keep `StandardofLiving_tooltip` for the map. Only view-local tab and open state may change. The three Engel amounts stay in the purchasing-power row hovers. Detail grids use the local market scope. Center the JTG 516×540 viewport at x=2 inside the 520 px panel. Reserve 16 px on the right so cards use all 500 px. Verify row count, scroll clipping and both action titles using the generated files.
+
+## Second-level goods cards (2026-12-21)
+
+Pass the actual grid group into each hover. Lumber and paper have multiple memberships. Keep 20 transparent group labels free of duplicate tooltip bindings. The 380 px summary and comparison tables use only existing country and market caches. Local cells keep both price weight and country multiplier, with independent missing states. Keep the gold current marker visible for unconsumed goods. Apply the nested header template on the tooltip instance to isolate it from parent overrides. Base, PP and JTG use identical relative file names. See `scripts/sol_substitution_tooltips.py`, `GoodsHoverBindings` in `scripts/test_sol_substitution_ui.py` and the bilingual offline checks in `docs/guides/EU5_GUI_SOL_Notes.md`.
+
+## Substitution grid and local purchasing power (2026-12-22)
+
+Compare the unrounded country demand multiplier at 0.125, 0.25, 0.5, 2, 4 and 8. Exact powers of two stay in the milder tier. Throughout [0.5, 2] show the dim equal sign without L1 tint and use `#high` with `@price_stable!` in both L2 tables. Red applies below 0.5 and green above 2. Keep market price weights and HUD selection independent. Run `test_seven_substitution_levels_in_grid_and_hover` for the [15 boundary samples and three interior checks](../../guides/EU5_GUI_SOL_Notes.md#separate-substitution-level-icon-row-2026-10-23) on local, HUD and map views.
+
+Fill each row from the left with up to four cards. Start each tier on a new row. Required uses 4+1, Daily uses 4+3 and Luxury uses 4+4. Use the same 500 px grid for tooltips and detail, with 122×59 cards, 4 px gaps and 18×36 cells. Keep DETAIL identical to COMPACT except for the detail flag. Match the national vertical spacing per target, including PP’s 1 px gaps. Tab 2 shares the HUD’s 500 px rows, 244 px track and 64 px total row. Keep the combined location map’s 52 px total. See the [offline panel measurements](../../guides/EU5_GUI_SOL_Notes.md#sol-scenario-adapter). Wrap after six goods and add 1 px between cells. Keep the 24 px bands and dim neutral markers. Offline checks in `test_sol_substitution_ui.py` cover card placement and all seven marker bounds.
+
+Keep a single `# SOL_UI_SECTION country_goods` immediately before the HUD and country map goods vbox. Both start with Required. Only locations use `SOL_GUI_SECTION_LOCAL_GOODS`. The purchasing-power map reuses the local tooltip. Keep its 500×52 total and 500×32 estate rows in one column, with one shared ruler. The 500 px HUD purchasing-power surface is independent. Base four/five-estate views must fit within 1000 px without scrolling, including 12 px preview margins. Only JTG scrolls. Fit the first five rows above the fold and keep the last row reachable. Reserve 16 px for the 12 px native scrollbar and clearance inside the original frame budget. PP country views fit by tightening vertical gaps. Check `test_single_estate_column_and_scroll_bounds` and `test_tier_banners_and_section_titles`. M&T inherits the base UI.
+
+### HUD and country rank alignment (2026-12-20)
+
+The user observed row drift with rank 405 and leaders of different name lengths. The old inner leader textbox was automatic even though the other data cells disabled autoresize. Lock the 520 px table, every column and the three nested leader cells. Keep the outer leader slot when the inner content is hidden. Give headings and the ellipsis expanding rows, with the ellipsis right-aligned inside the first 42 px. Use the same fixed cell helper on the 460 px living-standard table. Check actual columns in `test_rank_stress_fixed_columns` and both compatibility outputs in `test_compatibility_tables_match_the_shipped_base`. Native acceptance remains pending.
+
+Show supply through the bright and dim goods icons alone. Keep the entire header for the group label. Omit the fraction, gold progress bar and their per-group sums from the kit and all generated overrides. Retain the shared bar textures and the purchasing-power tracks. See `scripts/sol_goods_ui.py`, `data/sol_ui_f_spec.yaml` and the rendered card bounds in `scripts/test_sol_substitution_ui.py`.
+
+The seven levels read the initialized country multiplier. Use the same readiness and direction for the two background layers. Keep the two supply images mutually exclusive. See `scripts/test_sol_substitution_ui.py`, `scripts/test_sol_lshud_ui.py` and the [GUI guide](../../guides/EU5_GUI_Modding_Guide.md). Evidence is offline only.
+
 ## Round 4.3 snapshot contract (2026-11-30)
 
 Every eligible location keeps its PP funds and fixed baskets, including the total balance used by the map. The location Engel snapshot adds the six subscribed occupation counts beside the twelve economic factors. Laborers, peasants and soldiers have individual class costs even though they share a commoner curve. Tooltip ScriptValues read the snapshot, preserve the tiny-weight endpoint fallback and compute luxury from the remaining funds. The GUI keeps its existing read-only entry points. Native hidden-widget evaluation frequency still requires measurement.
@@ -92,7 +172,7 @@ B0 uses final fixed emitted quantities and fixed reference prices, not current m
 
 ## Runtime tooltip attachment correction (2026-11-13)
 
-User runtime log reports malformed item descriptions in SOL_lshud.gui at total/nobles/clergy/burghers rows. Engel tooltip names are types, so the row must contain `tooltipwidget = { sol_engel_country_nobles_tooltip = {} }`, not `using = sol_engel_country_nobles_tooltip`. Keep native Estate_tooltip wrappers intact. Shared rule gui_tooltipwidget_type_inlined_instead_of_single_child owns the engine finding. gen_sol_ls_gui.py is the single row owner; regenerate HUD, location/country and compatibility consumers. Regression checks all 11 generated consumers; manual offline validation expands all six actual HUD attachments and renders their true tooltip root. A previous standalone content render did not validate the attachment and cannot prove native tooltip creation.
+User runtime log reports malformed item descriptions in SOL_lshud.gui at total/nobles/clergy/burghers rows. Engel tooltip names are types, so the row must contain `tooltipwidget = { sol_engel_country_nobles_tooltip = {} }`, not `using = sol_engel_country_nobles_tooltip`. Keep native Estate_tooltip wrappers intact. Shared rule gui_tooltipwidget_type_inlined_instead_of_single_child owns the engine finding. gen_sol_ls_gui.py is the single row owner; regenerate HUD, location/country and compatibility consumers. Regression checks the four local and four HUD consumers; manual offline validation expands all six actual HUD attachments and renders their true tooltip root. A previous standalone content render did not validate the attachment and cannot prove native tooltip creation.
 
 The row instance also overrides title_icon, title_text and concept_link_obj, so outer HUD tooltip overrides cannot replace the estate-specific Engel heading. Actual HUD lazy expansion verified all six estate/total titles; attached_nobles_zh.png is the caller-driven preview.
 

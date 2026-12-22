@@ -13,12 +13,12 @@
 
 ---
 
-## 二、界面集成：Glorp UI、伟大工程与第三方模组接口
+## 二、界面集成：Construction Manager、Glorp UI、伟大工程与第三方模组接口
 
-- **内置 Glorp UI 1.4 地点窗口与信息栏垫片**：完整版与 `SOL Standalone` 均直接基于 **Glorp UI（`1.4` beta）** 生成地点窗口并嵌入 SOL 生活水平按钮，无需强制订阅 Glorp UI；若同时启用 [Glorp UI](https://steamcommunity.com/sharedfiles/filedetails/?id=3812518640)，请把 SOL 放在 Glorp UI **下方**，四格 SOL 信息栏也会自动将 Glorp UI 自带的统计栏与折叠按钮下移一行。*（注：1.4 版地点窗口不再内置 Construction Manager 自动化控件。）*
+- **Construction Manager 与 Glorp UI**。两个 SOL 版本均基于 [Construction Manager](https://steamcommunity.com/sharedfiles/filedetails/?id=3736668860) 2.2.21 生成地点窗口。启用自动化时，按 CMF、CM、SOL 的顺序加载。启用 CM 后，直接单击或按住 Ctrl 或 Shift 单击升级建筑，都会保留该建筑的自动扩建设置。若使用 Glorp UI，请放在 CM 与 SOL 之前，SOL 会将其统计栏与折叠按钮下移一行。
 - **原生内置伟大工程（Great Projects）兼容**：完整版、`SOL Standalone` 与 `SOL-M&T` 均已直接内嵌[伟大工程（Towards Victory - Great Project）](https://github.com/HLJSXK/eu5-towards-victory/wiki)的奇观按钮、侧边栏与队列关闭钩子（`tv_location_wonders_button`、`tv_location_wonders_panel`）。只要把 SOL（或 `SOL-M&T`）排在伟大工程**下方**，两个模组即可无缝共存。
 - **给其他模组作者的复用接口**：
-  - **地点窗口按钮**：任何具备 `Location` 数据上下文的第三方地点窗口都可直接插入 `sol_location_living_standard_button = {}`（定义于 `SOL_location_widgets.gui`）。
+  - **地点窗口** 在主卡人口按钮前插入 `sol_location_living_standard_button = {}`，在窗口根挂载 `sol_location_detail_panel = {}`。在每处打开建造队列的动作前加入 `using = sol_location_detail_close_on_queue`。
   - **建筑生活水平修正**：在以 SOL 为依赖的子模组中，可在建筑的 `modifier = { ... }` 块直接使用 `local_sol_living_standard`（固定值）与 `local_sol_living_standard_modifier`（百分比）。
 
 ---

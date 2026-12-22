@@ -26,7 +26,7 @@ from gen_market_unit_consumption import (  # noqa: E402
     _generate_values,
 )
 from gui_14_migration import migrate_location_gui  # noqa: E402
-from location_window_integrations import add_great_projects  # noqa: E402
+from location_window_integrations import add_great_projects, add_living_standard  # noqa: E402
 from tools.sol_demand_simulator.parser import (  # noqa: E402
     _collect_brace_block,
     _find_sub_block,
@@ -1255,12 +1255,6 @@ def _render_decoupled_action(path: Path, key: str, purpose: str) -> str:
     )
 
 
-BUTTON_ANCHOR_RE = re.compile(
-    r"(?m)^(?P<indent>[ \t]*)expand = \{\}[ \t]*\r?\n"
-    r"(?:[ \t]*\r?\n)*(?P=indent)subheader_unified_icon = \{[ \t]*\r?\n"
-    r'[ \t]+visible = "\[HasPopBreakdownIntelOn\(Location\.Self\)\]"'
-)
-
 def _render_location_gui() -> str:
     text = _read(MNT_LOCATION_GUI)
     text = migrate_location_gui(text, "M&T")
@@ -1270,15 +1264,7 @@ def _render_location_gui() -> str:
         'raw_text = "[Location.MakeScope.ScriptValue(\'local_sol_total_income\')|g2]@income!"',
         "M&T location income",
     )
-    matches = list(BUTTON_ANCHOR_RE.finditer(text))
-    if len(matches) != 1:
-        raise ValueError(f"Expected one M&T location button anchor, found {len(matches)}")
-    indent = matches[0].group("indent")
-    sol_button = (
-        f"{indent}# SOL-M&T compatibility insertion: shared location living-standard button.\n"
-        f"{indent}sol_location_living_standard_button = {{}}\n\n"
-    )
-    text = text[: matches[0].start()] + sol_button + text[matches[0].start() :]
+    text = add_living_standard(text)
     return GENERATED_HEADER + add_great_projects(text, expected_queue_actions=6)
 
 
@@ -1378,8 +1364,11 @@ def main() -> None:
         raise SystemExit(0 if _check(outputs) else 1)
 
     for path, content in outputs.items():
+        payload = UTF8_BOM + content.encode("utf-8")
+        if path.is_file() and path.read_bytes().replace(b"\r\n", b"\n") == payload:
+            continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(UTF8_BOM + content.encode("utf-8"))
+        path.write_bytes(payload)
         print(f"[gen_sol_mnt_compat] Wrote {path.relative_to(REPO_ROOT)}")
 
 

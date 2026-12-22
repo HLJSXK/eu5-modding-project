@@ -13,12 +13,12 @@
 
 ---
 
-## 2. UI Integration: Glorp UI, Great Projects & Third-Party Windows
+## 2. UI Integration: Construction Manager, Glorp UI, Great Projects & Third-Party Windows
 
-- **Built-in Glorp UI 1.4 Location Window & HUD Shim**: Both `Standard of Living` and `SOL Standalone` generate their location window from **Glorp UI (`1.4` beta)** with the SOL Living Standard button injected. Glorp UI is optional — if you enable [Glorp UI](https://steamcommunity.com/sharedfiles/filedetails/?id=3812518640), load SOL **below** it. SOL's 4-section bar also automatically shifts Glorp UI's own stats bar and collapse toggle down one row. *(Note: Construction Manager automation controls are not bundled in the 1.4 window.)*
+- **Construction Manager and Glorp UI**. Both SOL editions use the [Construction Manager](https://steamcommunity.com/sharedfiles/filedetails/?id=3736668860) 2.2.21 location window. Load CMF before CM and SOL after CM. With CM enabled, upgrading a building by clicking, Ctrl-clicking or Shift-clicking keeps its auto-expand setting. If you use Glorp UI, load it before CM and SOL. SOL moves Glorp's stats bar and collapse toggle down one row.
 - **Built-in Great Projects Integration**: `Standard of Living`, `SOL Standalone`, and `SOL-M&T` directly include [Towards Victory - Great Project](https://github.com/HLJSXK/eu5-towards-victory/wiki)'s public wonder button, side-panel hook, and queue-close composition (`tv_location_wonders_button`, `tv_location_wonders_panel`). Load SOL (or `SOL-M&T`) **below** Great Projects and both mods' location controls work together out of the box with no extra patch.
 - **For Mod Authors (Reusable SOL Hooks)**:
-  - **Location button**: Any third-party location window that inherits a `Location` data context can embed `sol_location_living_standard_button = {}` (from `SOL_location_widgets.gui`) so SOL tooltips work even when another mod overrides `location_window.gui`.
+  - **Location window** Place `sol_location_living_standard_button = {}` before population in the main card. Mount `sol_location_detail_panel = {}` at the window root and include `using = sol_location_detail_close_on_queue` before each action that opens a construction queue.
   - **Building Living Standard hooks**: Submods declaring SOL as a dependency can add `local_sol_living_standard` (flat) and `local_sol_living_standard_modifier` (percentage) inside building `modifier = { ... }` blocks.
 
 ---

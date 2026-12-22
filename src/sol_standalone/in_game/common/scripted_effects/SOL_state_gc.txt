@@ -1972,9 +1972,30 @@ sol_clear_landless_country_state = {
 	if = { limit = { has_global_variable_map = gls_country_consumes_silk is_key_in_global_variable_map = { name = gls_country_consumes_silk target = this } } remove_from_global_variable_map = { name = gls_country_consumes_silk key = this } }
 }
 
+sol_clear_landless_rank = {
+	remove_variable = sol_ls_rank
+	remove_variable = sol_ls_percentile
+	remove_variable = sol_ls_tier
+	remove_variable = sol_ls_unranked
+	remove_variable = sol_ls_above_1
+	remove_variable = sol_ls_below_1
+	remove_variable = sol_ls_rank_nobles
+	remove_variable = sol_ls_percentile_nobles
+	remove_variable = sol_ls_rank_clergy
+	remove_variable = sol_ls_percentile_clergy
+	remove_variable = sol_ls_rank_burghers
+	remove_variable = sol_ls_percentile_burghers
+	remove_variable = sol_ls_rank_commoners
+	remove_variable = sol_ls_percentile_commoners
+	remove_variable = sol_ls_rank_tribesmen
+	remove_variable = sol_ls_percentile_tribesmen
+}
+
 sol_gc_if_landless = {
-	if = { limit = { num_locations < 1 total_population <= 0 OR = {
+	if = { limit = { OR = { NOT = { country_exists = this } AND = { num_locations < 1 total_population <= 0 } } OR = {
 		has_variable = sol_substitute_initialized
+		has_variable = sol_engel_ready
+		has_variable = sol_engel_budget_v2_ready
 		has_variable = sol_country_demand_solve_status
 		has_variable = gls_savings_pressure_adjustment
 		has_variable = sol_ls_sol
@@ -1983,8 +2004,24 @@ sol_gc_if_landless = {
 		has_variable = sol_estate_building_maintenance_initialized
 		has_variable = sol_pp_ready
 		has_variable = sol_engel_local_goods_retired_v2
+		has_variable = sol_ls_percentile
+		has_variable = sol_ls_tier
+		has_variable = sol_ls_unranked
+		has_variable = sol_ls_above_1
+		has_variable = sol_ls_below_1
+		has_variable = sol_ls_rank_nobles
+		has_variable = sol_ls_percentile_nobles
+		has_variable = sol_ls_rank_clergy
+		has_variable = sol_ls_percentile_clergy
+		has_variable = sol_ls_rank_burghers
+		has_variable = sol_ls_percentile_burghers
+		has_variable = sol_ls_rank_commoners
+		has_variable = sol_ls_percentile_commoners
+		has_variable = sol_ls_rank_tribesmen
+		has_variable = sol_ls_percentile_tribesmen
 		AND = { has_global_variable_map = gls_goods_countries is_key_in_global_variable_map = { name = gls_goods_countries target = this } }
 	} } sol_clear_landless_country_state = yes }
+	else_if = { limit = { num_locations < 1 OR = { has_variable = sol_ls_rank has_variable = sol_ls_percentile has_variable = sol_ls_tier has_variable = sol_ls_unranked has_variable = sol_ls_above_1 has_variable = sol_ls_below_1 has_variable = sol_ls_rank_nobles has_variable = sol_ls_percentile_nobles has_variable = sol_ls_rank_clergy has_variable = sol_ls_percentile_clergy has_variable = sol_ls_rank_burghers has_variable = sol_ls_percentile_burghers has_variable = sol_ls_rank_commoners has_variable = sol_ls_percentile_commoners has_variable = sol_ls_rank_tribesmen has_variable = sol_ls_percentile_tribesmen } } sol_clear_landless_rank = yes }
 }
 
 sol_gc_unowned_location = {
@@ -2000,17 +2037,31 @@ sol_gc_unowned_location = {
 		has_variable = sol_engel_ready
 		has_variable = sol_engel_budget_v2_ready
 		has_variable = sol_engel_ui_schema
-	} } sol_clear_location_all_sol_state = yes }
+	} }
+		remove_location_modifier = sol_local_pop_demand_modifier
+		sol_clear_location_living_standard_modifiers = yes
+		sol_clear_location_all_sol_state = yes
+	}
+}
+
+sol_sweep_unowned_locations = {
+	every_location_in_the_world = {
+		limit = { has_owner = no }
+		sol_gc_unowned_location = yes
+	}
+	set_global_variable = { name = sol_gc_next_location_year value = { value = current_year add = 10 } }
 }
 
 sol_sweep_landless_country_state = {
 	every_country_including_inactive = {
-		limit = { num_locations < 1 total_population <= 0 OR = { has_variable = sol_substitute_initialized has_variable = sol_country_demand_solve_status has_variable = gls_savings_pressure_adjustment has_variable = sol_ls_sol has_variable = sol_ls_rank has_variable = sol_needs_monthly_recalc has_variable = sol_estate_building_maintenance_initialized has_variable = sol_pp_ready has_variable = sol_engel_local_goods_retired_v2 } }
-		sol_clear_landless_country_state = yes
+		limit = { OR = { num_locations < 1 NOT = { country_exists = this } } }
+		sol_gc_if_landless = yes
 	}
+	if = { limit = { OR = { NOT = { has_global_variable = sol_gc_next_location_year }
+		current_year >= global_var:sol_gc_next_location_year } } sol_sweep_unowned_locations = yes }
 	if = { limit = { has_global_variable_map = gls_goods_countries }
 		set_local_variable = { name = sol_gc_goods_countries value = 0 }
-		every_country = { limit = { OR = { num_locations > 0 total_population > 0 } has_global_variable_map = gls_goods_countries is_key_in_global_variable_map = { name = gls_goods_countries target = this } }
+		every_country = { limit = { country_exists = this OR = { num_locations > 0 total_population > 0 } has_global_variable_map = gls_goods_countries is_key_in_global_variable_map = { name = gls_goods_countries target = this } }
 			change_local_variable = { name = sol_gc_goods_countries add = 1 }
 		}
 		if = { limit = { global_variable_map_size = { name = gls_goods_countries value > local_var:sol_gc_goods_countries } }
@@ -2023,7 +2074,7 @@ sol_sweep_landless_country_state = {
 sol_compact_country_goods = {
 	clear_global_variable_map = gls_goods_countries
 	every_country = {
-		limit = { OR = { num_locations > 0 total_population > 0 } }
+		limit = { country_exists = this OR = { num_locations > 0 total_population > 0 } }
 		set_local_variable = { name = sol_gc_has_goods value = 0 }
 		if = { limit = { has_global_variable_map = gls_country_consumes_amber is_key_in_global_variable_map = { name = gls_country_consumes_amber target = this }
 			"global_variable_map(gls_country_consumes_amber|this)" > 0 }
@@ -3168,20 +3219,21 @@ sol_migrate_orphaned_economy_state = {
 	sol_compact_country_goods = yes
 	set_local_variable = { name = sol_gc_migrating value = 1 }
 	every_country_including_inactive = {
-		if = { limit = { num_locations < 1 total_population <= 0 } sol_clear_landless_country_state = yes }
+		if = { limit = { OR = { NOT = { country_exists = this } AND = { num_locations < 1 total_population <= 0 } } } sol_clear_landless_country_state = yes }
 		else = { sol_retire_country_scratch = yes }
 	}
 	remove_local_variable = sol_gc_migrating
 	every_location_in_the_world = {
-		limit = { NOT = { exists = owner } }
+		limit = { has_owner = no }
 		remove_location_modifier = sol_local_pop_demand_modifier
 		sol_clear_location_living_standard_modifiers = yes
 		sol_clear_location_all_sol_state = yes
 	}
+	set_global_variable = { name = sol_gc_next_location_year value = { value = current_year add = 10 } }
 }
 
 sol_migrate_sparse_maps = {
-	if = { limit = { NOT = { AND = { has_global_variable = sol_sparse_maps_4201
+	if = { limit = { NOT = { AND = { has_global_variable = sol_sparse_maps_4201 has_global_variable = sol_gc_next_location_year
 		has_global_variable = sol_sparse_maps_active_schema global_var:sol_sparse_maps_active_schema = 4201 } } }
 		if = { limit = { has_global_variable_map = sol_market_base_spending_tribesmen } clear_global_variable_map = sol_market_base_spending_tribesmen }
 		if = { limit = { has_global_variable_map = sol_market_consumes_aromatics } clear_global_variable_map = sol_market_consumes_aromatics }
@@ -3518,14 +3570,14 @@ sol_compact_country_market_spending = {
 	if = { limit = { has_global_variable_map = sol_country_market_spending_nobles
 		global_variable_map_size = { name = sol_country_market_spending_nobles value > local_var:sol_gc_live_nobles } }
 		every_market_in_world = {
-			limit = { has_global_variable_map = sol_country_market_spending_nobles is_key_in_global_variable_map = { name = sol_country_market_spending_nobles target = this } }
+			limit = { exists = this has_global_variable_map = sol_country_market_spending_nobles is_key_in_global_variable_map = { name = sol_country_market_spending_nobles target = this } }
 			set_local_variable = { name = sol_gc_value value = "global_variable_map(sol_country_market_spending_nobles|this)" }
 			remove_from_global_variable_map = { name = sol_gc_spending_copy key = this }
 			add_to_global_variable_map = { name = sol_gc_spending_copy key = this value = local_var:sol_gc_value }
 		}
 		clear_global_variable_map = sol_country_market_spending_nobles
 		every_market_in_world = {
-			limit = { has_global_variable_map = sol_gc_spending_copy is_key_in_global_variable_map = { name = sol_gc_spending_copy target = this } }
+			limit = { exists = this has_global_variable_map = sol_gc_spending_copy is_key_in_global_variable_map = { name = sol_gc_spending_copy target = this } }
 			set_local_variable = { name = sol_gc_value value = "global_variable_map(sol_gc_spending_copy|this)" }
 			remove_from_global_variable_map = { name = sol_country_market_spending_nobles key = this }
 			add_to_global_variable_map = { name = sol_country_market_spending_nobles key = this value = local_var:sol_gc_value }
@@ -3536,14 +3588,14 @@ sol_compact_country_market_spending = {
 	if = { limit = { has_global_variable_map = sol_country_market_spending_clergy
 		global_variable_map_size = { name = sol_country_market_spending_clergy value > local_var:sol_gc_live_clergy } }
 		every_market_in_world = {
-			limit = { has_global_variable_map = sol_country_market_spending_clergy is_key_in_global_variable_map = { name = sol_country_market_spending_clergy target = this } }
+			limit = { exists = this has_global_variable_map = sol_country_market_spending_clergy is_key_in_global_variable_map = { name = sol_country_market_spending_clergy target = this } }
 			set_local_variable = { name = sol_gc_value value = "global_variable_map(sol_country_market_spending_clergy|this)" }
 			remove_from_global_variable_map = { name = sol_gc_spending_copy key = this }
 			add_to_global_variable_map = { name = sol_gc_spending_copy key = this value = local_var:sol_gc_value }
 		}
 		clear_global_variable_map = sol_country_market_spending_clergy
 		every_market_in_world = {
-			limit = { has_global_variable_map = sol_gc_spending_copy is_key_in_global_variable_map = { name = sol_gc_spending_copy target = this } }
+			limit = { exists = this has_global_variable_map = sol_gc_spending_copy is_key_in_global_variable_map = { name = sol_gc_spending_copy target = this } }
 			set_local_variable = { name = sol_gc_value value = "global_variable_map(sol_gc_spending_copy|this)" }
 			remove_from_global_variable_map = { name = sol_country_market_spending_clergy key = this }
 			add_to_global_variable_map = { name = sol_country_market_spending_clergy key = this value = local_var:sol_gc_value }
@@ -3554,14 +3606,14 @@ sol_compact_country_market_spending = {
 	if = { limit = { has_global_variable_map = sol_country_market_spending_burghers
 		global_variable_map_size = { name = sol_country_market_spending_burghers value > local_var:sol_gc_live_burghers } }
 		every_market_in_world = {
-			limit = { has_global_variable_map = sol_country_market_spending_burghers is_key_in_global_variable_map = { name = sol_country_market_spending_burghers target = this } }
+			limit = { exists = this has_global_variable_map = sol_country_market_spending_burghers is_key_in_global_variable_map = { name = sol_country_market_spending_burghers target = this } }
 			set_local_variable = { name = sol_gc_value value = "global_variable_map(sol_country_market_spending_burghers|this)" }
 			remove_from_global_variable_map = { name = sol_gc_spending_copy key = this }
 			add_to_global_variable_map = { name = sol_gc_spending_copy key = this value = local_var:sol_gc_value }
 		}
 		clear_global_variable_map = sol_country_market_spending_burghers
 		every_market_in_world = {
-			limit = { has_global_variable_map = sol_gc_spending_copy is_key_in_global_variable_map = { name = sol_gc_spending_copy target = this } }
+			limit = { exists = this has_global_variable_map = sol_gc_spending_copy is_key_in_global_variable_map = { name = sol_gc_spending_copy target = this } }
 			set_local_variable = { name = sol_gc_value value = "global_variable_map(sol_gc_spending_copy|this)" }
 			remove_from_global_variable_map = { name = sol_country_market_spending_burghers key = this }
 			add_to_global_variable_map = { name = sol_country_market_spending_burghers key = this value = local_var:sol_gc_value }
@@ -3572,14 +3624,14 @@ sol_compact_country_market_spending = {
 	if = { limit = { has_global_variable_map = sol_country_market_spending_laborers
 		global_variable_map_size = { name = sol_country_market_spending_laborers value > local_var:sol_gc_live_laborers } }
 		every_market_in_world = {
-			limit = { has_global_variable_map = sol_country_market_spending_laborers is_key_in_global_variable_map = { name = sol_country_market_spending_laborers target = this } }
+			limit = { exists = this has_global_variable_map = sol_country_market_spending_laborers is_key_in_global_variable_map = { name = sol_country_market_spending_laborers target = this } }
 			set_local_variable = { name = sol_gc_value value = "global_variable_map(sol_country_market_spending_laborers|this)" }
 			remove_from_global_variable_map = { name = sol_gc_spending_copy key = this }
 			add_to_global_variable_map = { name = sol_gc_spending_copy key = this value = local_var:sol_gc_value }
 		}
 		clear_global_variable_map = sol_country_market_spending_laborers
 		every_market_in_world = {
-			limit = { has_global_variable_map = sol_gc_spending_copy is_key_in_global_variable_map = { name = sol_gc_spending_copy target = this } }
+			limit = { exists = this has_global_variable_map = sol_gc_spending_copy is_key_in_global_variable_map = { name = sol_gc_spending_copy target = this } }
 			set_local_variable = { name = sol_gc_value value = "global_variable_map(sol_gc_spending_copy|this)" }
 			remove_from_global_variable_map = { name = sol_country_market_spending_laborers key = this }
 			add_to_global_variable_map = { name = sol_country_market_spending_laborers key = this value = local_var:sol_gc_value }
@@ -3590,14 +3642,14 @@ sol_compact_country_market_spending = {
 	if = { limit = { has_global_variable_map = sol_country_market_spending_peasants
 		global_variable_map_size = { name = sol_country_market_spending_peasants value > local_var:sol_gc_live_peasants } }
 		every_market_in_world = {
-			limit = { has_global_variable_map = sol_country_market_spending_peasants is_key_in_global_variable_map = { name = sol_country_market_spending_peasants target = this } }
+			limit = { exists = this has_global_variable_map = sol_country_market_spending_peasants is_key_in_global_variable_map = { name = sol_country_market_spending_peasants target = this } }
 			set_local_variable = { name = sol_gc_value value = "global_variable_map(sol_country_market_spending_peasants|this)" }
 			remove_from_global_variable_map = { name = sol_gc_spending_copy key = this }
 			add_to_global_variable_map = { name = sol_gc_spending_copy key = this value = local_var:sol_gc_value }
 		}
 		clear_global_variable_map = sol_country_market_spending_peasants
 		every_market_in_world = {
-			limit = { has_global_variable_map = sol_gc_spending_copy is_key_in_global_variable_map = { name = sol_gc_spending_copy target = this } }
+			limit = { exists = this has_global_variable_map = sol_gc_spending_copy is_key_in_global_variable_map = { name = sol_gc_spending_copy target = this } }
 			set_local_variable = { name = sol_gc_value value = "global_variable_map(sol_gc_spending_copy|this)" }
 			remove_from_global_variable_map = { name = sol_country_market_spending_peasants key = this }
 			add_to_global_variable_map = { name = sol_country_market_spending_peasants key = this value = local_var:sol_gc_value }
@@ -3608,14 +3660,14 @@ sol_compact_country_market_spending = {
 	if = { limit = { has_global_variable_map = sol_country_market_spending_soldiers
 		global_variable_map_size = { name = sol_country_market_spending_soldiers value > local_var:sol_gc_live_soldiers } }
 		every_market_in_world = {
-			limit = { has_global_variable_map = sol_country_market_spending_soldiers is_key_in_global_variable_map = { name = sol_country_market_spending_soldiers target = this } }
+			limit = { exists = this has_global_variable_map = sol_country_market_spending_soldiers is_key_in_global_variable_map = { name = sol_country_market_spending_soldiers target = this } }
 			set_local_variable = { name = sol_gc_value value = "global_variable_map(sol_country_market_spending_soldiers|this)" }
 			remove_from_global_variable_map = { name = sol_gc_spending_copy key = this }
 			add_to_global_variable_map = { name = sol_gc_spending_copy key = this value = local_var:sol_gc_value }
 		}
 		clear_global_variable_map = sol_country_market_spending_soldiers
 		every_market_in_world = {
-			limit = { has_global_variable_map = sol_gc_spending_copy is_key_in_global_variable_map = { name = sol_gc_spending_copy target = this } }
+			limit = { exists = this has_global_variable_map = sol_gc_spending_copy is_key_in_global_variable_map = { name = sol_gc_spending_copy target = this } }
 			set_local_variable = { name = sol_gc_value value = "global_variable_map(sol_gc_spending_copy|this)" }
 			remove_from_global_variable_map = { name = sol_country_market_spending_soldiers key = this }
 			add_to_global_variable_map = { name = sol_country_market_spending_soldiers key = this value = local_var:sol_gc_value }
@@ -3626,14 +3678,14 @@ sol_compact_country_market_spending = {
 	if = { limit = { has_global_variable_map = sol_country_market_spending_tribesmen
 		global_variable_map_size = { name = sol_country_market_spending_tribesmen value > local_var:sol_gc_live_tribesmen } }
 		every_market_in_world = {
-			limit = { has_global_variable_map = sol_country_market_spending_tribesmen is_key_in_global_variable_map = { name = sol_country_market_spending_tribesmen target = this } }
+			limit = { exists = this has_global_variable_map = sol_country_market_spending_tribesmen is_key_in_global_variable_map = { name = sol_country_market_spending_tribesmen target = this } }
 			set_local_variable = { name = sol_gc_value value = "global_variable_map(sol_country_market_spending_tribesmen|this)" }
 			remove_from_global_variable_map = { name = sol_gc_spending_copy key = this }
 			add_to_global_variable_map = { name = sol_gc_spending_copy key = this value = local_var:sol_gc_value }
 		}
 		clear_global_variable_map = sol_country_market_spending_tribesmen
 		every_market_in_world = {
-			limit = { has_global_variable_map = sol_gc_spending_copy is_key_in_global_variable_map = { name = sol_gc_spending_copy target = this } }
+			limit = { exists = this has_global_variable_map = sol_gc_spending_copy is_key_in_global_variable_map = { name = sol_gc_spending_copy target = this } }
 			set_local_variable = { name = sol_gc_value value = "global_variable_map(sol_gc_spending_copy|this)" }
 			remove_from_global_variable_map = { name = sol_country_market_spending_tribesmen key = this }
 			add_to_global_variable_map = { name = sol_country_market_spending_tribesmen key = this value = local_var:sol_gc_value }

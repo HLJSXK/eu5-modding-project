@@ -8,7 +8,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from gen_sol_obsession_trial import (
-    DRINKS, GOODS, LOCAL_WAVE_MONTHS, POLICY_CODES, POLICY_SPREAD_DELTAS, ROOT, STANCE_THRESHOLD,
+    DRINKS, GOODS, LOCAL_WAVE_MONTHS, POLICY_CODES, POLICY_SPREAD_DELTAS, ROOT, SITUATION_TITLES, STANCE_THRESHOLD,
     PIVOT_EVENTS, PIVOT_NAMESPACE, WORLD_COUNTERS, block, change, clear_wave_demand, fallback_value, heat_map,
     inline, inline_args, invoke, local_cleanup, obs, policy_branches, set_, stance_shift, tobacco_bootstrap_demand,
     OUTCOMES, OUTCOME_CODES, WAVE_DEMAND, modifier_id, permanent_outcome_effect, settlement_checks, unresolved, when,
@@ -220,9 +220,9 @@ CONDITION_TEXT = {
     "restrict": ("Not already restricting {good} consumption", "当前未在限制{name}消费"),
     "ignore": ("An active {good} policy is currently in effect", "当前未处于放任{name}消费状态"),
     "promote": ("Not already promoting {good} consumption", "当前未在推广{name}消费"),
-    "active": ("The {good} wave is active in at least one of our locations", "我国至少有一处地点正经历{name}热潮"),
+    "active": ("At least one of our locations is affected by {situation}", "我国至少有一处地点正受到「{title}」的影响"),
     "capital": ("{name} heat in the capital is at least 20", "首都的{name}热度至少为20"),
-    "seen": ("The {good} wave has reached our country", "{name}热潮已传入我国"),
+    "seen": ("{subject} has reached our country", "「{title}」已波及我国"),
     "settled": ("{name} fashion has settled", "{name}风尚已定型"),
     "settled_rejection": ("Our country has rejected {good}", "我国的{name}风尚已定型为排斥"),
     "settled_tradition": ("{name} has become a tradition in our country", "我国的{name}风尚已定型为传统"),
@@ -231,27 +231,27 @@ CONDITION_TEXT = {
     "obsession": (f"Fashion stance is +{STANCE_THRESHOLD} or higher", f"风尚立场不低于+{STANCE_THRESHOLD}"),
     "above_rejection": (f"Fashion stance is above −{STANCE_THRESHOLD}", f"风尚立场高于−{STANCE_THRESHOLD}"),
     "below_obsession": (f"Fashion stance is below +{STANCE_THRESHOLD}", f"风尚立场低于+{STANCE_THRESHOLD}"),
-    "cooled": ("The {good} wave has subsided in all our locations", "我国各地的{name}热潮均已消退"),
+    "cooled": ("Enthusiasm for {good} has faded across our country", "我国各地对{name}的热情均已消退"),
     "elapsed": (f"At least {LOCAL_WAVE_MONTHS} months have passed since the wave reached us",
                 f"热潮传入我国已满{LOCAL_WAVE_MONTHS}个月"),
-    "ended": ("The {good} wave has ended worldwide", "全球{name}热潮已结束"),
+    "ended": ("{subject} has ended worldwide", "「{title}」已在全球结束"),
     "dated": ("The date when {good} fashion settled is known", "已有{name}风尚定型的日期记录"),
     "recent": (f"{{name}} fashion settled less than {LOCAL_WAVE_MONTHS} months ago",
                f"{{name}}风尚定型至今未满{LOCAL_WAVE_MONTHS}个月"),
-    "survey": ("Global figures for the {good} wave are available", "已有全球{name}热潮的统计数据"),
-    "world_active": ("The {good} wave is active in at least one country", "至少有一个国家正经历{name}热潮"),
-    "not_ended": ("The {good} wave has not already ended", "{name}热潮尚未结束"),
-    "started": ("The start of the {good} wave has been recorded", "已有{name}热潮开始时间的记录"),
-    "duration": ("The {good} wave has lasted at least 20 years", "{name}热潮已持续至少20年"),
-    "tracking": ("Periods of global inactivity are being tracked for the {good} wave",
-                 "已开始统计全球{name}热潮的沉寂期"),
-    "quiet": ("The {good} wave has been inactive worldwide for 24 consecutive months",
-              "全球{name}热潮已连续沉寂24个月"),
+    "survey": ("Global figures for {situation} are available", "已有「{title}」的全球统计数据"),
+    "world_active": ("{subject} is active in at least one country", "至少有一个国家正受到「{title}」的影响"),
+    "not_ended": ("{subject} has yet to end", "「{title}」尚未结束"),
+    "started": ("The start date of {situation} has been recorded", "已记录「{title}」的开始日期"),
+    "duration": ("{subject} has lasted at least 20 years", "「{title}」已持续至少20年"),
+    "tracking": ("Periods of worldwide inactivity during {situation} are being tracked",
+                 "已开始统计「{title}」在全球的沉寂期"),
+    "quiet": ("{subject} has been inactive worldwide for 24 consecutive months",
+              "「{title}」已在全球连续沉寂24个月"),
 }
 ORIGIN_CONDITIONS = {
-    "coffee": ("coffee_origin_done", ("At least 20 years have passed since the coffee wave began in Yemen",
-                                      "也门兴起咖啡热潮至今已满20年")),
-    "tobacco": ("tobacco_old_world_reached", ("The tobacco wave has reached the Old World", "烟草热潮已传入旧世界")),
+    "coffee": ("coffee_origin_done", ("At least 20 years have passed since {situation} began in Yemen",
+                                      "自「{title}」在也门拉开序幕以来已满20年")),
+    "tobacco": ("tobacco_old_world_reached", ("{subject} has reached the Old World", "「{title}」已传入旧世界")),
 }
 
 
@@ -1448,8 +1448,9 @@ WAVE_AND_OUTCOME_MODIFIERS = {
     **{key: spec.modifiers for key, spec in OUTCOMES.items()},
 }
 MODIFIER_LOCALIZATION = {
-    WAVE_DEMAND: (("{name} Wave Demand", "{name}热潮需求"),
-                  ("The spread of the wave increases pop demand for {commodity}.", "{name}热潮的普及提高了人口需求。")),
+    WAVE_DEMAND: (("{name} Demand during {situation}", "「{title}」期间的{name}需求"),
+                  ("As {commodity} grows more popular, pop demand for it rises.",
+                   "随着{name}日渐流行，民众对{name}的需求也随之增加。")),
     "rejection": (("{name} Rejection", "{name}排斥"),
                   ("Rejecting {commodity} preserves local customs but slows the spread of new ideas.",
                    "排斥{name}巩固了本地习俗，也减缓了新思潮的传播。")),
@@ -1485,10 +1486,14 @@ def localization(language):
         name = GOOD_NAMES[good][chinese]
         commodity = name if chinese else name.lower()
         key = obs(good)
+        title = SITUATION_TITLES[good][chinese]
+        # The coffee title takes an article only in running text.
+        base = title.removeprefix("The ")
+        terms = dict(name=name, good=commodity, title=title, subject=f"The {base}", situation=f"the {base}")
         for requirement, text in CONDITION_TEXT.items():
-            strings[f"{key}_requires_{requirement}"] = text[chinese].format(name=name, good=commodity)
+            strings[f"{key}_requires_{requirement}"] = text[chinese].format(**terms)
         if good in ORIGIN_CONDITIONS:
-            strings[f"{key}_requires_origin"] = ORIGIN_CONDITIONS[good][1][chinese]
+            strings[f"{key}_requires_origin"] = ORIGIN_CONDITIONS[good][1][chinese].format(**terms)
         strings.update({
             f"MODIFIER_TYPE_NAME_{key}_spread_speed": f"{name}风尚传播速度" if chinese else f"{name} Fashion Spread Speed",
             f"MODIFIER_TYPE_DESC_{key}_spread_speed": (
@@ -1507,12 +1512,12 @@ def localization(language):
             ),
         })
         for suffix in WAVE_AND_OUTCOME_MODIFIERS:
-            title, description = MODIFIER_LOCALIZATION[suffix]
+            label, description = MODIFIER_LOCALIZATION[suffix]
             modifier = modifier_id(good, suffix)
-            strings[f"STATIC_MODIFIER_NAME_{modifier}"] = title[chinese].format(name=name)
+            strings[f"STATIC_MODIFIER_NAME_{modifier}"] = label[chinese].format(**terms)
             strings[f"STATIC_MODIFIER_DESC_{modifier}"] = description[chinese].format(name=name, commodity=commodity)
         strings.update({
-            key: f"{name}热潮" if chinese else f"The {name} Wave",
+            key: title,
             f"{key}_desc": SITUATION_DESCRIPTIONS[good][chinese],
             f"{key}_wave_subsides": "热潮消退" if chinese else "The Wave Subsides",
             f"{key}_wave_subsides_desc": (
@@ -1527,8 +1532,8 @@ def localization(language):
         })
         if good == "coffee":
             key_tt = "SOL_OBS_COFFEE_WAVE_SUBSIDES_TT"
-            strings[key_tt] += ("也门开始传播咖啡热潮已满20年。" if chinese else
-                                " At least 20 years have passed since the wave was seeded in Yemen.")
+            origin = strings[f"{key}_requires_origin"]
+            strings[key_tt] += f"{origin}。" if chinese else f" {origin}."
         elif good == "tobacco":
             strings["SOL_OBS_TOBACCO_WAVE_SUBSIDES_TT"] = (
                 "烟草[sol_obs_wave|e]已传入旧世界，且已持续至少20年，连续24个月全球没有热潮活跃地点。" if chinese else

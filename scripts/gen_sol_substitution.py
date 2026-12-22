@@ -8,7 +8,6 @@ if hasattr(sys.stdout, "reconfigure"):
 
 from gen_market_unit_consumption import _load_good_rows
 from sol_substitution import CORE, HUD_GOODS_LIMIT, HUD_ICON_PREFIX, render_country_runtime, render_location_spending, render_modifiers, render_values
-from sol_goods_ui import component_localization
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -67,15 +66,14 @@ def main():
             content += f' AUTO_MODIFIER_DESC_sol_substitute_{good}: "{description.format(good=good)}"\n'
             content += f' {HUD_ICON_PREFIX}{good}: "@{good}!"\n'
         files[f"main_menu/localization/{language}/SOL_substitution_modifiers_l_{language}.yml"] = content
-        files[f"main_menu/localization/{language}/SOL_substitution_components_l_{language}.yml"] = component_localization(language,CORE)
     failed = False
     for target in targets:
         files["in_game/common/scripted_triggers/SOL_substitution_triggers.txt"] = render_triggers(target)
         for relative, content in files.items():
             path = ROOT / "src" / target / relative
             data = b"\xef\xbb\xbf" + content.encode("utf-8")
-            if args.check:
-                ok = path.exists() and path.read_bytes().replace(b"\r\n", b"\n") == data
+            ok = path.exists() and path.read_bytes().replace(b"\r\n", b"\n") == data
+            if args.check or ok:
                 print(f"[{'OK' if ok else 'FAIL'}] {path.relative_to(ROOT)}")
                 failed |= not ok
             else:

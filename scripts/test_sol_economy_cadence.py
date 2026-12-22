@@ -111,6 +111,8 @@ class CadenceRuntime(Runtime):
         ''')
 
     def value(self,node,scope,initial=0.):
+        if node == 'current_month':
+            return (self.month + 4) % 12 + 1
         if node == 'current_date':
             return self.month
         if node == '1337.5.1':
@@ -303,6 +305,51 @@ class LifecycleRuntime(Runtime):
 
 
 class CadenceTests(unittest.TestCase):
+    def test_standalone_has_no_framework_dependencies(self):
+        root = ROOT / 'src/sol_standalone'
+        self.assertTrue((root / '.metadata/metadata.json').is_file())
+        for path in root.rglob('*'):
+            if not path.is_file() or path.suffix.lower() in {'.dds', '.png'}:
+                continue
+            with self.subTest(path=path.relative_to(root)):
+                text = path.read_text(encoding='utf-8-sig')
+                self.assertNotRegex(text, r'(?i)cmf|cmm_|sol_country_demand_log_refresh')
+                if path.suffix.lower() != '.md':
+                    self.assertNotRegex(text, r'(?i)\bcmm\b|sol_solver_(?:human|ai)_\w+_enabled')
+
+    def test_cmf_log_requires_a_selected_key_before_consuming_a_slot(self):
+        effects = read_nodes(ROOT / 'src' / 'stable' /
+                             'in_game/common/scripted_effects/A_SOL_economy_effects.txt')
+        driver = block(effects, 'sol_solve_country_pop_demand_solver')
+        self.assertEqual(block(driver, 'sol_country_demand_log_refresh'), 'yes')
+        self.assertTrue(block(effects, 'sol_country_demand_log_refresh'))
+        log = block(effects, 'sol_country_demand_cmf_log')
+        write, = (n.value for n in log if n.key == 'if' and
+                  any(c.key == '_cmf_log_select_key' for c in n.value))
+        self.assertEqual([n.key for n in write], ['limit', '_cmf_log_select_key', 'if'])
+        self.assertEqual(write[1].value, 'yes')
+        guard, *operations, increment = write[2].value
+        self.assertEqual(guard.key, 'limit')
+        self.assertEqual([(n.key, n.op, n.value) for n in guard.value],
+                         [('exists', '=', 'scope:_cmf_log_key')])
+        self.assertEqual([(n.key, block(n.value, 'name'), block(n.value, 'key'))
+                          for n in operations], [
+            (op, 'cmf_log_' + field, 'scope:_cmf_log_key')
+            for field in ('action', 'actor', 'arg_mode', 'arg1', 'arg2')
+            for op in ('remove_from_global_variable_map', 'add_to_global_variable_map')
+        ])
+        self.assertEqual(increment.key, 'change_global_variable')
+        self.assertEqual({n.key: n.value for n in increment.value},
+                         {'name': 'cmf_log_count', 'add': '1'})
+
+    def test_supported_demand_defines_only(self):
+        for target in TARGETS:
+            text = (ROOT / 'src' / target / 'loading_screen/common/defines/SOL_economy_defines.txt').read_text(encoding='utf-8-sig')
+            self.assertNotIn('PERFORMANCE_UPDATE_DEMANDS_', text)
+            self.assertIn('POP_NEEDS_INCOME_SCALE = 1', text)
+            self.assertIn('DEVELOPMENT_SCALE_ON_DEMAND = 0', text)
+
+
     def test_yearly_gdp_development_uses_one_owned_location_pass(self):
         actions = read_nodes(ROOT / 'src/stable/in_game/common/on_action/SOL_economy_on_actions.txt')
         yearly = block(block(actions, 'yearly_country_pulse'), 'on_actions')
@@ -455,37 +502,46 @@ class CadenceTests(unittest.TestCase):
                 self.assertFalse(rt.pulse(MONTHLY, site.owner))
 
     @pytest.mark.slow
-    def test_resolution_completion_after_cmm_disable_and_populated_landless_pulse(self):
+    def test_global_monthly_independent_dispatch_and_order(self):
+        pulse = 'sol_economy_global_monthly_pulse'
+        refresh, display, stats, rank, migrate = (
+            'sol_refresh_market_pop_demand_maps', 'gls_compute_panel_display',
+            'gls_accumulate_panel_stats', 'sol_ls_recalculate_world_ranking', 'sol_migrate_sparse_maps')
         for target in TARGETS:
             rt = CadenceRuntime(target)
-            resolution = read_nodes(ROOT / "src" / target / "in_game/common/resolutions/SOL_economy_resolution.txt")[0].value
-            final = block(resolution, "effect")
-            self.assertEqual(block(resolution, "days"), "1")
-            rt.saved["recipient"] = Scope("situation")
-            rt.effects["sol_ls_recalculate_world_ranking"] = []
-            path = ROOT / "src" / target / "in_game/common/scripted_effects/A_SOL_economy_effects.txt"
-            rt.effects["gls_full_refresh_country"] = block(read_nodes(path), "gls_full_refresh_country")
-            rt.effects["gls_accumulate_panel_stats"] = []
-            rt.effects["sol_solve_country_pop_demand"] += parse("set_variable = { name = sol_substitute_initialized value = 1 }")
-            bank = Scope("country", human=False, pops={"burghers": 5})
-            rt.countries = [bank]
-            rt.execute(final, Scope("resolution"))
-            self.assertFalse(rt.pulse("sol_substitution_cleanup_monthly_pulse", bank))
-            self.assertEqual(bank.variables["sol_substitute_initialized"], 1)
-            if target == "stable":
-                c = country()
-                rt.countries.append(c)
-                rt.pulse(MONTHLY, c)
-                self.assertTrue(c.locations[0].modifiers)
-                c.variables["sol_needs_monthly_recalc"] = 1
-                rt.callback("sol_on", enabled=False)
-                self.assertNotIn("sol_sol_on_enabled", rt.globals)
-                self.assertFalse(c.locations[0].modifiers)
-                self.assertNotIn("sol_needs_monthly_recalc", c.variables)
-                before = rt.operations.copy()
-                rt.execute(final, Scope("resolution"))
-                self.assertEqual(rt.operations, before)
-                self.assertFalse(c.locations[0].modifiers)
+            hooks = ROOT / 'src' / target / 'in_game/common/on_action'
+            for filename, child in (('SOL_economy_on_actions.txt', pulse),
+                                    ('SOL_obs_on_actions.txt', 'sol_obs_monthly_pulse')):
+                hook, = [n for n in read_nodes(hooks / filename) if n.key == 'weather_monthly_pulse']
+                self.assertEqual([n.key for n in hook.value], ['on_actions'])
+                self.assertEqual([n.key for n in hook.value[0].value], [child])
+            self.assertEqual([n.key for n in rt.actions[pulse]], ['effect'])
+            world = Scope('global')
+            human = Scope('country', human=True, pops={'burghers': 5})
+            ai = Scope('country', human=False, pops={'burghers': 5})
+            rt.countries = [human, ai, Scope('country', human=True)]
+            calls = []
+            for name in (refresh, display, stats, rank, migrate):
+                rt.effects[name] = []
+            rt.run = lambda name, scope: calls.append((name, scope))
+            # May, no initialized caches and no Obsession flags.
+            rt.globals = {}
+            rt.pulse(pulse, world)
+            self.assertEqual(calls, [(refresh, world), (display, human), (stats, human)])
+            rt.globals['sol_market_pop_demand_maps_initialized'] = 1
+            human.variables['gls_country_final_demand_scale_avg'] = 0
+            calls.clear()
+            rt.pulse(pulse, world)
+            self.assertEqual(calls, [(display, human)])
+            rt.month = 8  # January
+            calls.clear()
+            rt.pulse(pulse, world)
+            january = [(refresh, world), (display, human), (stats, human), (rank, world)]
+            self.assertEqual(calls, january)
+            rt.master = False
+            calls.clear()
+            rt.pulse(pulse, world)
+            self.assertEqual(calls, [(migrate, world)] if target == 'stable' else january)
 
     @pytest.mark.slow
     def test_feedback_survives_skipped_months_and_refreshes_on_anniversary(self):

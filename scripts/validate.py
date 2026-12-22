@@ -35,8 +35,10 @@ _BASE_DEFAULT = REPO_ROOT / ".eu5-base"
 if not _BASE_DEFAULT.exists():
     _BASE_DEFAULT = REPO_ROOT.parent / "eu5-modding-base"
 BASE_ROOT = Path(os.environ.get("EU5_MODDING_BASE", str(_BASE_DEFAULT))).resolve()
-sys.path.insert(0, str(BASE_ROOT / "docs" / "knowledge"))
+# Use the same task-aware module as ai_context.py in shared Python processes.
+sys.path.insert(0, str(BASE_ROOT / "scripts"))
 from knowledge_loader import load_anti_patterns, load_valid_enums
+sys.path.pop(0)
 sys.path.insert(0, str(BASE_ROOT / "ai_gui_assessment" / "renderer"))
 from eu5_gui_renderer.pdx import parse as parse_script, parse_file
 MODIFIER_TYPES_FILE = (
@@ -495,7 +497,14 @@ def _annual_empty_inserts(effect):
 
     # Nested branches can also publish keys. An opaque scripted effect or
     # a second scope binding could invalidate the proof for this loop.
-    if not node.value or node.value[0].key != "save_scope_as" or node.value[0].value != "sol_market_cache":
+    body = node.value
+    # A null-market filter only narrows the domain of the unique-key publisher.
+    if body and body[0].key == "limit" and body[0].is_block():
+        guard = body[0].value
+        if len(guard) != 1 or (guard[0].key, guard[0].op, guard[0].value) != ("exists", "=", "this"):
+            return set()
+        body = body[1:]
+    if not body or body[0].key != "save_scope_as" or body[0].value != "sol_market_cache":
         return set()
     writes = Counter()
     safe = {"limit", "set_local_variable", "change_local_variable", "remove_local_variable",
@@ -511,7 +520,7 @@ def _annual_empty_inserts(effect):
                 return False
         return True
 
-    if not inspect(node.value[1:]):
+    if not inspect(body[1:]):
         return set()
     return {id(child) for child in node.value if child.key == "add_to_global_variable_map"
             and (name := _map_fields(child).get("name")) in cleared and writes[name] == 1
@@ -576,6 +585,55 @@ def check_local_variable_cleanup(path: Path, content: str) -> None:
                 f"[LOCAL_VARIABLE] {path.relative_to(REPO_ROOT)}:{line_num} -- "
                 f"temporary local variable '{name}' is written but never removed"
             )
+
+
+LOC_KEY = re.compile(r"^\s*([^\s:#]+)\s*:")
+
+
+def check_localization_files(files: list[Path]) -> None:
+    """Check selected files against all siblings in the same mod and language."""
+    groups = {}
+    for path in files:
+        if path.suffix != ".yml":
+            continue
+        for folder in path.parents:
+            if folder.parent.name == "localization":
+                groups.setdefault(folder, set()).add(path)
+                break
+
+    for folder, selected in groups.items():
+        expected = f"l_{folder.name}:"
+        seen = {}
+        # Index unchanged siblings first so --changed catches collisions with them.
+        siblings = set(folder.rglob("*.yml")) - selected
+        for path in sorted(siblings) + sorted(selected):
+            if path in selected:
+                check_bom(path)
+            try:
+                lines = path.read_text(encoding="utf-8-sig").splitlines()
+            except UnicodeDecodeError:
+                continue  # The main validation loop reports decoding errors.
+            rel = path.relative_to(REPO_ROOT)
+            header = None
+            for number, line in enumerate(lines, 1):
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
+                if header is None:
+                    header = line.strip()
+                    if header == expected:
+                        continue
+                match = LOC_KEY.match(line)
+                if match:
+                    key = match.group(1)
+                    if key in seen and path in selected:
+                        issues.append(
+                            f"[LOC] {rel}:{number} -- Duplicate key '{key}' in {expected} "
+                            f"first defined at {seen[key]}"
+                        )
+                    else:
+                        seen[key] = f"{rel}:{number}"
+            if path in selected and header != expected:
+                issues.append(f"[LOC] {rel} -- Expected localization header {expected}")
 
 
 def check_loc_coverage() -> None:
@@ -678,11 +736,8 @@ def main():
             print("[OK] No files found to validate.")
         sys.exit(0)
 
+    check_localization_files(files)
     for path in files:
-        # BOM check for .yml and .txt (commented it is done in build.bat)
-        # if path.suffix in {".yml", ".txt"}:
-        #     check_bom(path)
-
         try:
             content = path.read_text(encoding="utf-8-sig")
         except UnicodeDecodeError:

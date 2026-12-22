@@ -22,6 +22,7 @@ HEADER = ("File Location;Bottleneck Time;Call Count;Max Time;Min Time;Self Time;
           "Total Time;Average Time (Inclusive);Average Time (Exclusive)").split(";")
 SOL = re.compile(r"(?:^|[/_])sol[_.]", re.I)
 OBS = re.compile(r"(?:^|[/_])sol_(?:obs_|obsession|fashion)", re.I)
+ECONOMY_ACTIONS = "common/on_action/SOL_economy_on_actions.txt"
 GOODS = ("coffee", "tea", "tobacco")
 SCOPES = {"vanilla": "Vanilla (原版)", "sol_other": "SOL（不含痴迷）",
           "sol": "SOL（总计）", "obsession": "Obsession / Fashion（痴迷）"}
@@ -61,7 +62,7 @@ def source_index(files):
     """Freeze declaration candidates so re-parsing does not depend on later builds."""
     index = {}
     for file in sorted(files):
-        if not OBS.search(file):
+        if file != ECONOMY_ACTIONS and not OBS.search(file):
             continue
         for stage in ("in_game", "main_menu"):
             root = ROOT / "src/stable" / stage
@@ -165,9 +166,10 @@ def summarize(views, manifest):
     for rows in views.values():
         for r in rows:
             r["bottleneck_pct_total"] = percent(r["bottleneck_mU"], r["total_mU"])
-            if OBS.search(r["file"]):
+            if r["file"] == ECONOMY_ACTIONS or OBS.search(r["file"]):
                 labels = sources.get(r["file"], {}).get("labels", {})
                 r["label"] = labels.get(str(r["line"]))
+            if OBS.search(r["file"]):
                 r["mean_bottleneck_uU"] = mean(r["bottleneck_mU"], r["calls"])
                 r["mean_incl_uU"] = mean(r["total_mU"], r["calls"])
                 r["mean_self_uU"] = mean(r["self_mU"], r["calls"])

@@ -42,7 +42,7 @@ template bg_paper_card { background = { ... } }       # 纯属性包，using = �
 |---|---|
 | `widget` | 自由定位容器：子元素靠 `position` / `parentanchor` / `widgetanchor` 放置，可以重叠。SOL 用它把“商品图标 + 红叉”叠在同一格。 |
 | `hbox` / `vbox` | 自动排布行和列。子元素**不能**用 `parentanchor` 和百分比 `size`（引擎校验报错），宽度靠 `layoutpolicy_*`、`minimumsize`、`maximumsize`、`expand = {}`。 |
-| `expand = {}` | 吸收剩余空间的弹簧。Glorp 人口页签顶部用 `expand` 把满意度按钮和 SOL 按钮夹在中间。**反过来同样成立**：`layoutpolicy_horizontal = expanding` 的 hbox 里如果全是固定尺寸子元素且没有 `expand`，多余空间会**均匀分配到子元素之间**，首尾贴边（用户实机确认，SOL 商品网格）。要左对齐必须在末尾写 `expand = {}`（`card_common` 默认内容就是这样）。 |
+| `expand = {}` | 吸收剩余空间的弹簧。Glorp 人口页签顶部用 `expand` 把满意度按钮夹在中间。**反过来同样成立**：`layoutpolicy_horizontal = expanding` 的 hbox 里如果全是固定尺寸子元素且没有 `expand`，多余空间会**均匀分配到子元素之间**，首尾贴边（用户实机确认，SOL 商品网格）。要左对齐必须在末尾写 `expand = {}`（`card_common` 默认内容就是这样）。 |
 | `fixedgridbox` / `dynamicgridbox` | datamodel 驱动的网格。`addrow` / `addcolumn` 固定格子尺寸，`datamodel_wrap` 控制换行。 |
 | `scrollarea` + `scrollwidget` + `scrollbar_vertical` | 滚动视口。 |
 | `layoutpolicy_horizontal/vertical` | 主要值：`expanding`、`fixed`、`preferred`、`growing`、`shrinking`。模板 `layoutpolicy_expanding` 同时设两轴。 |
@@ -69,7 +69,7 @@ state = { name = x  trigger_on_create = yes  on_start = "[...]" }  # 创建时�
 | 机制 | 理解 |
 |---|---|
 | `tooltip = "KEY"` | 简单文本 tooltip，值是本地化 key。SOL 商品格的 `tooltip = "amber"` 用商品 key 本身当本地化 key。 |
-| `tooltipwidget = { SomeType {...} }` / `{ using = some_template }` | 富 tooltip。SOL 地点按钮用 `using = StandardofLiving_tooltip`，模板里是一个 `ContextualTooltipType`。 |
+| `tooltipwidget = { SomeType {...} }` / `{ using = some_template }` | 富 tooltip。SOL 地点按钮用 `using = sol_compact_hover`，购买力地图用 `using = StandardofLiving_tooltip`，模板里是一个 `ContextualTooltipType`。 |
 | `action_tooltip = { title on_action click_type click_mode }` | 点击动作与悬停提示二合一。页签按钮用它执行 `LocationView.Vars.Set('tab', ...)`。 |
 | 1.4 脚本动作按钮 | `header_action_button_left_uber` + `visible = "[PdxGuiWidget.IsUberButtonVisible]"` + `enabled = "[PdxGuiWidget.IsUberButtonEnabled]"` + `scripted_action_tooltip = { action_name actor parameter... }`。旧的 `header_action_button_left` 与 `actor/left_action` 字段在 1.4 被移除。[源] `reference_official_defines/types/resolutions.txt:87-101`、`EU5_1.4_Beta_Compatibility_Audit.md` |
 | 按钮必须有 tooltip | error.log 中有 `Button is missing tooltip!`（`tooltip_validation.cpp`）。[源] |

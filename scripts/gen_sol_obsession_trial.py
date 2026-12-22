@@ -22,6 +22,11 @@ CONFIG = ROOT / "data/sol_obsession_config.json"
 CONFIG_SHA256 = "c4fde1b9755a72f155c8ed11c912ca9ce189ff93afc90206842120923ac6855e"
 GOODS = ("coffee", "tea", "tobacco")
 DRINKS = GOODS[:2]
+SITUATION_TITLES = {
+    "coffee": ("Age of Coffeehouses", "咖啡馆时代"),
+    "tea": ("The Great Tea Trade", "万里茶路"),
+    "tobacco": ("The Tobacco Craze", "烟草狂潮"),
+}
 TEA_ORIGIN = "capital ?= { market ?= { location ?= { has_variable = sol_obs_mkt_origin_tea } } }"
 PIVOT_NAMESPACE = "sol_obs_tea_pivot"
 PIVOT_EVENTS = {"tea": f"{PIVOT_NAMESPACE}.1", "coffee": f"{PIVOT_NAMESPACE}.2"}
@@ -1589,7 +1594,7 @@ def localization(lang, *, include_trial=True):
         key = f"SOL_OBS_MAP_{good.upper()}"
         name = f"mapmode_sol_obs_{good}_name"
         heat_label = ("热度" if chinese else "heat") if include_trial else "[sol_obs_heat|e]"
-        strings[name] = f"{title}热潮" if chinese else f"{title} {'Obsession' if include_trial else 'Wave'}"
+        strings[name] = SITUATION_TITLES[good][chinese]
         strings[f"MAPMODE_SOL_OBS_{good.upper()}"] = (
             f"#T ${name}$#! 显示各地的{title}{heat_label}。" if chinese
             else f"#T ${name}$#! Shows local {title.lower()} {heat_label}."

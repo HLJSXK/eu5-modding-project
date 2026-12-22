@@ -54,7 +54,6 @@ ICON_ROOT = Path("main_menu") / "gfx" / "interface" / "icons"
 BASE_PATHS = (
     "sol/sol_living_standard.dds",
     "map_modes/sol_living_standard.dds",
-    "situations/global_living_standard.dds",
     "modifier_types/sol_living_standard.dds",
 )
 # Map-mode variant -> badge PNG stem.

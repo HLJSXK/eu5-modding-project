@@ -393,6 +393,16 @@ class SolverReplayTests(unittest.TestCase):
                 self.assertEqual(disabled.cases, 0)
                 self.assertFalse(disabled.local_context)
 
+    def test_standalone_ignores_saved_framework_solver_settings(self):
+        default = SolverRuntime(None)
+        standalone = SolverRuntime(None, target="sol_standalone", exact=False, approx=False)
+        for human in (False, True):
+            for matrix in ([[int(i == j) for i in range(4)] for j in range(4)], [[1] * 4 for _ in range(4)]):
+                with self.subTest(human=human, matrix=matrix):
+                    record = dict(L=5, matrix=matrix, target=[1, 2, 3, 4], human=human)
+                    self.assertEqual(standalone.replay(record), default.replay(record))
+                    self.assertEqual(standalone.cases, default.cases)
+
     def test_packaged_full_sweep_with_remembered_alias(self):
         record = dict(L=5, matrix=[[1] * 4 for _ in range(4)], target=[1, 2, 3, 4], human=False)
         for target in TARGET_NAMES:

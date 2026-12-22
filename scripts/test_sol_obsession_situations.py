@@ -15,6 +15,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 import pytest
 
+from gen_sol_loc_fallbacks import LANGUAGES as FALLBACK_LANGUAGES
 import gen_sol_obsession_situations as situations
 import gen_sol_obsession_trial as trial
 from dds_image_lib import flatten_rgba, read_dds, read_image_rgba
@@ -76,6 +77,32 @@ def fields(nodes):
 def localized(target, language, file="SOL_obs_situations"):
     source = read(target, f"main_menu/localization/{language}/{file}_l_{language}.yml")
     return dict(re.findall(r'^ (\S+): "([^"\n]+)"$', source, re.M))
+
+
+@pytest.mark.parametrize("target", trial.TARGETS)
+@pytest.mark.parametrize("language", ("english", "simp_chinese"))
+def test_fashion_titles_and_heat_maps(target, language):
+    zh = language == "simp_chinese"
+    maps = localized(target, language, "SOL_obs")
+    strings = localized(target, language) if target in situations.TARGETS else None
+    for good, en, cn in (
+        ("coffee", "Age of Coffeehouses", "咖啡馆时代"),
+        ("tea", "The Great Tea Trade", "万里茶路"),
+        ("tobacco", "The Tobacco Craze", "烟草狂潮"),
+    ):
+        key = f"sol_obs_{good}"
+        title = cn if zh else en
+        assert maps[f"mapmode_{key}_name"] == title
+        if strings is None:
+            continue
+        assert strings[key] == title
+        base = en.removeprefix("The ")
+        assert strings[f"{key}_requires_ended"] == (
+            f"「{cn}」已在全球结束" if zh else f"The {base} has ended worldwide"
+        )
+        assert (cn if zh else f"the {base}") in strings[f"{key}_requires_started"]
+        assert (cn if zh else f"the {base}") in strings[f"STATIC_MODIFIER_NAME_{key}_wave_demand_mod"]
+        assert strings[f"{key}_wave_subsides"] == ("热潮消退" if zh else "The Wave Subsides")
 
 
 def prose_key(body):
@@ -299,7 +326,14 @@ def test_stable_and_sol_standalone_obsession_assets_match_byte_for_byte():
         if path.name.casefold().startswith("sol_obs") and path.is_file()
     }
     assert stable_paths == standalone_paths
-    assert len(stable_paths) == 91
+    fallback_paths = {
+        f"main_menu/localization/{lang}/{stem}_l_{lang}.yml"
+        for lang in FALLBACK_LANGUAGES
+        for stem in ("SOL_obs", "SOL_obs_effects", "SOL_obs_generic_events",
+                     "SOL_obs_historical_events", "SOL_obs_legacy_events", "SOL_obs_situations")
+    }
+    assert fallback_paths <= stable_paths
+    assert len(stable_paths - fallback_paths) == 91
     for path in sorted(stable_paths):
         assert (stable / path).read_bytes() == (standalone / path).read_bytes(), path
 

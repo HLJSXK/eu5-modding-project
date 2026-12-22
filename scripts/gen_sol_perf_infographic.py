@@ -58,9 +58,10 @@ def load(folder, audit=False, legacy=False):
     m = data["metrics"]
     entries = data["views"]["profiling.csv"]
     # main predates the Obsession counters. Cross-check all windows independently.
-    situation, = [r for r in entries if r["file"].endswith("/SOL_economy_situation.txt")
-                  and r["op"] == "effect"]
-    months = situation["calls"]
+    pulse, = [r for r in entries if
+              (r.get("label") == "sol_economy_global_monthly_pulse" and r["op"] == "on_actions (effect)")
+              or (r["file"].endswith("/SOL_economy_situation.txt") and r["op"] == "effect")]
+    months = pulse["calls"]
     if months != 12 or (not legacy and (
             m["months"] != months or m["pulse_calls"] != months or m["january_calls"] != 1
             or set(m["passes"].values()) != {months // len(m["passes"])})):

@@ -27,8 +27,10 @@ _BASE_DEFAULT = REPO_ROOT / ".eu5-base"
 if not _BASE_DEFAULT.exists():
     _BASE_DEFAULT = REPO_ROOT.parent / "eu5-modding-base"
 BASE_ROOT = Path(os.environ.get("EU5_MODDING_BASE", str(_BASE_DEFAULT))).resolve()
-sys.path.insert(0, str(BASE_ROOT / "docs" / "knowledge"))
+# Use the same task-aware module as ai_context.py in shared Python processes.
+sys.path.insert(0, str(BASE_ROOT / "scripts"))
 from knowledge_loader import load_anti_patterns, load_valid_enums
+sys.path.pop(0)
 KNOWLEDGE_DIR = REPO_ROOT / "docs" / "knowledge"
 OUTPUT = KNOWLEDGE_DIR / "BRIEF.md"
 OVERVIEW = KNOWLEDGE_DIR / "PROJECT_OVERVIEW.md"
@@ -36,24 +38,24 @@ INDEX_DIR = REPO_ROOT / "data" / "index"
 
 # Codegen script map: (script, inputs, outputs, when_to_run)
 CODEGEN_SCRIPTS = [
-    ("gen_sol_ls_gui.py", "SOL GUI kit + goods_weights.csv + shared button definition", "stable/standalone location tooltip, country panel, public SOL_location_widgets.gui and bilingual localization", "Run by gen_sol_chain; supports --check; location-window owners use sol_location_living_standard_button with inherited Location context"),
+    ("gen_sol_loc_fallbacks.py", "Each target's English localization", "Nine English fallback languages per target", "Runs last in gen_sol_chain and supports --target and --check"),
+    ("gen_sol_ls_gui.py", "SOL GUI kit + goods_weights.csv + shared button definition", "stable/standalone location button, native hover, three detail tabs, map tooltip, second-level goods tables and bilingual localization", "Run by gen_sol_chain; supports --check; location-window owners use sol_location_living_standard_button with inherited Location context"),
     ("gen_sol_lshud.py", "SOL four-section source + SOL history/ranking/map emitters + vendored Glorp UI types", "stable/standalone HUD, Glorp offset shim, four map modes, scoped map tooltips, font icon registration/asset, bilingual localization and ranking caches", "Run by gen_sol_chain; supports --check; stable must load after Glorp UI; verify with test_sol_lshud_income/ranking/ui.py and test_sol_map_modes.py"),
     ("gen_sol_substitution.py", "goods_weights.csv + pop_group_baskets.csv + substitute_groups.json + calibrated demand", "country pulse effects, guarded cache/display values, triggers and 56 auto modifiers", "Run by gen_sol_chain; edit sol_substitution.py, regenerate, then run test_sol_substitution.py"),
     ("gen_sol_obsession_trial.py", "data/sol_obsession_config.json + SOL icon sources", "monthly Obsession runtime, map modes and localization; trial metadata and probe", "Run by gen_sol_chain for stable and standalone; run directly for the observer trial"),
     ("gen_sol_obsession_situations.py", "goods and policy definitions + generic and historical event templates + shared Obsession runtime + assets/icons/obsession PNGs", "native situations and game concepts, actions and registrations, modifiers, events and native unlocks, temporary market demands, GUI, policy and outcome DDS textures, localization", "Run by gen_sol_chain after the Obsession runtime for stable and standalone"),
     ("gen_whole_group_baskets.py", "pop_group_baskets.csv + goods_weights.csv + calibrated demand", "whole-group and emittable-net checks; one-time budget-preserving target_demand.csv migration", "--check runs first in gen_sol_chain; --fill migrates incomplete baskets once"),
     ("update_mod_version.py", "local date or explicit --date", "selected metadata version fields and stable SOL_migration_<YYMMDD>_seen marker reads/writes", "Run automatically by build.bat before deployment; supports --target and --check"),
-    ("gen_sol_chain.py",  "SOL demand data + vanilla/PP/M&T/JTG goods + Glorp UI", "active SOL generated files for all deploy targets", "Preferred one-shot SOL generation entry; build.bat runs it automatically"),
-    ("gen_sol_messages.py", "SOL resolution message definition", "stable/standalone main_menu/gui/messagetypes/SOL_messages.txt (SOL entries only)", "Run by gen_sol_chain; supports --check; removes its obsolete full-copy database for EU5 1.4.3"),
+    ("gen_sol_chain.py",  "SOL demand data + vanilla/PP/M&T/JTG goods + CM window + Glorp HUD", "active SOL generated files for all deploy targets", "Preferred one-shot SOL generation entry; build.bat runs it automatically"),
     ("gen_sol_pp_compat.py", "stable SOL outputs + PP definitions", "SOL-PP compact feature, demand, effects, PP-based complete location window with SOL button injection, and GUI overrides; validates PP road-price filename ownership", "After changing SOL balance/demand/effects/UI or updating the PP reference; run by gen_sol_chain"),
     ("gen_sol_mnt_compat.py", "data/target_demand.csv + stable SOL + M&T definitions", "SOL-M&T goods, accounting, EPBM, CMM residual cleanup, actions, and location GUI", "After changing SOL demand/effects/UI or updating the M&T reference; run by gen_sol_chain"),
-    ("gen_sol_jtg_compat.py", "data/jtg_pop_demand.csv + stable SOL outputs", "SOL-JTG demand, values, effects, and 82-good GUI overrides", "After changing JTG demand data or updating the Just Goods Workshop reference; run by gen_sol_chain"),
-    ("sync_location_window.py", "Glorp UI 1.4 location_window.gui + location_window_integrations.py", "Glorp UI-based stable window with injected SOL/GP controls and extracted Glorp type support", "After a Glorp UI location-window update; run by gen_sol_chain for stable/all"),
+    ("gen_sol_jtg_compat.py", "data/jtg_pop_demand.csv + stable SOL outputs", "SOL-JTG demand, values, effects, and 86-good GUI overrides", "After changing JTG demand data or updating the Just Goods Workshop reference; run by gen_sol_chain"),
+    ("sync_location_window.py", "CM 2.2.21 + vanilla 1.4.10 location_window.gui + location_window_integrations.py", "CM window with SOL/GP controls and vanilla definitions", "After a CM or vanilla location-window update; run by gen_sol_chain for stable/all"),
     ("gen_sol_economy_effects.py", "scripts/sol_economy_effects_source.py + scripts/sol_country_demand_solver_source.py + scripts/sol_living_standard_source.py + scripts/sol_trade_income_source.py + data/demand_price_table.csv", "economy/solver effects, annual SOL values, flat/percent modifier types, icons, 17 building injections, migration/growth static modifiers and bilingual names", "After changing SOL economy emitters, country solver emitters, or demand data; run by gen_sol_chain for stable|sol_standalone|all"),
     ("gen_pop_goods.py",  "data/target_demand.csv",             "src/<target>/.../z_SOL_pop_goods.txt",            "After editing calibrated demand_add baseline; supports --target stable|sol_standalone|all"),
     ("gen_demand_csv.py", "z_SOL_pop_goods.txt + vanilla goods", "data/demand_price_table.csv",                      "After gen_pop_goods.py"),
     ("gen_market_unit_consumption.py", "data/demand_price_table.csv", "src/<target>/.../SOL_market_unit_consumption_values.txt", "After gen_demand_csv.py or SOL market base-spending logic changes; supports --target stable|sol_standalone|all; market refresh block is embedded by gen_sol_economy_effects"),
-    ("generate_sol_location_window.py", "Glorp UI 1.4 location_window.gui + location_window_integrations.py", "Glorp UI-based standalone location window with SOL income/tooltip and optional GP references", "After a Glorp UI location-window update; run by gen_sol_chain for sol_standalone/all"),
+    ("generate_sol_location_window.py", "CM 2.2.21 + vanilla 1.4.10 location_window.gui + location_window_integrations.py", "CM window with local SOL income, SOL/GP controls and vanilla definitions", "After a CM or vanilla location-window update; run by gen_sol_chain for sol_standalone/all"),
     ("gen_brief.py",      "anti_patterns.yaml + valid_enums.yaml + PROJECT_OVERVIEW.md", "docs/knowledge/BRIEF.md", "After editing any YAML knowledge file"),
     ("gen_index.py",      "reference_game_files + src/",         "data/index/*.txt symbol indexes",                  "Run by gen_brief.py automatically"),
     ("gen_scaffold.py",   "--type argument",                     "Scaffold .txt/.yml file in specified directory",   "When creating a new EU5 file"),
@@ -64,17 +66,23 @@ CODEGEN_SCRIPTS = [
 AUTOGENERATED_FILES = [
     *[(f"src/{target}/in_game/common/script_values/SOL_trade_income_values.txt", "gen_sol_economy_effects.py")
       for target in ("stable", "sol_standalone")],
+    *[(f"src/{target}/in_game/gui/SOL_{name}.gui", generator)
+      for target, generator in (("stable", "gen_sol_ls_gui.py"), ("sol_standalone", "gen_sol_ls_gui.py"),
+                                ("sol_pp_compatibility_submod", "gen_sol_pp_compat.py"),
+                                ("sol_jtg_compatibility_submod", "gen_sol_jtg_compat.py"))
+      for name in ("substitution_tooltips", "l2_headers")],
     *[(f"src/{target}/in_game/gui/SOL_engel_tooltips.gui", "gen_sol_ls_gui.py")
       for target in ("stable", "sol_standalone")],
     *[(f"src/{target}/main_menu/gui/SOL_textformatting.gui", "gen_sol_ls_gui.py")
       for target in ("stable", "sol_standalone")],
-    *[(f"src/{target}/in_game/gui/SOL_location_widgets.gui", "gen_sol_ls_gui.py")
-      for target in ("stable", "sol_standalone")],
-    *[(f"src/{target}/main_menu/gui/messagetypes/SOL_messages.txt", "gen_sol_messages.py")
-      for target in ("stable", "sol_standalone")],
+    *[(f"src/{target}/in_game/gui/SOL_location_{name}.gui", "gen_sol_ls_gui.py")
+      for target in ("stable", "sol_standalone") for name in ("widgets", "detail", "detail_goods")],
+    *[(f"src/sol_{mod}_compatibility_submod/in_game/gui/SOL_location_detail_goods.gui",
+       f"gen_sol_{mod}_compat.py") for mod in ("pp", "jtg")],
     *[(f"src/{target}/{path}", "gen_sol_economy_effects.py")
       for target in ("stable", "sol_standalone")
-      for path in ("main_menu/common/static_modifiers/SOL_living_standard_modifiers.txt",
+      for path in ("in_game/common/on_action/SOL_economy_on_actions.txt",
+                   "main_menu/common/static_modifiers/SOL_living_standard_modifiers.txt",
                    "main_menu/common/modifier_type_definitions/SOL_living_standard_modifier_types.txt",
                    "main_menu/common/modifier_icons/SOL_living_standard_modifier_icons.txt",
                    "in_game/common/building_types/SOL_living_standard_buildings.txt",
@@ -94,13 +102,13 @@ AUTOGENERATED_FILES = [
     ("src/sol_standalone/in_game/common/script_values/SOL_living_standard_values.txt",           "gen_sol_economy_effects.py"),
     ("src/sol_standalone/in_game/gui/location_window.gui",                                      "generate_sol_location_window.py"),
     ("src/stable/in_game/gui/location_window.gui",                                              "sync_location_window.py"),
-    ("src/stable/in_game/gui/Glorp_location_window_types.gui",                                  "sync_location_window.py"),
+    ("src/stable/in_game/gui/vanilla/cmfg_location_window_vanilla_types.gui",                  "sync_location_window.py"),
+    ("src/sol_standalone/in_game/gui/vanilla/cmfg_location_window_vanilla_types.gui",          "generate_sol_location_window.py"),
     ("src/sol_pp_compatibility_submod/in_game/common/goods/zz_SOL_PP_lumber_demand.txt",         "gen_sol_pp_compat.py"),
     ("src/sol_pp_compatibility_submod/in_game/common/script_values/zz_SOL_market_unit_consumption_values.txt", "gen_sol_pp_compat.py"),
     ("src/sol_pp_compatibility_submod/in_game/common/scripted_effects/zz_A_SOL_economy_effects.txt", "gen_sol_pp_compat.py"),
     ("src/sol_pp_compatibility_submod/in_game/gui/zz_SOL_economy_local.gui",                      "gen_sol_pp_compat.py"),
     ("src/sol_pp_compatibility_submod/in_game/gui/location_window.gui",                             "gen_sol_pp_compat.py"),
-    ("src/sol_pp_compatibility_submod/in_game/gui/panels/situation/global_living_standard.gui",  "gen_sol_pp_compat.py"),
     ("src/sol_pp_compatibility_submod/in_game/gui/SOL_engel_tooltips.gui",                        "gen_sol_pp_compat.py"),
     ("src/sol_pp_compatibility_submod/in_game/common/auto_modifiers/zz_SOL_PP_compact_economy_auto_modifiers.txt", "gen_sol_pp_compat.py"),
     ("src/sol_pp_compatibility_submod/in_game/common/scripted_effects/zz_SOL_PP_compact_cmm_effects.txt", "gen_sol_pp_compat.py"),
@@ -131,7 +139,6 @@ AUTOGENERATED_FILES = [
     ("src/sol_jtg_compatibility_submod/in_game/common/script_values/zz_SOL_market_unit_consumption_values.txt", "gen_sol_jtg_compat.py"),
     ("src/sol_jtg_compatibility_submod/in_game/common/scripted_effects/zz_A_SOL_economy_effects.txt", "gen_sol_jtg_compat.py"),
     ("src/sol_jtg_compatibility_submod/in_game/gui/zz_SOL_economy_local.gui",                   "gen_sol_jtg_compat.py"),
-    ("src/sol_jtg_compatibility_submod/in_game/gui/panels/situation/global_living_standard.gui", "gen_sol_jtg_compat.py"),
     ("src/sol_jtg_compatibility_submod/in_game/gui/SOL_engel_tooltips.gui",                       "gen_sol_jtg_compat.py"),
     ("docs/knowledge/BRIEF.md",                                                                  "gen_brief.py"),
     ("data/demand_price_table.csv",                                                              "gen_demand_csv.py"),

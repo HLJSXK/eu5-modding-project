@@ -23,7 +23,7 @@ Supported types:
   scripted_trigger  country-scope trigger block (reference: SOL_cmm_triggers.txt)
   static_modifier   location or country static modifier (reference: A_SOL_economy_modifiers.txt)
   on_action         yearly_country_pulse hook block (reference: SOL_economy_on_actions.txt)
-  situation         minimal situation skeleton (reference: SOL_economy_situation.txt)
+  situation         minimal situation skeleton (reference: SOL_obs_situations.txt)
   localization      l_english YAML with one key (reference: SOL_substitute_goods_l_english.yml)
 """
 
@@ -62,7 +62,7 @@ DEFAULT_EXTENSIONS = {
 #   scripted_trigger → src/stable/in_game/common/scripted_triggers/SOL_cmm_triggers.txt
 #   static_modifier  → src/stable/main_menu/common/static_modifiers/A_SOL_economy_modifiers.txt
 #   on_action        → src/stable/in_game/common/on_action/SOL_economy_on_actions.txt
-#   situation        → src/stable/in_game/common/situations/SOL_economy_situation.txt
+#   situation        → src/stable/in_game/common/situations/SOL_obs_situations.txt
 #   localization     → src/stable/main_menu/localization/english/SOL_substitute_goods_l_english.yml
 
 

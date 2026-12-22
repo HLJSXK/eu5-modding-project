@@ -58,7 +58,7 @@ Standard of Living (SOL) is an economy and balance overhaul for EU5 1.4. It repl
 
 - **Four-section SOL bar** below the left-panel buttons (Glorp UI compatible): Living Standard + YoY, Purchasing Power, Goods Substitution (showing up to 6 positively weighted substitute good icons on the bar and all 20 group cards on hover), and World Ranking. Hover to preview, left-click to open.
 - **Four map modes**: `SOL Living Standard`, `SOL Purchasing Power`, `SOL Goods Substitution` (country colors with hovered-country substitution tooltip), and `SOL Rankings` (unranked single-location countries striped).
-- **Tooltips & Location Window**: Enriched goods and live market-price tooltips; Glorp UI `1.4`-based location window with the SOL button and native **Great Projects** wonder integration.
+- **Tooltips & Location Window**: Enriched goods and live market-price tooltips; Construction Manager 2.2.21 location window with the SOL button and native **Great Projects** wonder integration.
 
 → *Deep dive: [Interface & Map Modes](Interface-and-Map-Modes-en)*
 
@@ -79,7 +79,7 @@ Standard of Living (SOL) is an economy and balance overhaul for EU5 1.4. It repl
 
 ## 6. Compatibility, CMF & Feedback
 
-- **UI & Submods**: Built-in Glorp UI `1.4` location window and [Great Projects](https://github.com/HLJSXK/eu5-towards-victory/wiki) hooks. Dedicated patches adapt **`SOL-PP`** (`PP 0.10.0`: PP balance default, `silk` in `Luxury`, zero `victuals`/`lumber` pop demand), **`SOL-M&T`** (`M&T 0.2.13`: `×2` noble calibration, EPBM integration), and **`SOL-JTG`** (`Just Goods 1.1`: all 30 direct-demand goods integrated into 86-good substitution & UI).
+- **UI & Submods**: Construction Manager 2.2.21 location window and [Great Projects](https://github.com/HLJSXK/eu5-towards-victory/wiki) hooks. Dedicated patches adapt **`SOL-PP`** (`PP 0.10.0`: PP balance default, `silk` in `Luxury`, zero `victuals`/`lumber` pop demand), **`SOL-M&T`** (`M&T 0.2.13`: `×2` noble calibration, EPBM integration), and **`SOL-JTG`** (`Just Goods 1.1`: all 30 direct-demand goods integrated into 86-good substitution & UI).
 - **CMF**: Two tabs (`Features` and `Performance`), including AI yearly anniversary frequency (`Reduce AI calculation frequency` ON by default) and per-side exact/approximation solver toggles.
 
 → *Deep dive: [Compatibility & Submods](Compatibility-and-Submods-en) · [CMF Settings & FAQ](CMF-and-FAQ-en)*

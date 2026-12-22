@@ -52,19 +52,15 @@ def _is_solver_effect(name: str) -> bool:
     return name in _SOLVER_EFFECTS or name.startswith("sol_vertex_")
 
 
-def _section_30_lines() -> list[str]:
-    writer = ScriptWriter()
-    emit_section_30_country_demand_math(writer)
-    return writer.lines
-
-
-def _split_section_30() -> tuple[list[str], list[str]]:
-    """Split top-level Jomini effect blocks without changing their bodies."""
+def render_country_demand_sections(target: str) -> tuple[str, str]:
+    """Generate aggregation and solver together with the same target settings."""
 
     aggregation: list[str] = []
     solver: list[str] = []
     pending: list[str] = []
-    lines = _section_30_lines()
+    writer = ScriptWriter(cmf_enabled=target == "stable")
+    emit_section_30_country_demand_math(writer)
+    lines = writer.lines
     index = 0
     while index < len(lines):
         match = _TOP_LEVEL_EFFECT.match(lines[index])
@@ -90,22 +86,8 @@ def _split_section_30() -> tuple[list[str], list[str]]:
     # Keep trailing whitespace with the regular file.  The solver file gets
     # its own concise header and does not need section-30 comments.
     aggregation.extend(pending)
-    return aggregation, solver
+    return _render(aggregation), _render(solver)
 
 
 def _render(lines: list[str]) -> str:
     return "\n".join(lines).strip() + "\n"
-
-
-def render_country_demand_aggregation() -> str:
-    """Return section 30 with all solver-owned effects removed."""
-
-    aggregation, _ = _split_section_30()
-    return _render(aggregation)
-
-
-def render_country_demand_solver() -> str:
-    """Return only the fixed-dimensional country solver effects."""
-
-    _, solver = _split_section_30()
-    return _render(solver)

@@ -49,7 +49,7 @@ SOL_EFFECTS = {
     # Calls sol_compute_location_living_standard as its final statement only.
     "sol_compute_location_pop_demand",
 }
-SOL_VALUE_PREFIXES = ("sol_location_", "sol_ls_", "sol_map_living_standard_")
+SOL_VALUE_PREFIXES = ("sol_calc_points_", "sol_detail_", "sol_location_", "sol_ls_", "sol_map_living_standard_")
 # Variables that make up demand: the raw/final location scales, the applied
 # modifier size, and every country solver input or output.
 DEMAND_VARIABLE = re.compile(
@@ -57,7 +57,6 @@ DEMAND_VARIABLE = re.compile(
     r"|sol_country_(demand|base_spending|baseline|class)_\w+|gls_country_final_demand_scale_avg)$")
 PURCHASING_POWER_GUI = (
     "in_game/gui/SOL_economy_local.gui",
-    "in_game/gui/panels/situation/global_living_standard.gui",
 )
 
 
@@ -72,6 +71,13 @@ class LivingStandardRuntime(Runtime):
         self.script_values = {n.key: n.value for n in parse(render_values() + render_yoy_values())}
         for name, value in (modifier or {}).items():
             self.script_values[name] = parse(f"x = {{ value = {value} }}")[0].value
+
+    def test(self, node, scope):
+        if node.key == 'has_location_modifier':
+            return node.value in scope.modifiers
+        if node.key == 'has_global_variable' and node.value == 'sol_ls_world_sol':
+            return node.value in getattr(self, 'globals', {})
+        return super().test(node, scope)
 
     def value(self, node, scope, initial=0.):
         if isinstance(node, str) and node in (f"modifier:{FLAT_MODIFIER}", f"modifier:{PERCENT_MODIFIER}"):
@@ -254,7 +260,36 @@ class LivingStandardTests(unittest.TestCase):
                 actual_growth = sum(place.modifiers.get(name, 0) * float(modifiers[name]['local_population_growth'])
                                     for name in (low, high))
                 self.assertAlmostEqual(actual_growth, growth)
+                self.assertAlmostEqual(runtime.value("sol_detail_migration", place), attraction)
+                self.assertEqual(runtime.value("sol_detail_growth", place), growth * 1000)
                 self.assertFalse(low in place.modifiers and high in place.modifiers)
+
+    def test_detail_means_tiers_and_read_only_guards(self):
+        runtime, country = LivingStandardRuntime(), Scope("country")
+        place = location(country, dict.fromkeys(ESTATES, 2), {},
+                         dict.fromkeys(("nobles", "clergy", "burghers", "laborers", "peasants",
+                                        "soldiers", "tribesmen"), 1))
+        place.external.update({FLAT_MODIFIER: 2, PERCENT_MODIFIER: .25})
+        before = dict(place.variables)
+        for estate in ESTATES:
+            self.assertEqual(runtime.value(f"sol_detail_{estate}_sol", place),
+                             12 if estate == "commoners" else 32)
+        self.assertEqual(place.variables, before)
+        place.pops.clear()
+        for estate in ESTATES:
+            self.assertEqual(runtime.value(f"sol_detail_{estate}_sol", place), 0)
+        self.assertEqual(runtime.value("sol_detail_migration", place), 0)
+        self.assertEqual(runtime.value("sol_detail_growth", place), 0)
+        path = ROOT / "src/stable/in_game/common/script_values/SOL_lshud_ranking_values.txt"
+        runtime.script_values.update({n.key: n.value for n in parse(path.read_text(encoding="utf-8-sig"))
+                                      if n.key in ("sol_ls_world_sol_value", "sol_ls_low_tier_cutoff",
+                                                   "sol_ls_high_tier_cutoff")})
+        place.variables["sol_location_sol"] = 0
+        self.assertEqual(runtime.value("sol_detail_tier", place), 1)
+        runtime.globals = {"sol_ls_world_sol": 100}
+        for amount, tier in ((0, 0), (74, 0), (75, 1), (133, 1), (134, 2)):
+            place.variables["sol_location_sol"] = amount
+            self.assertEqual(runtime.value("sol_detail_tier", place), tier)
 
     def test_missing_sol_clears_feedback_and_is_neutral(self):
         runtime, place = LivingStandardRuntime(), Scope('location')
@@ -439,7 +474,12 @@ class LivingStandardTests(unittest.TestCase):
                 for binding in re.findall(r"\[[^\]\n]*\]", text):
                     if re.search(r"sol_ls_(?:sol(?:_(?:nobles|clergy|burghers|commoners|tribesmen|display))?|(?:top|world)_sol(?:_\w+)?)['\"]|sol_map_living_standard_value", binding):
                         self.assertNotRegex(binding, r"\|[^\]]*%", str(path))
-                        self.assertNotIn("Subtract_CFixedPoint", binding, str(path))
+                        if "Subtract_CFixedPoint" in binding:
+                            # The only legal subtraction compares like-for-like SOL amounts.
+                            self.assertRegex(binding, r"Subtract_CFixedPoint\(Location\.MakeScope\."
+                                             r"(?:GetVariable\('sol_location_sol'\)\.GetValue|"
+                                             r"ScriptValue\('sol_detail_\w+_sol'\)), "
+                                             r"Location\.GetOwner\.MakeScope\.GetVariable\('sol_ls_sol(?:_\w+)?'\)\.GetValue\)")
 
     @pytest.mark.slow
     def test_demand_path_never_reads_living_standard(self):

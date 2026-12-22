@@ -3,12 +3,11 @@
 gen_sol_ui.py — legacy generator for UI sections that reference substitute groups.
 
 Usage:
-    $env:PYTHONUTF8='1'; & $env:EU5_PYTHON scripts/gen_sol_ui.py [--target all|location|tooltips|gls|effects] [--dry-run]
+    $env:PYTHONUTF8='1'; & $env:EU5_PYTHON scripts/gen_sol_ui.py [--target all|location|tooltips|effects] [--dry-run]
 
 Each target rewrites the content between @GEN_BEGIN/@GEN_END anchors in its file:
   location  -> disabled legacy target; use sync_location_window.py instead
   tooltips  → SOL_substitute_tooltip.gui     20 template blocks (full regen after header)
-  gls       → global_living_standard.gui     20 demand rows
   effects   → A_SOL_economy_effects.txt      Phase D / Phase B / Phase G anchors
 """
 
@@ -164,7 +163,6 @@ ESTATE_GROUPS: Dict[str, List[str]] = {
 
 LOCATION_WINDOW    = ROOT / "src/stable/in_game/gui/location_window.gui"
 TOOLTIP_FILE       = ROOT / "src/stable/in_game/gui/SOL_substitute_tooltip.gui"
-GLS_FILE           = ROOT / "src/stable/in_game/gui/panels/situation/global_living_standard.gui"
 EFFECTS_FILE       = ROOT / "src/stable/in_game/common/scripted_effects/A_SOL_economy_effects.txt"
 ECONOMY_LOCAL_FILE = ROOT / "src/stable/in_game/gui/SOL_economy_local.gui"
 
@@ -396,43 +394,6 @@ def gen_substitute_tooltips() -> str:
         ]
     return "\n".join(lines)
 
-# ── Generator: global_living_standard.gui demand rows ────────────────────────
-
-# Estate columns in GLS: (gls_estate_key, estate_form_key)
-GLS_ESTATES = [
-    ("nobles",    "nobles_estate"),
-    ("clergy",    "clergy_estate"),
-    ("burghers",  "burghers_estate"),
-    ("commoners", "peasants_estate"),
-    ("tribesmen", "tribes_estate"),
-]
-
-def gen_gls_demand_rows() -> str:
-    T = "\t\t\t\t\t\t"  # indentation matching the existing hbox rows
-    lines: List[str] = []
-    for tier_key, tier_groups in TIERS:
-        lines.append(f"{T}hbox = {{")
-        lines.append(f"{T}\tlayoutpolicy_horizontal = expanding")
-        lines.append(f"{T}\ttext_single = {{ layoutpolicy_horizontal = expanding align = hcenter text = \"{tier_key}\" }}")
-        lines.append(f"{T}}}")
-        lines.append(f"")
-        for group in tier_groups:
-            part = GLS_PART[group]
-            lines.append(f"{T}# {group}")
-            lines.append(f"{T}hbox = {{")
-            lines.append(f"{T}\tlayoutpolicy_horizontal = expanding")
-            lines.append(f"{T}\ttext_single = {{ layoutpolicy_horizontal = expanding text = \"SOL_TT_{group.upper()}_TITLE\" }}")
-            for estate_key, estate_form in GLS_ESTATES:
-                vis = f"[Player.GetGovernment.GetEstateFromKey('{estate_form}').ExistsForCountry]"
-                if estate_key == "tribesmen" or not part.get(estate_key, False):
-                    lines.append(f"{T}\ttext_single = {{ min_width = 72 align = hcenter visible = \"{vis}\"   raw_text = \"-\" }}")
-                else:
-                    var = f"gls_{estate_key}_{group}_offset"
-                    lines.append(f"{T}\ttext_single = {{ min_width = 72 align = hcenter visible = \"{vis}\"   text = \"[Player.MakeScope.GetVariable('{var}').GetValue|+=0%]\" }}")
-            lines.append(f"{T}}}")
-            lines.append(f"")
-    return "\n".join(lines)
-
 # ── Generator: SOL_economy_local.gui demand rows ─────────────────────────────
 
 # Estate columns for local tooltip: nobles/clergy/burghers/commoners then tribesmen placeholder.
@@ -463,45 +424,6 @@ def gen_economy_local_demand_rows() -> str:
             lines.append(f"{T}}}")
             lines.append(f"")
     return "\n".join(lines)
-
-# ── Generator: global_living_standard.gui scarcity icon row ─────────────────
-
-def gen_gls_scarcity_icons() -> str:
-    T = "\t\t\t\t\t"  # indentation inside the card vbox
-    lines: List[str] = []
-    # vbox carries the datacontext to establish Location scope for child expressions;
-    # using vbox (not widget) so it auto-sizes to content and the card frame fills correctly.
-    lines.append(f"{T}vbox = {{")
-    lines.append(f"{T}\tdatacontext = \"[Player.GetCapital]\"")
-    lines.append(f"{T}\tlayoutpolicy_horizontal = expanding")
-    lines.append(f"{T}\tspacing = 4")
-    for tier_key, tier_groups in TIERS:
-        lines.append(f"{T}\thbox = {{")
-        lines.append(f"{T}\t\tlayoutpolicy_horizontal = expanding")
-        lines.append(f"{T}\t\ttext_single = {{ layoutpolicy_horizontal = expanding text = \"{tier_key}\" }}")
-        for group in tier_groups:
-            icon_tex = GROUP_ICONS[group]
-            lines += [
-                f"{T}\t\twidget = {{",
-                f"{T}\t\t\tsize = {{ 32 32 }}",
-                f"{T}\t\t\ticon = {{",
-                f"{T}\t\t\t\tsize = {{ 32 32 }}",
-                f"{T}\t\t\t\ttexture = \"gfx/interface/icons/trade_goods/{icon_tex}\"",
-                f"{T}\t\t\t\ttooltipwidget = {{ using = SOL_{group}_scarce_tooltip }}",
-                f"{T}\t\t\t}}",
-                f"{T}\t\t\ticon = {{",
-                f"{T}\t\t\t\tparentanchor = bottom|right",
-                f"{T}\t\t\t\tposition = {{ 2 2 }}",
-                f"{T}\t\t\t\tsize = {{ 10 10 }}",
-                f"{T}\t\t\t\ttexture = \"gfx/interface/component_tiles/bookmark_white.dds\"",
-                f"{T}\t\t\t\ttintcolor = {{ 1.0 0.2 0.2 1.0 }}",
-                f"{T}\t\t\t\tvisible = \"[GreaterThan_CFixedPoint(Location.MakeScope.ScriptValue('sol_grp_{group}_scarce'), '(CFixedPoint)0')]\"",
-                f"{T}\t\t\t}}",
-                f"{T}\t\t}}",
-            ]
-        lines.append(f"{T}\t}}")
-    lines.append(f"{T}}}")
-    return "\n".join(lines) + "\n"
 
 # ── Generator: A_SOL_economy_effects.txt phases ──────────────────────────────
 
@@ -560,7 +482,7 @@ def gen_effects_phase_g(estate: str) -> str:
 
 # DISABLED for the EU5 1.3 active SOL flow.
 # Legacy substitute-group icons are no longer part of the location window. Rebuild
-# location_window.gui from the current vanilla baseline with sync_location_window.py.
+# location_window.gui from the CM reference with sync_location_window.py.
 def run_location(dry_run: bool) -> None:
     raise SystemExit(
         "ERROR: --target location is legacy-disabled for EU5 1.3.\n"
@@ -569,12 +491,6 @@ def run_location(dry_run: bool) -> None:
 
 def run_tooltips(dry_run: bool) -> None:
     replace_section(TOOLTIP_FILE, "templates", gen_substitute_tooltips(), dry_run)
-
-def run_gls(dry_run: bool) -> None:
-    replace_section(GLS_FILE, "demand_rows", gen_gls_demand_rows(), dry_run)
-
-def run_scarcity_icons(dry_run: bool) -> None:
-    replace_section(GLS_FILE, "scarcity_icons", gen_gls_scarcity_icons(), dry_run)
 
 def run_effects(dry_run: bool) -> None:
     replace_section(EFFECTS_FILE, "phase_g_guard",      gen_effects_phase_g_guard(),     dry_run)
@@ -594,8 +510,6 @@ def run_economy_local(dry_run: bool) -> None:
 TARGETS = {
     "location":        run_location,
     "tooltips":        run_tooltips,
-    "gls":             run_gls,
-    "scarcity_icons":  run_scarcity_icons,
     "effects":         run_effects,
     "economy_local":   run_economy_local,
 }

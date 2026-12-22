@@ -202,8 +202,10 @@ class StateGCTests(unittest.TestCase):
 
     @pytest.mark.slow
     def test_partial_migration_master_off_and_target_switch(self):
-        monthly_file = ROOT / "src/stable" / COMMON / "situations/SOL_economy_situation.txt"
-        monthly = next(n.value for n in parse(monthly_file.read_text(encoding="utf-8-sig"))[0].value if n.key == "on_monthly")
+        monthly_file = ROOT / "src/stable" / COMMON / "on_action/SOL_economy_on_actions.txt"
+        action = next(n for n in parse(monthly_file.read_text(encoding="utf-8-sig"))
+                      if n.key == "sol_economy_global_monthly_pulse")
+        monthly = next(n.value for n in action.value if n.key == "effect")
         for target in TARGET_NAMES:
             with self.subTest(target=target):
                 rt = fixture(target, baseline(target)[2], [])
@@ -272,11 +274,53 @@ class StateGCTests(unittest.TestCase):
             removes = {n.value[0].value for n in loop if n.key == "remove_from_global_variable_map"}
             self.assertFalse(cleared & removes, target)
 
-    def test_population_admission_matches_native_resolution(self):
+    def test_inactive_positive_population_bank_and_missed_owner_event(self):
+        for target in TARGET_NAMES:
+            rt = fixture(target, "", [])
+            fields = dict(sol_ls_rank=558, sol_ls_above_1=1, sol_ls_percentile_clergy=1,
+                          sol_ls_rank_nobles=1, sol_ls_below_1=1, sol_ls_sol=16.63656,
+                          sol_sub_multiplier_fruit=3, sol_engel_ready=1, keep=7)
+            dead = Scope("country", active=False, pops={"nobles":53.55}, variables=fields.copy())
+            bank = Scope("country", pops={"burghers":2}, variables=fields.copy())
+            rt.countries, rt.all_countries = [bank], [dead, bank]
+            for c in rt.all_countries:
+                rt.maps["gls_country_consumes_wheat", id(c)] = 1
+            site = Scope("location", variables={"sol_location_sol": 5, "keep": 3})
+            owned = Scope("location", owner=bank, variables=site.variables.copy())
+            rt.world_locations = [site, owned]
+            rt.globals["sol_gc_next_location_year"] = 1347
+            rt.run("sol_sweep_landless_country_state", Scope("global"))
+            self.assertEqual(rt.operations["every_location_in_the_world"], 0)
+            self.assertEqual(dead.variables, {"keep":7})
+            self.assertNotIn(("gls_country_consumes_wheat", id(dead)), rt.maps)
+            self.assertIn(("gls_country_consumes_wheat", id(bank)), rt.maps)
+            self.assertEqual(bank.variables, {k:v for k,v in fields.items()
+                                             if not k.startswith("sol_ls_") or k == "sol_ls_sol"})
+            rt.year = 1347
+            for _ in range(2):
+                rt.run("sol_sweep_landless_country_state", Scope("global"))
+            self.assertEqual(rt.operations["every_location_in_the_world"], 1)
+            self.assertEqual(rt.globals["sol_gc_next_location_year"], 1357)
+            self.assertEqual(site.variables, {"keep":3})
+            self.assertEqual(owned.variables["sol_location_sol"], 5)
+
+    @pytest.mark.slow
+    def test_population_admission_preserves_landless_humans(self):
+        def predicates(nodes):
+            for node in nodes:
+                if isinstance(node.value, list):
+                    yield from predicates(node.value)
+                else:
+                    yield node.key, node.op, node.value
+
         for base in ("stable", "sol_standalone"):
-            path = ROOT / "src" / base / COMMON / "resolutions/SOL_economy_resolution.txt"
-            self.assertRegex(path.read_text(encoding="utf-8-sig"),
-                             r"limit = \{ total_population > 0 \}\s+gls_full_refresh_country = yes")
+            path = ROOT / "src" / base / COMMON / "on_action/SOL_economy_on_actions.txt"
+            pulse = next(n for n in parse(path.read_text(encoding="utf-8-sig"))
+                         if n.key == "sol_economy_global_monthly_pulse")
+            checks = list(predicates(pulse.value))
+            self.assertIn(("total_population", ">", "0"), checks)
+            self.assertIn(("is_human", "=", "yes"), checks)
+            self.assertNotIn("num_locations", [key for key, _, _ in checks])
 
     @pytest.mark.slow
     def test_unowned_location_with_isolated_engel_marker(self):

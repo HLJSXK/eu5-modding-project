@@ -68,23 +68,24 @@ class ProfileAudit(unittest.TestCase):
         from sol_goods_ui import _good_cell
         from gen_sol_goods_tooltip import _memberships
         p = load_jtg_profile()
-        by_good, by_group = _memberships(p)
-        for good in p.goods:
-            cell = "\n".join(_good_cell("", good, "yes", "Location.GetMarket.MakeScope", p))
-            self.assertEqual(cell.count("raw_text = \"@"), 7, good)
-            self.assertIn("SOL_GOOD_SUB_" + good, cell)
-            self.assertIn("sol_substitute_" + good + "_display", cell)
-            self.assertEqual({entry[0] for entry in by_good[good]}, {g for g, members in p.groups.items() if good in members})
+        goods, by_group = _memberships(p)
+        self.assertEqual(goods, set(p.goods))
+        for group, members in p.groups.items():
+            for good in members:
+                cell = "\n".join(_good_cell("", good, "yes", "Location.GetMarket.MakeScope", p, group=group))
+                self.assertEqual(cell.count('raw_text = "@'), 7, good)
+                self.assertIn(f"sol_l2_local_{group}_{good} =", cell)
+                self.assertIn("sol_substitute_" + good + "_display", cell)
         self.assertEqual(set(by_group), set(p.groups))
         self.assertEqual(len(p.groups["luxury_goods"]), 15)
         self.assertEqual(len(p.groups["household"]), 11)
         self.assertEqual(len(p.groups["spices"]), 11)
         target = ROOT / "src/sol_jtg_compatibility_submod"
         local = (target / "in_game/gui/zz_SOL_economy_local.gui").read_text(encoding="utf-8-sig")
-        situation = (target / "in_game/gui/panels/situation/global_living_standard.gui").read_text(encoding="utf-8-sig")
+        map_ui = (target / "in_game/gui/SOL_map_tooltips.gui").read_text(encoding="utf-8-sig")
         market = (target / "in_game/gui/shared/market_tooltips.gui").read_text(encoding="utf-8-sig")
         for good in p.goods:
-            for surface in (local, situation):
+            for surface in (local, map_ui):
                 self.assertIn("sol_substitute_" + good + "_display", surface)
             self.assertIn(good, market)
         hud = (target / "in_game/gui/SOL_lshud.gui").read_text(encoding="utf-8-sig")

@@ -92,20 +92,21 @@ def render_panel(eng, el, w, h, extra_bottom=0, bg=(12, 14, 18, 255)):
     return img
 
 
-def situation(panel_h=PANEL_H):
-    db, ex, ev, eng, log = setup(scenarios.situation())
-    path, n = find_root(db, "panels/situation/global_living_standard.gui")
+def situation(good="coffee", panel_h=PANEL_H):
+    panel_h = int(panel_h)
+    db, ex, ev, eng, log = setup(scenarios.situation(good))
+    path, n = find_root(db, f"panels/situation/sol_obs_{good}.gui")
     el = ex.build(n.key, n.value, {}, path, n.line)
     img = render_panel(eng, el, 570, panel_h, extra_bottom=130)
     OUT.mkdir(parents=True, exist_ok=True)
-    img.save(OUT / "r1_situation_panel.png")
+    img.save(OUT / f"obs_{good}.png")
     # unclipped variant: grow the panel until the scroll area shows everything
     sa = [e for e in walk(el) if e.kind == "scrollarea" and e.w > 0]
     grow = max([max([c.h for c in s_.children if c.h] or [0]) - s_.h for s_ in sa] or [0])
     el2 = ex.build(n.key, n.value, {}, path, n.line)
-    render_panel(eng, el2, 570, panel_h + max(0, grow), extra_bottom=130).save(OUT / "r1_situation_panel_full.png")
+    render_panel(eng, el2, 570, panel_h + max(0, grow), extra_bottom=130).save(OUT / f"obs_{good}_full.png")
     report(eng, log, el)
-    Path(OUT / "r1_tree.txt").write_text("\n".join(dump(el)), encoding="utf-8")
+    Path(OUT / f"obs_{good}_tree.txt").write_text("\n".join(dump(el)), encoding="utf-8")
 
 
 def location(panel_h=PANEL_H, tab="demography", tag="r2"):

@@ -64,7 +64,7 @@
 支持。完整版与独立版均声明了 `multiplayer_synchronized = true`，且 2026 年 11 月的更新已彻底移除曾导致联机读档 OOS 的旧 GUI 回调。
 
 **是否与 Glorp UI 或 伟大工程（Great Projects）冲突？**
-不冲突。SOL 已经原生内置了 Glorp UI `1.4` 地点窗口、信息栏垫片以及伟大工程奇观按钮/面板接口。将 SOL 放在 Glorp UI 与伟大工程下方即可直接使用。
+启用这些模组时，请把 SOL 放在 Glorp UI、Construction Manager 与伟大工程下方。SOL 使用 CM 地点窗口，保留 Glorp 信息栏偏移和伟大工程的奇观按钮与面板接口。
 
 **遇到 Bug 或兼容问题如何反馈？**
 请前往 [Discord](https://discord.gg/Yy87G2hBHz)、QQ 群 **`1070041687`** 或 Steam 创意工坊评论区反馈，并尽量附上：

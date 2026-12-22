@@ -1303,7 +1303,22 @@ class EngelTests(unittest.TestCase):
             for pattern in ('*SOL_engel_tooltips.gui', '*SOL_economy_local.gui', '*SOL_map_tooltips.gui'):
                 for path in folder.glob(pattern):
                     gui = path.read_text(encoding='utf-8-sig')
-                    self.assertNotRegex(gui, r"GetVariable\('sol_(?:sub_|engel_factor_)")
+                    self.assertNotRegex(gui, r"GetVariable\('sol_sub_")
+                    # Only the four local rows may read the persisted class factors.
+                    # Disabled microstates have no factors, so the ready guard must hide them.
+                    factors = re.findall(r"GetVariable\('(sol_engel_factor_\w+)'\)", gui)
+                    if 'engel' in pattern:
+                        self.assertCountEqual(factors, [f"sol_engel_factor_{e}_{tier}"
+                            for e in ('nobles', 'clergy', 'burghers', 'commoners')
+                            for tier in ('need', 'daily', 'luxury')])
+                        for e in ('nobles', 'clergy', 'burghers', 'commoners'):
+                            block = gui.split(f"type sol_engel_local_{e}_tooltip =")[1].split("\n\ttype ")[0]
+                            field = block.split(f"GetVariable('sol_engel_factor_{e}_need')")[0].rsplit("TooltipManualTableField =", 1)[1]
+                            self.assertIn("GreaterThan_CFixedPoint(Location.MakeScope.ScriptValue('sol_engel_ready_display')", field)
+                            for tier in ('need', 'daily', 'luxury'):
+                                self.assertIn(f"Location.MakeScope.GetVariable('sol_engel_factor_{e}_{tier}').GetValue", block)
+                    else:
+                        self.assertFalse(factors)
                     getters = set(re.findall(r"ScriptValue\('(sol_(?:engel|substitute)_\w+)'\)", gui))
                     self.assertTrue(getters, path)
                     for scope in (country, sites[1]) if 'engel' in pattern else (country,):

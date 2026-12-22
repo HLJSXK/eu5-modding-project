@@ -58,7 +58,7 @@ Standard of Living（SOL）是一款面向 EU5 1.4 的经济与平衡改版模�
 
 - **四格左侧 SOL 信息栏**（兼容 Glorp UI）：依次展示生活水平与同比、购买力条形图、商品替代（信息栏直接显示最多 6 个正向加权替代商品图标，悬浮显示全部 20 组卡片与七级替代指示）与全球排名；悬停预览地图、左键切换。
 - **四个自定义地图模式**：`SOL生活水平`、`SOL购买力`、`SOL商品替代`（悬停查看任意国家替代概况）与 `SOL排行榜`（单地点不参与排名的国家呈条纹显示）。
-- **悬浮窗与地点窗口**：强化商品详情与市场实时价格比悬浮窗；基于 Glorp UI `1.4` 生成地点窗口，内置 SOL 按钮并原生集成**伟大工程（Great Projects）**奇观控件。
+- **悬浮窗与地点窗口**：强化商品详情与市场实时价格比悬浮窗；基于 Construction Manager 2.2.21 生成地点窗口，内置 SOL 按钮并原生集成**伟大工程（Great Projects）**奇观控件。
 
 → *专题详解：[界面与地图模式](Interface-and-Map-Modes-zh)*
 
@@ -79,7 +79,7 @@ Standard of Living（SOL）是一款面向 EU5 1.4 的经济与平衡改版模�
 
 ## 六、兼容性、CMF 与反馈
 
-- **界面与兼容子模组**：原生兼容 Glorp UI `1.4` 与[伟大工程](https://github.com/HLJSXK/eu5-towards-victory/wiki)；官方子模组全面支持 **`SOL-PP`**（适配 PP `0.10.0`，保留 PP 经济权、`silk` 入奢侈品组、`victuals`/`lumber` 人口需求归零）、**`SOL-M&T`**（适配 M&T `0.2.13`，贵族 `×2` 校准、EPBM 对接）与 **`SOL-JTG`**（适配 Just Goods `1.1`，接管 30 种直接需求商品、扩展至 86 种商品替代与界面）。
+- **界面与兼容子模组**：兼容 Construction Manager 地点窗口、Glorp UI 信息栏与[伟大工程](https://github.com/HLJSXK/eu5-towards-victory/wiki)；官方子模组全面支持 **`SOL-PP`**（适配 PP `0.10.0`，保留 PP 经济权、`silk` 入奢侈品组、`victuals`/`lumber` 人口需求归零）、**`SOL-M&T`**（适配 M&T `0.2.13`，贵族 `×2` 校准、EPBM 对接）与 **`SOL-JTG`**（适配 Just Goods `1.1`，接管 30 种直接需求商品、扩展至 86 种商品替代与界面）。
 - **CMF 控制**：提供`功能模块`与`性能优化`两页设置，默认开启`降低AI运算频率`（AI 周年重算）及玩家/AI 精确解与近似解开关。
 
 → *专题详解：[兼容性与子模组](Compatibility-and-Submods-zh) · [CMF 设置与常见问题](CMF-and-FAQ-zh)*

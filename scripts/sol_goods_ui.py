@@ -8,7 +8,7 @@ so a player reads a shortage straight off the row.
 Three consumers rely on this module:
 
   scripts/gen_sol_ls_gui.py       builds both SOL economy surfaces
-  scripts/gen_sol_pp_compat.py    rebuilds the block with its victuals good added
+  scripts/gen_sol_pp_compat.py    rebuilds the block with silk added and lumber removed
   scripts/gen_sol_jtg_compat.py   rebuilds the block with the 30 JTG goods added
 
 Keeping one renderer means all three agree on cell markup. That matters because the
@@ -18,6 +18,7 @@ otherwise.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 import re
 import sys
 from pathlib import Path
@@ -27,6 +28,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from sol_engel_ui import TIERS  # noqa: E402
 from sol_goods_order import GROUP_ORDER, GROUP_MEMBERS, GROUP_TIERS, PRIMARY_GROUP  # noqa: E402
 from sol_substitution import CORE  # noqa: E402
 
@@ -37,17 +39,56 @@ ICON_DIR = "gfx/interface/icons/trade_goods"
 # Full and dim icons are mutually exclusive. A translucent copy drawn over an
 # opaque original cannot dim it. Static alpha avoids an unverified numeric binding.
 DIM_ALPHA = "0.3"
+COUNTRY_GOODS_MARKER = "# SOL_UI_SECTION country_goods"
 
-# Six 18px icons + five 1px gaps + two 4px margins fit a 122px card.
-# Four cards + three 4px gaps give a 500px content column on both surfaces.
-ICON_W = 18
-GOOD_CELL_H = 36
-GROUP_CARD_H = 66
-LOCATION_CARD_W = 122
-COUNTRY_CARD_W = 122
-LOCATION_ICONS_PER_ROW = 6
-COUNTRY_ICONS_PER_ROW = 6
-GOODS_CONTENT_W = 500
+@dataclass(frozen=True)
+class GoodsLayout:
+    columns: int
+    card_w: int
+    header_h: int
+    padding_x: int
+    padding_y: int
+    gap: int
+    icon: int
+    icon_gap: int
+    arrow_h: int
+    arrow_font: int
+    tier_icon: int
+    tier_font: int
+    tier_h: int
+    detail: bool = False
+
+    @property
+    def width(self):
+        return self.columns * self.card_w + (self.columns - 1) * self.gap
+
+    @property
+    def cell_h(self):
+        return self.icon + self.arrow_h
+
+    @property
+    def card_h(self):
+        return 2 * self.padding_y + self.header_h + 1 + self.cell_h
+
+    def height(self, count):
+        # The kit inserts one unit of vertical spacing per additional hbox.
+        return self.card_h + (self.cell_h + 1) * ((count - 1) // 6)
+
+
+COMPACT = GoodsLayout(
+    columns=4, card_w=122, header_h=18, padding_x=4, padding_y=2, gap=4,
+    icon=18, icon_gap=1, arrow_h=18, arrow_font=16, tier_icon=18, tier_font=15, tier_h=24,
+)
+DETAIL = replace(COMPACT, detail=True)
+GOODS_CONTENT_W = COMPACT.width
+GOODS_MARGIN = 10
+# JTG shows five complete card rows (four extra lines of goods) above the fold.
+# Local tooltips use 1px gaps. Country and detail use 2px gaps and a 2px top inset.
+LOCAL_SCROLL_HEIGHT = 529
+COUNTRY_SCROLL_HEIGHT = 540
+DETAIL_SCROLL_HEIGHT = COUNTRY_SCROLL_HEIGHT
+SCROLL_GUTTER = 16  # native 12px scrollbar plus 4px clear of the cards
+SCROLL_MARGIN = GOODS_MARGIN - SCROLL_GUTTER // 2
 
 SUBSTITUTION_LEVEL_ICONS = (
     'arrow_malus_tier_3', 'arrow_malus_tier_2', 'arrow_malus_tier_1',
@@ -55,8 +96,7 @@ SUBSTITUTION_LEVEL_ICONS = (
     'arrow_bonus_tier_1', 'arrow_bonus_tier_2', 'arrow_bonus_tier_3',
 )
 
-# Player-facing group names, [english, simp_chinese]. Kept short: the label column is
-# 80px and a long name would shrink to fontsize_min and look broken.
+# Player-facing group names, [english, simp_chinese].
 GROUP_LABELS: dict[str, tuple[str, str]] = {
     "basic_clothing": ("Clothing", "基本衣物"),
     "standard_clothing": ("Fine cloth", "体面衣物"),
@@ -86,11 +126,9 @@ TIER_LABELS: dict[str, tuple[str, str]] = {
     "luxury": ("Luxury", "奢侈"),
 }
 
-TIER_TEXTURES = {
-    "required": "tier_need.dds",
-    "daily": "tier_daily.dds",
-    "luxury": "tier_lux.dds",
-}
+TIER_TEXTURES = {label.lower(): icon for _, label, icon, *_ in TIERS}
+TIER_STYLES = {label.lower(): (f"bar_engel_{category}.dds", fmt)
+               for category, label, _, _, _, fmt in TIERS}
 
 
 def _consumed_expr(variable_map: str, good: str, scope: str) -> str:
@@ -101,165 +139,155 @@ def _consumed_expr(variable_map: str, good: str, scope: str) -> str:
     )
 
 
-def _substitution_level_conditions(value: str) -> tuple[str, ...]:
-    """Three decreases, unchanged, three increases of the allocation-only display.
-
-    Downward thresholds are 0.5 and 0.75, and upward thresholds are 1.5 and 2.
-    Exact threshold values stay in the lower-magnitude tier. Only 1 is neutral.
-    """
+def substitution_color_conditions(value: str) -> tuple[str, str, str]:
+    """Red, green and neutral predicates shared by L1 tints and L2 multipliers."""
     return (
         f"LessThan_CFixedPoint({value}, '(CFixedPoint)0.5')",
-        f"And(GreaterThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)0.5'), LessThan_CFixedPoint({value}, '(CFixedPoint)0.75'))",
-        f"And(GreaterThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)0.75'), LessThan_CFixedPoint({value}, '(CFixedPoint)1'))",
-        f"EqualTo_CFixedPoint({value}, '(CFixedPoint)1')",
-        f"And(GreaterThan_CFixedPoint({value}, '(CFixedPoint)1'), LessThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)1.5'))",
-        f"And(GreaterThan_CFixedPoint({value}, '(CFixedPoint)1.5'), LessThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)2'))",
         f"GreaterThan_CFixedPoint({value}, '(CFixedPoint)2')",
+        f"And(GreaterThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)0.5'), LessThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)2'))",
     )
 
 
-def _good_cell(indent: str, good: str, consumed: str, scope: str, profile=None) -> list[str]:
-    # TEMPORARY DIAGNOSTIC ROUND 5: beta UI chain only; backend values remain current.
+def _substitution_level_conditions(value: str) -> tuple[str, ...]:
+    """Classify unrounded country demand m with ties in the milder band.
+
+    m < 0.125, [0.125, 0.25), [0.25, 0.5), neutral [0.5, 2],
+    (2, 4], (4, 8], m > 8.
+    """
+    below, above, neutral = substitution_color_conditions(value)
+    return (
+        f"LessThan_CFixedPoint({value}, '(CFixedPoint)0.125')",
+        f"And(GreaterThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)0.125'), LessThan_CFixedPoint({value}, '(CFixedPoint)0.25'))",
+        f"And(GreaterThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)0.25'), {below})",
+        neutral,
+        f"And({above}, LessThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)4'))",
+        f"And(GreaterThan_CFixedPoint({value}, '(CFixedPoint)4'), LessThanOrEqualTo_CFixedPoint({value}, '(CFixedPoint)8'))",
+        f"GreaterThan_CFixedPoint({value}, '(CFixedPoint)8')",
+    )
+
+
+def _good_cell(indent: str, good: str, consumed: str, scope: str, profile=None, *, group, layout=COMPACT) -> list[str]:
     """Supply image, separate country substitution level, and contextual hover."""
     core = CORE if profile is None else profile.goods
     texture = f"{ICON_DIR}/icon_goods_{good}.dds"
     country = "Location.GetOwner.MakeScope" if scope.startswith("Location.") else scope
-    multiplier = f"[{country}.ScriptValue('sol_substitute_{good}_display')|2]" if good in core else "1.00"
-    tooltip_lines = [f"@{good}! [Localize('{good}')]",
-                     f"[Localize('SOL_GOOD_SUB_{good}')]",
-                     f"[Localize('SOL_SUB_MULTIPLIER')] {multiplier}",
-                     substitution_status(country)]
-    if scope.startswith("Location."):
-        weight = f"GetVariableFromGlobalVariableMap('sol_market_substitute_weight_{good}', {scope})"
-        tooltip_lines.append(f"[SelectLocalization({weight}.IsSet, 'SOL_SUB_PRICE_{good}', 'SOL_SUB_PRICE_PENDING')]")
-    # GUI quoted strings cannot escape newlines; the vanilla localization can.
-    tooltip = "[Localize('NEWLINE_BREAK')]".join(tooltip_lines)
+    context = {"Player.MakeScope": "hud", "Scope.GetCountry.MakeScope": "map",
+               "Location.GetMarket.MakeScope": "local"}[scope]
+    # The enclosing group is authoritative even when this good occurs in several rows.
+    hover = (f"tooltipwidget = {{ sol_l2_{context}_{group}_{good} = {{ using = sol_l2_header_{good} }} }}"
+             if group else f'tooltip = "{good}"')
+    w = layout.icon
+    passthrough = "alwaystransparent = yes " if layout.detail else ""
+    hit = " alwaystransparent = no" if layout.detail else ""
     out = [
         f"{indent}widget = {{",
-        f"{indent}\tsize = {{ {ICON_W} {GOOD_CELL_H} }}",
-        f'{indent}\ttooltip = "{tooltip}"',
-        f'{indent}\ticon = {{ size = {{ {ICON_W} 18 }} visible = "[{consumed}]" texture = "{texture}" }}',
-        f'{indent}\ticon = {{ size = {{ {ICON_W} 18 }} alpha = "{DIM_ALPHA}" '
-        f'visible = "[Not({consumed})]" texture = "{texture}" }}',
+        f"{indent}\tsize = {{ {w} {layout.cell_h} }}{hit}",
+        f'{indent}\t{hover}',
     ]
     if good in core:
         value = f"{country}.ScriptValue('sol_substitute_{good}_display')"
         ready = f"GreaterThan_CFixedPoint({country}.ScriptValue('sol_substitute_status_display'), '(CFixedPoint)1')"
+        # Paint behind both rows. Disabled, pending and neutral cells have no tint.
+        below, above, _ = substitution_color_conditions(value)
+        for changed, color in ((below, "red"), (above, "light_green")):
+            out.append(f'{indent}\twidget = {{ size = {{ {w} {layout.cell_h} }} alwaystransparent = yes '
+                       f'visible = "[And({ready}, {changed})]" '
+                       f'background = {{ using = color_{color}_texture alpha = 0.18 }} }}')
+    out.extend([
+        f'{indent}\ticon = {{ {passthrough}size = {{ {w} {w} }} visible = "[{consumed}]" texture = "{texture}" }}',
+        f'{indent}\ticon = {{ {passthrough}size = {{ {w} {w} }} alpha = "{DIM_ALPHA}" '
+        f'visible = "[Not({consumed})]" texture = "{texture}" }}',
+    ])
+    if good in core:
         for icon, condition in zip(SUBSTITUTION_LEVEL_ICONS, _substitution_level_conditions(value)):
-            out.append(f'{indent}\ttext_single = {{ size = {{ {ICON_W} 18 }} autoresize = no fontsize = 14 '
-                       f'position = {{ 0 18 }} align = center|nobaseline raw_text = "@{icon}!" '
+            font, alpha = (12, 0.28) if icon == "price_stable" else (layout.arrow_font, 1)
+            out.append(f'{indent}\ttext_single = {{ {passthrough}size = {{ {w} {layout.arrow_h} }} autoresize = no '
+                       f'fontsize = {font} alpha = {alpha} position = {{ 0 {w} }} '
+                       f'align = center|nobaseline raw_text = "@{icon}!" '
                        f'visible = "[And({ready}, {condition})]" }}')
     out.append(f"{indent}}}")
     return out
 
 
-def component_localization(language, goods, *, include_labels=True):
-    """Literal GUI scopes keep pending and foreign-country hovers truthful."""
-    english=language=='english'
-    values={}
-    if include_labels:
-        values={
-            'SOL_SUB_FACTOR_ENGEL':'Engel factor' if english else '恩格尔因子',
-            'SOL_SUB_FACTOR_ALLOCATION':'Substitution / price adjustment' if english else '替代／价格调整因子',
-            'SOL_SUB_COMPONENT_PENDING':'Components pending / no reference —' if english else '拆分未就绪／无对照金额 —',
-            'SOL_SUB_COMPONENT_NOTE':'Engel × substitution/price adjustment = combined factor.\\nBefore the location solver; not actual purchases.' if english else '恩格尔 × 替代／价格调整＝合计需求倍率。\\n地点求解前的统计，不代表实际成交。',
-        }
-    for context,scope in (('LOCAL','Location.GetOwner.MakeScope'),('PLAYER','Player.MakeScope'),('MAP','Scope.GetCountry.MakeScope')):
-        for good in goods:
-            values[f'SOL_SUB_COMPONENT_VALUES_{context}_{good}']=(
-                f"$SOL_SUB_FACTOR_ENGEL$ [{scope}.ScriptValue('sol_substitute_{good}_engel_display')|2]\\n"
-                f"$SOL_SUB_FACTOR_ALLOCATION$ [{scope}.ScriptValue('sol_substitute_{good}_allocation_display')|2]")
-    return f'l_{language}:\n'+''.join(f' {key}: "{value}"\n' for key,value in values.items())
-
-
-def substitution_status(country: str) -> str:
-    value = f"{country}.ScriptValue('sol_substitute_status_display')"
-    return (f"[SelectLocalization(GreaterThan_CFixedPoint({value}, '(CFixedPoint)1'), "
-            f"'SOL_SUB_ACTIVE', SelectLocalization(GreaterThan_CFixedPoint({value}, "
-            "'(CFixedPoint)0'), 'SOL_SUB_PENDING', 'SOL_SUB_DISABLED'))]")
-
-
-def _group_row(indent: str, group: str | None, goods: list[str], variable_map: str, scope: str, profile=None, card_height=None) -> list[str]:
+def _group_row(indent, group, goods, variable_map, scope, profile, layout, card_h):
     label = f"SOL_SUBGROUP_{group.upper()}" if group else "SOL_SUBGROUP_UNGROUPED"
-    location = scope.startswith("Location.")
-    card_w = LOCATION_CARD_W if location else COUNTRY_CARD_W
-    icons_per_row = LOCATION_ICONS_PER_ROW if location else COUNTRY_ICONS_PER_ROW
-    card_h = GROUP_CARD_H + (GOOD_CELL_H + 1) * ((len(goods) - 1) // icons_per_row)
-    if card_height is not None:
-        card_h = card_height
-    count = "'(int32)0'"
-    for good in goods:
-        count = f"Add_int32({count}, Select_int32({_consumed_expr(variable_map, good, scope)}, '(int32)1', '(int32)0'))"
+    card_w = layout.card_w
+    inner = card_w - 2 * layout.padding_x
+    header_h = layout.header_h
     out = [
         f"{indent}sol_group_row = {{",
         f"{indent}\tsize = {{ {card_w} {card_h} }}",
         f"{indent}\tlayoutpolicy_horizontal = fixed",
-        f'{indent}\tblockoverride "sol_group_header" {{ size = {{ {card_w - 8} 17 }} layoutpolicy_horizontal = fixed }}',
-        f'{indent}\tblockoverride "sol_group_label" {{ size = {{ {card_w - 38} 17 }} text = "{label}" tooltip = "{label}" }}',
-        f'{indent}\tblockoverride "sol_group_count" {{ raw_text = "[{count}]/{len(goods)}" }}',
-        f'{indent}\tblockoverride "sol_group_progress" {{ size = {{ {card_w - 8} 3 }} max = {len(goods)} value = "[{count}]" }}',
+        f'{indent}\tblockoverride "sol_group_style" {{ margin = {{ {layout.padding_x} {layout.padding_y} }} }}',
+        f'{indent}\tblockoverride "sol_group_header" {{ size = {{ {inner} {header_h} }} layoutpolicy_horizontal = fixed }}',
+        f'{indent}\tblockoverride "sol_group_label" {{ size = {{ {inner} {header_h} }} fontsize = 13 text = "{label}" }}',
         f'{indent}\tblockoverride "sol_group_icons" {{',
     ]
-    for start in range(0, len(goods), icons_per_row):
-        row = goods[start : start + icons_per_row]
-        out.append(f"{indent}\t\thbox = {{ size = {{ {len(row) * 19 - 1} {GOOD_CELL_H} }} layoutpolicy_horizontal = fixed spacing = 1")
-        for good in goods[start : start + icons_per_row]:
-            out.extend(_good_cell(f"{indent}\t\t\t", good, _consumed_expr(variable_map, good, scope), scope, profile))
+    for start in range(0, len(goods), 6):
+        row = goods[start:start + 6]
+        width = len(row) * (layout.icon + layout.icon_gap) - layout.icon_gap
+        out.append(f"{indent}\t\thbox = {{ size = {{ {width} {layout.cell_h} }} layoutpolicy_horizontal = fixed spacing = {layout.icon_gap}")
+        for good in row:
+            out.extend(_good_cell(f"{indent}\t\t\t", good, _consumed_expr(variable_map, good, scope),
+                                  scope, profile, group=group, layout=layout))
         out.append(f"{indent}\t\t}}")
+    # Keep icons top-aligned when a neighbouring card needs more rows.
+    if card_h > layout.height(len(goods)):
+        out.append(f"{indent}\t\texpand = {{}}")
     out.append(f"{indent}\t}}")
     out.append(f"{indent}}}")
     return out
 
 
-def _tier_header(indent: str, tier: str) -> list[str]:
+def _tier_header(indent: str, tier: str, layout: GoodsLayout) -> list[str]:
     label = f"SOL_SUBTIER_{tier.upper()}"
-    texture = TIER_TEXTURES[tier]
+    fill, fmt = TIER_STYLES[tier]
+    art = "gfx/interface/sol_proto"
+    w, h, icon = layout.width, layout.tier_h, layout.tier_icon
+    padding = 8
+    text_x = padding + icon + 6
     return [
-        f"{indent}hbox = {{ size = {{ -1 16 }} layoutpolicy_horizontal = expanding spacing = 5 margin = {{ 0 1 }}",
-        f'{indent}\ticon = {{ size = {{ 16 16 }} texture = "gfx/interface/sol_proto/{texture}" texture_density = 2 }}',
-        f'{indent}\ttext_single = {{ autoresize = yes fontsize = 11 align = left|nobaseline text = "{label}" }}',
-        f"{indent}\texpand = {{}}",
+        f'{indent}widget = {{ name = "sol_tier_{tier}" size = {{ {w} {h} }} alwaystransparent = yes',
+        f'{indent}\tbackground = {{ using = tooltip_table_field_texture alpha = 0.5 }}',
+        f'{indent}\ticon = {{ size = {{ {w} {h} }} texture = "{art}/{fill}" alpha = 0.09 }}',
+        f'{indent}\ticon = {{ position = {{ 0 {h - 1} }} size = {{ {w} 1 }} texture = "{art}/{fill}" alpha = 0.45 }}',
+        f'{indent}\ticon = {{ position = {{ {padding} {(h - icon) // 2} }} size = {{ {icon} {icon} }} texture = "{art}/{TIER_TEXTURES[tier]}" texture_density = 2 }}',
+        f'{indent}\ttext_single = {{ position = {{ {text_x} 0 }} size = {{ {w - text_x - padding} {h} }} autoresize = no '
+        f'using = Font_Type_Headers fontsize = {layout.tier_font} align = left|nobaseline default_format = "#{fmt}" text = "{label}" }}',
         f"{indent}}}",
     ]
 
 
-def render_group_columns(goods: list[str], variable_map: str, scope: str, indent: str, profile=None) -> list[str]:
+def render_group_columns(goods: list[str], variable_map: str, scope: str, indent: str, profile=None, *, layout=COMPACT) -> list[str]:
     """Render F-route groups in required, daily, and luxury tiers."""
     members_by_group = GROUP_MEMBERS if profile is None else profile.groups
     primary = PRIMARY_GROUP if profile is None else {good: group for group, members in profile.groups.items() for good in members}
     available = set(goods)
     out: list[str] = []
+    def append_cards(rows):
+        for start in range(0, len(rows), layout.columns):
+            cards = rows[start:start + layout.columns]
+            height = max(layout.height(len(members)) for _, members in cards)
+            out.append(f"{indent}hbox = {{ layoutpolicy_horizontal = expanding spacing = {layout.gap}")
+            for group, members in cards:
+                out.extend(_group_row(f"{indent}\t", group, members, variable_map, scope,
+                                      profile, layout, height))
+            if len(cards) < layout.columns:
+                out.append(f"{indent}\texpand = {{}}")
+            out.append(f"{indent}}}")
+
     for tier, tier_groups in GROUP_TIERS:
         rows = [(group, [good for good in members_by_group[group] if good in available])
                 for group in tier_groups]
         rows = [(group, members) for group, members in rows if members]
-        if not rows:
-            continue
-        out.extend(_tier_header(indent, tier))
-        for start in range(0, len(rows), 4):
-            out.append(f"{indent}hbox = {{")
-            out.append(f"{indent}\tlayoutpolicy_horizontal = expanding")
-            out.append(f"{indent}\tspacing = 4")
-            cards = rows[start : start + 4]
-            height = max(GROUP_CARD_H + (GOOD_CELL_H + 1) * ((len(members) - 1) // 6) for _, members in cards) if profile is not None else None
-            for group, members in cards:
-                out.extend(_group_row(f"{indent}\t", group, members, variable_map, scope, profile, height))
-            if len(rows[start : start + 4]) < 4:
-                out.append(f"{indent}\texpand = {{}}")
-            out.append(f"{indent}}}")
-    # Compatibility-only goods have no F group; keep them in a final card row.
+        if rows:
+            if out:
+                # With the vbox gaps on both sides, leave 4 px locally and 6 px on country pages.
+                out.append(f"{indent}widget = {{ size = {{ 1 2 }} }}")
+            out.extend(_tier_header(indent, tier, layout))
+            append_cards(rows)
     ungrouped = list(dict.fromkeys(good for good in goods if good not in primary))
-    if ungrouped:
-        cards = [ungrouped[start:start + 6] for start in range(0, len(ungrouped), 6)]
-        for start in range(0, len(cards), 4):
-            out.append(f"{indent}hbox = {{")
-            out.append(f"{indent}\tlayoutpolicy_horizontal = expanding")
-            out.append(f"{indent}\tspacing = 4")
-            for members in cards[start:start + 4]:
-                out.extend(_group_row(f"{indent}\t", None, members, variable_map, scope, profile))
-            if len(cards[start:start + 4]) < 4:
-                out.append(f"{indent}\texpand = {{}}")
-            out.append(f"{indent}}}")
+    append_cards([(None, ungrouped[start:start + 6]) for start in range(0, len(ungrouped), 6)])
     return out
 
 
@@ -268,32 +296,34 @@ def group_label_keys() -> list[str]:
     return [f"SOL_SUBGROUP_{group.upper()}" for group in GROUP_ORDER] + ["SOL_SUBGROUP_UNGROUPED"]
 
 
-def render_goods_vbox(goods: list[str], variable_map: str, scope: str, indent: str, profile=None) -> str:
+def render_goods_vbox(goods: list[str], variable_map: str, scope: str, indent: str, profile=None, *, layout=COMPACT, tight=False) -> str:
     """The whole goods vbox, so the compat generators rebuild it instead of patching it.
 
-    The compat submods each add goods (PP adds victuals, JTG adds 30), and goods are now
+    The compat submods each add goods (PP adds silk, JTG adds 30), and goods are now
     grouped, so a good cannot be inserted by line any more - the group it belongs to has
     to be recomputed. Both generators therefore replace the whole vbox with this
     rendering, which keeps all three surfaces identical in structure.
     """
+    tight = tight or (scope.startswith("Location.") and not layout.detail)
     lines = [
         f"{indent}vbox = {{",
         f"{indent}\tlayoutpolicy_horizontal = expanding",
-        f"{indent}\tmargin = {{ 0 2 }}",
-        f"{indent}\tspacing = 4",
+        f"{indent}\tmargin = {{ 0 {0 if tight else 2} }}",
+        f"{indent}\tspacing = {1 if tight else 2}",
     ]
-    lines.extend(render_group_columns(goods, variable_map, scope, f"{indent}\t", profile))
+    lines.extend(render_group_columns(goods, variable_map, scope, f"{indent}\t", profile, layout=layout))
     lines.append(f"{indent}}}")
     return "\n".join(lines)
 
 
 def replace_goods_vbox(
-    text: str, section_marker: str, goods: list[str], variable_map: str, scope: str, *, profile=None
+    text: str, section_marker: str, goods: list[str], variable_map: str, scope: str, *, profile=None, layout=COMPACT,
+    scroll_height=None, tight=False,
 ) -> str:
     """Replace the vbox following `section_marker` with the grouped goods block."""
-    marker_index = text.find(section_marker)
-    if marker_index < 0:
-        raise ValueError(f"Section marker not found: {section_marker}")
+    if text.count(section_marker) != 1:
+        raise ValueError(f"Expected one goods section marker: {section_marker}")
+    marker_index = text.index(section_marker)
     line_end = text.find("\n", marker_index)
     match = re.search(r"(?m)^(?P<indent>[\t ]*)vbox\s*=\s*\{", text[line_end + 1 :])
     if not match:
@@ -313,5 +343,27 @@ def replace_goods_vbox(
                 break
     if vbox_end < 0:
         raise ValueError(f"Unbalanced braces in the goods vbox after {section_marker}")
-    rendered = render_goods_vbox(goods, variable_map, scope, match.group("indent"), profile)
-    return text[:vbox_start] + rendered + text[vbox_end + 1 :]
+    indent = match.group("indent")
+    prefix = text[:vbox_start]
+    if scroll_height or tight:
+        # Keep the native 20px horizontal budget, including any scroll gutter.
+        local = scope.startswith("Location.")
+        mx = SCROLL_MARGIN if scroll_height else GOODS_MARGIN
+        my = 2 if local else (5 if tight else 10)
+        margin = f'blockoverride "tooltip_content_margin" {{ margin = {{ {mx} {my} }} }}'
+        header = prefix.rindex('blockoverride "tooltip_content"', 0, marker_index)
+        if local:
+            header = prefix.rindex('blockoverride "tooltip_content_margin"', 0, header)
+            prefix = prefix[:header] + margin + prefix[prefix.index("\n", header):]
+        else:
+            prefix = prefix[:header] + margin + "\n\t\t" + prefix[header:]
+    if scroll_height:
+        # Keep the original marker followed by a vbox on all country pages.
+        inner = render_goods_vbox(goods, variable_map, scope, indent + "\t\t\t", profile, layout=layout)
+        rendered = (f'{indent}vbox = {{ layoutpolicy_horizontal = expanding\n'
+                    f'{indent}\tscrollbox = {{ size = {{ {layout.width + SCROLL_GUTTER} {scroll_height} }}\n'
+                    f'{indent}\t\tblockoverride "scrollbox_content" {{ margin_right = {SCROLL_GUTTER}\n'
+                    f'{inner}\n{indent}\t\t}}\n{indent}\t}}\n{indent}}}')
+    else:
+        rendered = render_goods_vbox(goods, variable_map, scope, indent, profile, layout=layout, tight=tight)
+    return prefix + rendered + text[vbox_end + 1 :]

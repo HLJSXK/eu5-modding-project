@@ -25,6 +25,12 @@ NEIGHBOURS = ("above_1", "below_1")
 ESTATES = ("nobles", "clergy", "burghers", "commoners", "tribesmen")
 
 
+RANK_FIELDS = tuple("sol_ls_" + name for name in (
+    "rank", "percentile", "tier", "unranked", *NEIGHBOURS,
+    *(f"{field}_{estate}" for estate in ESTATES for field in ("rank", "percentile")),
+))
+
+
 def render_values(*, standalone: bool = False) -> str:
     """Named script values avoid relying on a raw var link as an order key."""
     enabled = (
@@ -71,21 +77,17 @@ def render_world_ranking() -> str:
         lines.append(f"\tremove_global_variable = sol_ls_top_{i}")
     for i in (1, 2):
         lines.append(f"\tremove_global_variable = sol_ls_rank_previous_{i}")
-    lines += ["\tevery_country = {", "\t\t# Clear vanished neighbours and excluded countries before rebuilding."]
-    for name in ("rank", "percentile", "tier", "unranked", *NEIGHBOURS):
-        lines.append(f"\t\tremove_variable = sol_ls_{name}")
-    for estate in ESTATES:
-        lines.extend([
-            f"\t\tremove_variable = sol_ls_rank_{estate}",
-            f"\t\tremove_variable = sol_ls_percentile_{estate}",
-        ])
+    # Inactive records are absent from every_country, but can retain a previous ladder.
+    lines += ["\tevery_country_including_inactive = {",
+              "\t\t# Clear vanished neighbours and excluded countries before rebuilding.",
+              *(f"\t\tremove_variable = {name}" for name in RANK_FIELDS)]
     lines += [
         "\t\tif = {",
-        "\t\t\tlimit = { num_locations = 1 total_population > 0 has_variable = sol_ls_sol }",
+        "\t\t\tlimit = { country_exists = this num_locations = 1 total_population > 0 has_variable = sol_ls_sol }",
         "\t\t\tset_variable = { name = sol_ls_unranked value = 1 }",
         "\t\t}",
         "\t\tif = {",
-        "\t\t\tlimit = { total_population > 0 num_locations > 1 has_variable = sol_ls_sol has_variable = sol_ls_pop_all }",
+        "\t\t\tlimit = { country_exists = this total_population > 0 num_locations > 1 has_variable = sol_ls_sol has_variable = sol_ls_pop_all }",
         "\t\t\tif = {",
         "\t\t\t\tlimit = { var:sol_ls_pop_all > 0 }",
         "\t\t\t\tchange_global_variable = { name = sol_ls_rank_count add = 1 }",
@@ -118,7 +120,7 @@ def render_world_ranking() -> str:
         "\tif = {",
         "\t\tlimit = { global_var:sol_ls_rank_count > 0 }",
         "\t\tordered_country = {",
-        "\t\t\tlimit = { total_population > 0 num_locations > 1 has_variable = sol_ls_sol has_variable = sol_ls_pop_all var:sol_ls_pop_all > 0 }",
+        "\t\t\tlimit = { country_exists = this total_population > 0 num_locations > 1 has_variable = sol_ls_sol has_variable = sol_ls_pop_all var:sol_ls_pop_all > 0 }",
         "\t\t\torder_by = sol_ls_sol_order_value",
         "\t\t\tmax = global_var:sol_ls_rank_count",
         "\t\t\tcheck_range_bounds = no",
@@ -173,7 +175,7 @@ def render_world_ranking() -> str:
             "\tif = {",
             f"\t\tlimit = {{ global_var:sol_ls_rank_count_{estate} > 0 }}",
             "\t\tordered_country = {",
-            f"\t\t\tlimit = {{ total_population > 0 num_locations > 1 has_variable = sol_ls_sol_{estate} has_variable = sol_ls_pop_{estate} var:sol_ls_pop_{estate} > 0 }}",
+            f"\t\t\tlimit = {{ country_exists = this total_population > 0 num_locations > 1 has_variable = sol_ls_sol_{estate} has_variable = sol_ls_pop_{estate} var:sol_ls_pop_{estate} > 0 }}",
             f"\t\t\torder_by = sol_ls_{estate}_sol_order_value",
             f"\t\t\tmax = global_var:sol_ls_rank_count_{estate}",
             "\t\t\tcheck_range_bounds = no",

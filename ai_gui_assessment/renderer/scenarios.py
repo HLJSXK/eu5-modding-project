@@ -50,7 +50,7 @@ COMMON = [
 ]
 
 
-def situation():
+def country_economy():
     from data import Unknown
     pv = {
         "gls_pop_nobles_display": 12, "gls_pop_clergy_display": 18, "gls_pop_burghers_display": 95,
@@ -78,25 +78,44 @@ def situation():
         "sol_substitute_max_size_display": 0.33,
         "sol_substitute_status_display": 2,
     }
-    # A situation panel is not a contextual tooltip. Do not let global tooltip
-    # mocks mask accidental ExtraTooltipInfo bindings in its visible content.
-    mocks = [(key, value) for key, value in COMMON if not key.startswith("ExtraTooltipInfo")] + substitution_mocks("Player.MakeScope") + [
-        (r"Situation\.GetIcon", "gfx/interface/icons/situations/global_living_standard.dds"),
-        (r"Situation\.GetName", "SOL-生活水平"),
-        (r"Situation\.HasEnded", False),
-        (r"Situation\.GetStartDate", "1337年4月1日"),
-        (r"Situation\.GetSituation\.GetKey", "global_living_standard"),
-        (r"Situation\.GetSituation\.GetOutcomes", []),
-        (r"SituationView\.Vars\.NotExistOrHasValue\(.*\)", True),
-        (r"SituationView\.Vars\..*", False),
-        (r"SituationView\.GetActionGroups", []),
-        (r"SituationView\.HasActiveResolution", False),
+    mocks = COMMON + substitution_mocks("Player.MakeScope") + [
         (r"Player\.MakeScope\.ScriptValue\('(\w+)'\)", lambda m: pv.get(m.group(1), Unknown(m.group(0)))),
         (r"GetVariableFromGlobalVariableMap\('gls_country_consumes_(\w+)',Player\.MakeScope\)\.GetValue",
          lambda m: 0 if m.group(1) in NOT_CONSUMED else 1),
         (r"GetVariableFromGlobalVariableMap\('gls_country_consumes_(\w+)',Player\.MakeScope\)\.IsSet", True),
     ]
     return mocks
+
+
+def situation(good="coffee"):
+    """Active national wave, with the native outcome section collapsed."""
+    if good not in ("coffee", "tea", "tobacco"):
+        raise ValueError(f"Unknown Obsession good: {good}")
+    from data import Loc
+    key = f"sol_obs_{good}"
+    loc = Loc()
+    values = dict(world_hot_countries=27, world_resolved_countries=9, world_hot20=162,
+                  cold_locations=12, hot20_only=5, hot45=3, hot20_share=.4, hot45_share=.15,
+                  market_supply=24, market_demand=18, market_idle=0, sub_multiplier=1.2,
+                  policy=0, stance=42, stance_drift=2, track_left=0, track_right=.42, active_node=0)
+    return COMMON + [
+        (r"IsLobbyOpen", False),
+        (r"Situation\.GetIcon", f"gfx/interface/icons/situations/{key}.dds"),
+        (r"Situation\.GetName", loc.get(key)),
+        (r"Situation\.GetSituation\.GetOutcomes", [
+            {"__type__": "ScriptedOutcome", "GetName": loc.get(f"{key}_wave_subsides")}
+        ]),
+        (r"Situation\.HasEnded", False),
+        (r"Situation\.GetStartDate", "1450.1.1"),
+        (r"Situation\.GetSituation\.GetKey", key),
+        (r"SituationView\.Vars\.NotExistOrHasValue\(.*\)", True),
+        (r"SituationView\.Vars\..*", False),
+        (r"SituationView\.GetActionGroups", []),
+        (r"SituationView\.HasActiveResolution", False),
+        (rf"GetGenericAction\('{key}_(ignore|restrict|promote)'\)", {"__type__": "GenericAction"}),
+        (rf"(?:Player|Situation\.GetSituation)\.MakeScope\.ScriptValue\('sol_obs_display_(\w+)_{good}'\)",
+         lambda m: values[m[1]]),
+    ]
 
 
 from scen_location import goods_tooltip, location, tooltip  # noqa: E402,F401

@@ -17,6 +17,63 @@ from gen_sol_ls_gui import _outputs
 
 ROOT = Path(__file__).resolve().parent.parent
 
+
+def assert_l2_layout(case, engine, card, width):
+    """Audit the visible header and content in logical pixels, including scrolled rows."""
+    case.assertEqual(card.w, width)
+    painted = []
+
+    def visit(node):
+        pushed = engine.push(node)
+        try:
+            if not engine.visible(node):
+                return
+            if node.kind == 'textbox' and engine.text_of(node):
+                l, t, r, b = engine.margins(node)
+                available = node.w - l - r
+                rich = engine.richtext(node, available if node.get('multiline') == 'yes' else None)
+                case.assertLessEqual(rich.width, available + .01, engine.text_of(node))
+                case.assertLessEqual(rich.height, node.h - t - b + .01, engine.text_of(node))
+                for _, _, kind, token, _, _ in rich.items:
+                    if kind == 'icon':
+                        case.assertLessEqual(round(token['size'][1]), node.h, engine.text_of(node))
+            if node.kind in ('textbox', 'icon', 'piechart', 'progressbar') and node.w and node.h:
+                # The veil and strike are backgrounds. The badge, icons and all
+                # numeric columns still have to occupy separate rectangles.
+                for peer in painted:
+                    if (min(node.x+node.w, peer.x+peer.w) > max(node.x, peer.x)+.01 and
+                            min(node.y+node.h, peer.y+peer.h) > max(node.y, peer.y)+.01):
+                        case.fail(f'{card.typename} overlap: {peer.props} / {node.props}')
+                painted.append(node)
+            for child in engine.vis_children(node):
+                if not child.w and not child.h:
+                    continue
+                case.assertGreaterEqual(child.x, node.x-.01, child.typename)
+                case.assertGreaterEqual(child.y, node.y-.01, child.typename)
+                case.assertLessEqual(child.x+child.w, node.x+node.w+.01, child.typename)
+                if node.kind == 'scrollarea':
+                    case.assertEqual(child.get('name'), 'sol_engel_sorted_goods')
+                    case.assertEqual(node.h, min(child.h, 207))
+                    case.assertEqual(node.h % 23, 0)
+                else:
+                    case.assertLessEqual(child.y+child.h, node.y+node.h+.01, child.typename)
+                visit(child)
+        finally:
+            engine.pop(pushed)
+
+    # Native hotkeys and lock decorations are outside the SOL content tree.
+    frame, = [child for child in card.children if child.kind == 'vbox']
+    sections = [child for child in frame.children if child.typename in
+                ('ContextualTooltipHeader', 'TooltipContentSection')]
+    case.assertEqual(len(sections), 2)
+    for section in sections:
+        case.assertTrue(card.x <= section.x <= section.x+section.w <= card.x+card.w)
+        case.assertTrue(card.y <= section.y <= section.y+section.h <= card.y+card.h)
+        visit(section)
+    case.assertEqual((painted[0].w, painted[0].h), (36, 36))
+    case.assertEqual((painted[2].get('fontsize'), painted[2].h), ('12', 18))
+
+
 def visible_elements(engine, element):
     pushed = engine.push(element)
     try:
@@ -79,6 +136,126 @@ def bind_sorted_goods(evaluator, runtime, country, loc):
 
 
 class EngelUI(unittest.TestCase):
+    def test_no_dot_separators_in_deployed_ui(self):
+        from gen_sol_chain import TARGET_NAMES
+        for target in TARGET_NAMES:
+            for path in (ROOT / 'src' / target).rglob('*'):
+                if path.suffix not in ('.gui', '.yml') or path.match('SOL_obs_historical_*.yml'):
+                    continue
+                for n, line in enumerate(path.read_text('utf-8-sig').splitlines(), 1):
+                    if re.search('[·•・]', line):
+                        self.fail(f"{path}:{n} contains a dot separator")
+
+    def test_compact_budget_titles(self):
+        for lang, names, suffix, national, local in (
+            ("english", ("All Estates", "Nobles", "Clergy", "Burghers", "Commoners", "Tribesmen"),
+             " Engel Budget", "National Budget", "Local Budget"),
+            ("simp_chinese", ("全部阶层", "贵族", "教士", "市民", "平民", "部族"),
+             "恩格尔预算", "全国预算", "本地预算"),
+        ):
+            labels = STRINGS[lang]
+            for pool, name in zip(("total", *POOLS), names):
+                self.assertEqual(labels["SOL_ENGEL_TITLE_" + pool.upper()], name + suffix)
+            self.assertEqual(labels["SOL_ENGEL_SCOPE_COUNTRY"], national)
+            self.assertEqual(labels["SOL_ENGEL_SCOPE_LOCAL"], local)
+            for key in ("FINAL", "LOCAL", "COUNTRY", "BUDGET_HEADER"):
+                self.assertNotIn("SOL_ENGEL_" + key, labels)
+
+    def test_formula_projection_is_read_only_and_uses_retained_numerators(self):
+        from test_sol_living_standard import LivingStandardRuntime, fixture, solve, parse
+        from sol_formula_tooltips import projections
+
+        runtime, country = LivingStandardRuntime(), fixture()
+        solve(runtime, country)
+        source = projections()
+        self.assertNotRegex(source, r"every_|ordered_|random_|(?:set|change|remove)_|\.Execute")
+        runtime.script_values.update({n.key: n.value for n in parse(source)})
+        for e in POOLS:
+            for suffix, amount in ((f"local_sol_{e}_liquid_display", 4),
+                                   (f"local_sol_trade_income_{e}", 1.25),
+                                   (f"local_sol_{e}_building_maintenance_display", -2)):
+                runtime.script_values[suffix] = parse(f"x = {{ value = {amount} }}")[0].value
+        for metric, expected in (("funds", 20), ("trade", 6.25), ("maintenance", -10)):
+            self.assertEqual(runtime.value("sol_calc_" + metric + "_all", country.locations[0]), expected)
+        # Means may be rounded or absent. Both cases must leave the saved numerators intact.
+        country.variables.update(sol_ls_sol_nobles=999, sol_ls_sol_total_clergy=3)
+        snapshot = country.variables.copy()
+        for e in POOLS:
+            for metric, key in (("points", "sol_total"), ("share", "pop")):
+                self.assertAlmostEqual(runtime.value(f"sol_calc_{metric}_{e}", country),
+                                       snapshot[f"sol_ls_{key}_{e}"] / snapshot["sol_ls_pop_all"])
+        self.assertAlmostEqual(runtime.value("sol_calc_points_all", country), snapshot["sol_ls_sol"])
+        self.assertEqual(country.variables, snapshot)
+        country.variables["sol_ls_pop_all"] = 0
+        self.assertEqual(runtime.value("sol_calc_points_all", country), 0)
+
+    def test_deployed_formula_hooks_and_translations(self):
+        from gen_sol_chain import TARGET_NAMES
+        from sol_formula_tooltips import localization, projections
+        base = ROOT / "src/stable"
+        for target in TARGET_NAMES:
+            root = ROOT / "src" / target
+
+            def effective(path):
+                return (root / path if (root / path).exists() else base / path).read_text("utf-8-sig")
+
+            with self.subTest(target=target):
+                gui = "in_game/gui/"
+                cards = effective(gui + "SOL_formula_tooltips.gui")
+                self.assertEqual(effective("in_game/common/script_values/SOL_formula_values.txt"), projections())
+                hud = effective(gui + "SOL_lshud.gui")
+                ranking = effective(gui + "SOL_map_tooltips.gui")
+                detail = effective(gui + "SOL_location_detail.gui")
+                local = effective(gui + ("zz_" if (root / gui / "zz_SOL_economy_local.gui").exists() else "")
+                                  + "SOL_economy_local.gui")
+                budget = effective(gui + "SOL_engel_tooltips.gui")
+                self.assertNotIn("SOL_CALC_COUNTRY_NOTE", budget)
+                self.assertEqual(cards.count(" = ContextualTooltipType {"), 19)
+                self.assertEqual(hud.count("using = sol_formula_header_nation "), 2)
+                self.assertEqual(detail.count("using = sol_formula_header_local_"), 7)
+                self.assertEqual(detail.count("using = Estate_tooltip"), 5)
+                for kind, host, scope in (("map", ranking, "Scope.GetCountry"), ("hud", hud, "Player")):
+                    for e in ("total", *POOLS):
+                        suffix = "" if e == "total" else "_" + e
+                        name = f"sol_calc_{kind}_rank_{e}"
+                        self.assertEqual(host.count(f"tooltipwidget = {{ {name} ="), 2)
+                        block = cards.split(f"type {name} =")[1].split("\n\ttype ")[0]
+                        self.assertIn(f"{scope}.MakeScope.GetVariable('sol_ls_rank{suffix}')", block)
+                        self.assertIn(f"GetGlobalVariable('sol_ls_rank_count{suffix}')", block)
+                        self.assertIn(f"sol_ls_percentile{suffix}", block)
+                        self.assertIn("SOL_CALC_SINGLE", block)
+                for host in (local, detail, hud):
+                    children = re.findall(r'name = "sol_balance_(?:label|funds_baseline)".*', host)
+                    self.assertEqual(len(children), 12)
+                    for child in children:
+                        self.assertIn("alwaystransparent = yes", child)
+                        self.assertNotIn("tooltip", child)
+                self.assertNotRegex(cards + budget + detail + hud + local + ranking,
+                                    r"\.Execute|SOL_C_(?:BALANCE|FUNDS_BASELINE)_TOOLTIP|SOL_ENGEL_GOODS_HEADER")
+                self.assertNotRegex(cards + budget, r"[\u4e00-\u9fff]|every_|GetScriptedGui")
+                self.assertEqual(budget.count('name = "sol_engel_'), 234)
+                self.assertEqual(budget.count("size = { 88 8 }"), 18)
+                self.assertEqual(budget.count("maximumsize = { -1 207 }"), 6)
+                self.assertEqual(budget.count("sol_engel_factor_"), 12)
+                factor_rows = [line for line in budget.splitlines() if "sol_engel_factor_" in line]
+                self.assertEqual(len(factor_rows), 4)
+                for line in factor_rows:
+                    self.assertEqual(line.count("size = { 128 22 } autoresize = no align = center"), 3)
+                for scope in ("Location", "Player", "Scope.GetCountry"):
+                    for pool in ("total", *POOLS):
+                        suffix = "" if pool == "total" else f" [Localize('SOL_ESTATE_{pool.upper()}')]"
+                        caption = f'raw_text = "[{scope}.GetNameWithNoTooltip]{suffix}"'
+                        # Each caption is on the tooltip type and its nested instance.
+                        self.assertEqual(cards.count(caption), 4 if scope == "Player" and not suffix else 2)
+                self.assertNotRegex(budget, r"\b(?:tooltip|tooltipwidget)\s*=")
+                for lang in ("english", "simp_chinese"):
+                    yml = effective(f"main_menu/localization/{lang}/SOL_ls_ui_l_{lang}.yml")
+                    self.assertNotIn("SOL_CALC_COUNTRY_NOTE", yml)
+                    keys = set(re.findall(r"^ (SOL_\w+):", yml, re.M))
+                    self.assertFalse(set(re.findall(r"\bSOL_(?:CALC|ENGEL)_\w+", cards + budget)) - keys)
+                    self.assertEqual({k for k in keys if k.startswith("SOL_CALC_")}, set(localization(lang)))
+                    self.assertNotIn("SOL_ENGEL_GOODS_HEADER", keys)
+
     def test_tier_fill_palette(self):
         from io import BytesIO
         from PIL import Image
@@ -166,7 +343,7 @@ class EngelUI(unittest.TestCase):
         for context in ('local', 'country'):
             for estate in ('total', *POOLS):
                 name = f'sol_engel_{context}_{estate}_tooltip'
-                body = text.split(f'type {name} = ', 1)[1].split('\ntype ', 1)[0]
+                body = text.split(f'type {name} = ', 1)[1].split('\n\ttype ', 1)[0]
                 self.assertNotIn('text = \"SOL_ENGEL_BUDGET_HEADER\"', body)
                 self.assertIn(f"sol_engel_{estate}_basket_display", body)
                 self.assertIn('SOL_ENGEL_ZERO_BASKET', body)
@@ -177,10 +354,15 @@ class EngelUI(unittest.TestCase):
                     self.assertIn(f'value = "[FixedPointToFloat({amount})]"', body)
                     self.assertIn(f'[{share}|1%]', body)
                 if context == 'local':
+                    self.assertEqual('SOL_CALC_LOCAL_NOTE' in body, estate == 'total')
+                    self.assertEqual('SOL_CALC_COMMON_NOTE' in body, estate == 'commoners')
                     self.assertNotIn('good_', body)
                     self.assertNotIn('TooltipListScrollArea', body)
                     self.assertNotIn('allocated_sum', body)
                 else:
+                    self.assertNotIn('SOL_CALC_COUNTRY_NOTE', body)
+                    self.assertNotIn('SOL_CALC_LOCAL_NOTE', body)
+                    self.assertNotIn('SOL_CALC_COMMON_NOTE', body)
                     self.assertIn('sol_engel_target_goods_ready_display', body)
                     self.assertIn('visible = \"[Or(GreaterThan_CFixedPoint', body)
                     self.assertIn(f'sol_engel_{estate}_allocated_sum_display', body)
@@ -254,15 +436,11 @@ class EngelUI(unittest.TestCase):
                 evaluator = Evaluator(mocks, loc, log)
                 list_reads = bind_sorted_goods(evaluator, runtime, country, loc)
                 eng = Engine(ex, evaluator, loc, formats, TextIcons(), 1)
-                node = parse(
-                    'sol_engel_country_nobles_tooltip = { '
-                    'blockoverride "title_icon" {} '
-                    'blockoverride "title_text" { text = "SOL_ENGEL_TITLE_NOBLES" } '
-                    'blockoverride "concept_link_obj" {} }'
-                )[0]
+                node = parse("sol_engel_country_nobles_tooltip = { using = sol_budget_header_country_nobles }")[0]
                 tip = ex.build(node.key, node.value, {}, "<preview>", 1)
                 w, h = eng.measure(tip, None)["hint"]
                 eng.place(tip, 12, 12, w, h)
+                assert_l2_layout(self, eng, tip, 440)
                 rendered_rows = [e for e in visible_elements(eng, tip)
                                  if e.props.get('name') == 'sol_engel_goods_row']
                 ordered_keys = [e.ctx_item['GetGoods']['MakeScope'] for e in rendered_rows]
@@ -307,7 +485,7 @@ class EngelUI(unittest.TestCase):
                     crop = image.crop((round(share.x), round(share.y), round(share.x + share.w), round(share.y + share.h)))
                     self.assertGreater(sum(max(pixel[:3]) > 150 for pixel in crop.getdata()), 15)
                 image.save(out_dir / f"engel_nobles_{language}.png")
-                commoner_node = parse('sol_engel_country_commoners_tooltip = { blockoverride "title_icon" {} blockoverride "title_text" { text = "SOL_ENGEL_TITLE_COMMONERS" } blockoverride "concept_link_obj" {} }')[0]
+                commoner_node = parse("sol_engel_country_commoners_tooltip = { using = sol_budget_header_country_commoners }")[0]
                 commoner = ex.build(commoner_node.key, commoner_node.value, {}, '<commoner-preview>', 1)
                 cw, ch = eng.measure(commoner, None)['hint']
                 eng.place(commoner, 12, 12, cw, ch)
@@ -326,6 +504,7 @@ class EngelUI(unittest.TestCase):
                 large = ex.build(node.key, node.value, {}, '<large-preview>', 1)
                 lw, lh = eng.measure(large, None)['hint']
                 eng.place(large, 12, 12, lw, lh)
+                assert_l2_layout(self, eng, large, 440)
                 for element in visible_elements(eng, large):
                     if element.props.get('name') in ('sol_engel_goods_amount', 'sol_engel_goods_share'):
                         self.assertLessEqual(element.x + element.w, large.x + large.w + .1)
@@ -368,6 +547,7 @@ class EngelUI(unittest.TestCase):
                             country.lists['sol_engel_nobles_goods_order'] = old_list
                         sw, sh = eng.measure(sample, None)['hint']
                         eng.place(sample, 12, 12, sw, sh)
+                        assert_l2_layout(self, eng, sample, 440)
                         visible_texts = [(e, eng.text_of(e)) for e in visible_elements(eng, sample)]
                         visible = [e for e, _ in visible_texts]
                         texts = [text for _, text in visible_texts if text]
@@ -395,19 +575,18 @@ class EngelUI(unittest.TestCase):
             textures.TEXTURES.load.cache_clear()
             scratch.cleanup()
 
-    def test_row_hooks_keep_existing_tooltips(self):
+    def test_row_hooks_isolate_budget_titles(self):
         paths = list((ROOT / "src").glob('*/in_game/gui/*economy_local.gui'))
-        paths += list((ROOT / "src").glob('*/in_game/gui/panels/situation/global_living_standard.gui'))
         paths += list((ROOT / 'src').glob('*/in_game/gui/SOL_lshud.gui'))
-        self.assertEqual(len(paths), 11)
+        self.assertEqual(len(paths), 8)
         for path in paths:
             text = path.read_text(encoding="utf-8-sig")
             context = 'local' if 'economy_local' in path.name else 'country'
             for pool in ("total", *POOLS):
-                self.assertEqual(text.count(f'tooltipwidget = {{ sol_engel_{context}_{pool}_tooltip = {{ blockoverride "title_icon" {{}} blockoverride "title_text" {{ text = "SOL_ENGEL_TITLE_{pool.upper()}" }} blockoverride "concept_link_obj" {{}} }} }}'), 1, str(path))
+                self.assertEqual(text.count(f'tooltipwidget = {{ sol_engel_{context}_{pool}_tooltip = {{ using = sol_budget_header_{context}_{pool} }} }}'), 1, str(path))
             self.assertNotIn('tooltipwidget = { using = sol_engel_', text)
-            self.assertEqual(text.count('using = Estate_tooltip'), 15 if path.name == 'SOL_lshud.gui' else 5)
-            self.assertIn('tooltip = "SOL_C_FUNDS_BASELINE_TOOLTIP"', text)
+            self.assertEqual(text.count('using = Estate_tooltip'), 10 if path.name == 'SOL_lshud.gui' else 0)
+            self.assertNotIn('SOL_C_FUNDS_BASELINE_TOOLTIP', text)
 
 
 if __name__ == "__main__":

@@ -126,10 +126,10 @@ class RankingRuntime(Runtime):
             elif key == "remove_global_variable":
                 self.operations[key] += 1
                 self.globals.pop(val, None)
-            elif key in ("every_country", "ordered_country"):
+            elif key in ("every_country", "every_country_including_inactive", "ordered_country"):
                 self.operations[key] += 1
                 fields = {n.key: n.value for n in val}
-                candidates = [c for c in self.countries if self.condition(fields.get("limit", []), c)]
+                candidates = [c for c in self.countries if (key == "every_country_including_inactive" or c.active) and self.condition(fields.get("limit", []), c)]
                 metadata = {"limit", "order_by", "max", "min", "check_range_bounds", "position"}
                 if key == "ordered_country":
                     candidates.sort(key=lambda c: self.value(fields["order_by"], c), reverse=True)
@@ -222,7 +222,7 @@ class RankingTests(unittest.TestCase):
                 rt = RankingRuntime([player, ai])
                 original_value = rt.value
                 rt.value = lambda node, scope, initial=0.: 1 if node == "current_month" else original_value(node, scope, initial)
-                path = ROOT / "src" / target / "in_game/common/situations/SOL_economy_situation.txt"
+                path = ROOT / "src" / target / "in_game/common/on_action/SOL_economy_on_actions.txt"
                 _, ancestors = next(effect_calls(parse(path.read_text(encoding="utf-8-sig"))))
                 # Execute the shipped January gate rather than bypassing it.
                 rt.execute([ancestors[-1]], Scope("global"))
@@ -238,12 +238,28 @@ class RankingTests(unittest.TestCase):
         rt.refresh()
         expected = sorted(countries, key=lambda c: c.variables["sol_ls_sol"], reverse=True)
         self.assert_ladder(rt, expected)
-        self.assertEqual(rt.visits["every_country"], 13)
+        self.assertEqual(rt.visits["every_country_including_inactive"], 13)
         self.assertEqual(rt.visits["ordered_country"], 13)
         # Census pass plus the (empty here) unranked-tier pass.
-        self.assertEqual(rt.operations["every_country"], 2)
+        self.assertEqual(rt.operations["every_country_including_inactive"], 1)
+        self.assertEqual(rt.operations["every_country"], 1)
         self.assertEqual(rt.operations["ordered_country"], 1)
         self.assertEqual(expected[-1].variables["sol_ls_rank"], 13)
+
+    def test_ghost_rank_cleared_even_with_frozen_population(self):
+        live, bank, dead = country(7), country(12, locations=0), country(16.63656)
+        dead.active = False
+        for c in (bank, dead):
+            c.variables.update(dict.fromkeys(CACHE_KEYS, 558))
+            c.variables.update(sol_ls_rank_nobles=1, sol_ls_percentile_nobles=1,
+                               sol_ls_sol_nobles=20, sol_ls_pop_nobles=4)
+        rt = RankingRuntime([live, bank, dead])
+        rt.refresh()
+        self.assert_ladder(rt, [live])
+        self.assertEqual(rt.globals["sol_ls_rank_count_nobles"], 0)
+        for c in (bank, dead):
+            for key in (*CACHE_KEYS, "sol_ls_rank_nobles", "sol_ls_percentile_nobles"):
+                self.assertNotIn(key, c.variables)
 
     def test_single_location_countries_are_unranked_but_tiered(self):
         ranked = [country(value) for value in (30, 20, 10)]
@@ -355,41 +371,20 @@ class RankingTests(unittest.TestCase):
         self.assert_ladder(rt, countries[:2])
         self.assertEqual(rt.globals["sol_ls_world_sol"], 11.5)
 
-    def test_annual_situation_hook_runs_once_outside_country_iterators(self):
+    def test_annual_world_pulse_runs_once_outside_country_iterators(self):
         for target in ("stable", "sol_standalone"):
             with self.subTest(target=target):
-                path = ROOT / "src" / target / "in_game/common/situations/SOL_economy_situation.txt"
+                path = ROOT / "src" / target / "in_game/common/on_action/SOL_economy_on_actions.txt"
                 found = list(effect_calls(parse(path.read_text(encoding="utf-8-sig"))))
                 self.assertEqual(len(found), 1)
                 call, ancestors = found[0]
                 self.assertEqual(call.value, "yes")
-                self.assertIn("on_monthly", [node.key for node in ancestors])
+                self.assertIn("sol_economy_global_monthly_pulse", [node.key for node in ancestors])
                 self.assertFalse(any(node.key.startswith(("every_", "ordered_", "random_")) for node in ancestors))
                 annual = ancestors[-1]
                 self.assertEqual(annual.key, "if")
                 limits = next(node.value for node in annual.value if node.key == "limit")
                 self.assertEqual([(node.key, node.op, node.value) for node in limits], [("current_month", "=", "1")])
-
-    def test_manual_resolution_ranks_once_after_all_country_refreshes_in_hidden_effect(self):
-        for target in ("stable", "sol_standalone"):
-            with self.subTest(target=target):
-                path = ROOT / "src" / target / "in_game/common/resolutions/SOL_economy_resolution.txt"
-                resolution = next(node for node in parse(path.read_text(encoding="utf-8-sig"))
-                                  if node.key == "global_living_standard_recalculate")
-                found = list(effect_calls(resolution.value))
-                self.assertEqual(len(found), 1)
-                call, ancestors = found[0]
-                self.assertEqual(call.value, "yes")
-                self.assertIn("effect", [node.key for node in ancestors])
-                self.assertIn("hidden_effect", [node.key for node in ancestors])
-                self.assertFalse(any(node.key.startswith(("every_", "ordered_", "random_")) for node in ancestors))
-                recipient_index = next(index for index, node in enumerate(ancestors) if node.key == "scope:recipient")
-                recipient = ancestors[recipient_index]
-                rank_block = ancestors[recipient_index + 1]
-                country_indices = [index for index, node in enumerate(recipient.value) if node.key == "every_country"]
-                self.assertEqual(len(country_indices), 1)
-                self.assertLess(country_indices[0], recipient.value.index(rank_block))
-                self.assertTrue(list(effect_calls(recipient.value[country_indices[0]].value, "gls_full_refresh_country")))
 
     @pytest.mark.slow
     def test_startup_load_global_helper_ranks_once_after_country_refreshes(self):

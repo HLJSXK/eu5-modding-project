@@ -8,7 +8,7 @@ This directory contains deployable EU5 mod source targets.
 
 The full stable mod used for MP balance work. It includes the broader gameplay
 balance package, including SOL, war/economy balance, UI, and supporting systems.
-The built-in `location_window.gui` starts from the vanilla location window and
+The built-in `location_window.gui` starts from Construction Manager 2.2.21 and
 injects the SOL Living Standard entry plus the optional Great Projects hooks.
 Vanilla type definitions are kept in the generated `gui/vanilla/` companion
 file. Glorp UI and Construction Manager are not required by this target.
@@ -21,8 +21,8 @@ Standalone Standard of Living target. It keeps only the SOL income and demand pi
 - location income and liquid-funds calculations
 - market unit-spending cache
 - monthly `local_pop_demand` modifier application
-- Global Living Standard situation panel
-- SOL map mode and location tooltip
+- Four-section Living Standard HUD and four map modes
+- Location purchasing-power and goods tooltip
 
 It excludes non-SOL systems from `stable`, including war balance, migration compatibility events, CMM toggles, age escalation, GDP-to-development, diplomacy costs, and difficulty rebalance.
 
@@ -31,15 +31,13 @@ It excludes non-SOL systems from `stable`, including war balance, migration comp
 Compatibility layer loaded after Prosper or Perish and `stable`. It removes the
 SOL residuals from PP's Little Ice Age/weather handling, zeros final lumber pop
 demand, includes PP victuals in SOL living-standard spending, and overrides the
-location and situation goods panels. It is generated from the current stable
+location, HUD and map goods grids. It is generated from the current stable
 SOL files and the checked-in PP reference.
 
 Generated SOL files are refreshed through `scripts/gen_sol_chain.py`; build runs
 that chain automatically for the selected target before validation/deploy.
 
-Its freely named game-data and GUI files use the `zz_` load-order prefix. The
-`global_living_standard.gui` situation panel keeps its exact filename because
-EU5 binds that file name to the `global_living_standard` situation ID.
+Its freely named game-data and GUI files use the `zz_` load-order prefix.
 
 ### `sol_mnt_compatibility_submod/`
 
@@ -69,7 +67,7 @@ The target relies on JTG localization and DDS assets instead of copying them.
 This target is mutually exclusive with `sol_pp_compatibility_submod` because
 both replace the same two SOL scripted effects.
 
-The standalone `location_window.gui` override is generated from the vanilla
+The standalone `location_window.gui` override is generated from the same CM
 reference by `scripts/generate_sol_location_window.py`, which is called by the
 chain for `sol_standalone` and `all`.
 

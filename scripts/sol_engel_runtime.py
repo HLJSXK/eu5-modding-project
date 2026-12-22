@@ -256,7 +256,7 @@ def budget_target_effects(rows, *, profile=None, target='stable'):
     for estate in (*POOLS,'total'):
         out += [f'clear_variable_list = sol_engel_{estate}_goods_order',f'clear_variable_map = sol_engel_{estate}_goods_amounts',f'clear_variable_map = sol_engel_{estate}_goods_shares',f'clear_variable_map = sol_engel_{estate}_goods_bars']
     out += ['}',
-            'sol_engel_clear_maps = {','every_market_present_in_country = { save_scope_as = sol_engel_market']
+            'sol_engel_clear_maps = {','every_market_present_in_country = { limit = { exists = this } save_scope_as = sol_engel_market']
     # Retire legacy scratch maps on cleanup/migration only, never rebuild them.
     for pop in POPS:
         for name in (f'sol_engel_ref_{pop}',*[f'sol_engel_final_{pop}_{c}' for c in CLASSES],*[f'sol_engel_population_{pop}_{c}' for c in CLASSES]):

@@ -96,7 +96,7 @@ class TooltipRestoreTests(unittest.TestCase):
                (r"(?:Player|Location\.GetOwner)\.GetGovernment\.GetEstateFromKey\('[^']+'\)\.ExistsForCountry",True),
                (r"UIAction\.HasAnyClickModifierAvailable",False)]
         ev=Evaluator(mocks,loc,log);bind_sorted_goods(ev,rt,c,loc);engine=Engine(ex,ev,loc,Formats(),TextIcons(),1)
-        for filename,values in [('src/stable/in_game/gui/SOL_economy_local.gui',lv),('src/stable/in_game/gui/panels/situation/global_living_standard.gui',cv)]:
+        for filename,values in [('src/stable/in_game/gui/SOL_economy_local.gui',lv),('src/stable/in_game/gui/SOL_lshud.gui',cv)]:
             path=ROOT/filename
             def walk(nodes):
                 for n in nodes:

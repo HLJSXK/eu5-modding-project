@@ -7,6 +7,10 @@
 
 > **Note:** Generated 2026-01-22 as a baseline reference. May not reflect recent patches. Treat as background reading, not authoritative syntax — use `.eu5-base/reference_official_defines/` and `.eu5-base/reference_game_files/` to verify.
 
+## World monthly scheduling (2026-12-20)
+
+The user verified in EU5 that a situation whose `visible` condition fails for every country skips `on_monthly`. This includes `visible = { always = no }`. Register world-level maintenance as an independent child in `weather_monthly_pulse = { on_actions = { ... } }`. Put the effect on that child. The native hook has scope `none/any` (`.eu5-base/reference_official_defines/docs/on_actions.log:1367–1369`). Vanilla owns the weather effect in `location_pulses.txt:38–52`. The separate registration in `ai_personalities_setup.txt:9–11` illustrates how to extend a hook with an existing effect.
+
 ## Player-visible trigger localization (2026-12-17)
 
 The reported Tea Ignore screenshot shows that a bare named script-value equality can render
@@ -41,6 +45,11 @@ error echoes, and marks broken formats/values as invalid evidence. See
 `docs/guides/SOL_OOS_Diagnostics.md` and `scripts/test_sol_oos.py`.
 
 ## Variable-map membership in EU5 1.4.9
+
+The 2026-12-22 SOL log showed five failed CMF inserts with the same empty
+scope key. Check `exists = scope:_cmf_log_key` immediately after selection.
+Keep all removes, inserts and the count increment within that branch so a
+missing key consumes no slot. See `scripts/test_sol_economy_cadence.py`.
 
 SOL's sparse goods publisher can run before a map receives its first key. In that case the native global key trigger reports a script error. Use the same storage family and map name for both triggers. The fallback handles both an uncreated map and a missing key in an existing map.
 
@@ -175,11 +184,11 @@ last. Starting from vanilla would make the compatibility file syntactically
 valid while silently deleting both B's layout and A's integrated controls.
 Source provenance and runtime ownership are separate decisions. A merged file
 may intentionally retain references to optional definitions supplied by another
-mod when the compatibility contract is load-order based. For the SOL/Glorp UI/
-Construction Manager location window, the correct result is the complete Glorp
-file plus SOL's button, including its `cm_*` references; Construction Manager
-being absent makes those lookups fail, but does not invalidate the Glorp/SOL
-layout. Do not strip optional references merely to make a copied file appear
+mod when the compatibility contract is load-order based. SOL now uses Construction Manager 2.2.21 as the
+location-window source. Glorp's older window omits current automation hooks.
+Keep the two CM cards inline, restore the remaining vanilla declarations and
+load SOL after CM. See [the compatibility audit](SOL_Glorp_UI_Compatibility_Check.md).
+Do not strip optional references merely to make a copied file appear
 self-contained. Internalize or remove external widgets, scripted-GUI calls,
 map modes, or assets only when the feature is explicitly being removed or the
 compatibility contract requires a genuinely standalone implementation.
@@ -247,6 +256,10 @@ When a location may lack a raw material, use `raw_material ?= goods:<good>` to
 compare goods in triggers and limits. This also applies inside `NOT` when
 excluding producers. Crop conversion still uses `change_raw_material = goods:<good>`.
 [Vanilla Columbian Exchange](../../.eu5-base/reference_game_files/game/in_game/common/generic_actions/columbian_exchange.txt#L149)
+
+#### Market and country lifetime
+
+The SOL substitution stack in c441e32e logged invalid market 4294967295 even inside the country iterator. Apply `limit = { exists = this }` at iterator entry. See official triggers.log:4261 and vanilla events/situations/black_death.txt:2085. For inactive-inclusive country passes check `country_exists = this` (triggers.log:3453 and common/scripted_effects/situation_effects.txt:358). A retained population snapshot cannot establish that a country is active.
 
 #### Obsession observer trial Jomini references
 
